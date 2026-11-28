@@ -11,11 +11,11 @@
 # Why not GitHub cron: external-market-sync.yml's hourly schedule ran 2–3
 # times a day (2026-11-16 → 11-26), so linked prices and the
 # Commitment.polymarketPrice snapshot could be ~8–12 h old. The DB backups
-# left GitHub cron for the same reason (#1957). The workflow's cron stays on
-# as a fallback until this schedule has a run of on-time Success invocations.
-# Overlapping runs are harmless: an unchanged price writes no snapshot, and
-# the divergence alert claims its row atomically. :47 keeps this off the
-# workflow's nominal :17.
+# left GitHub cron for the same reason (#1957). The workflow's cron was
+# retired on 2026-11-28 after 12/12 on-time Success runs of this schedule; the
+# workflow stays as a manual (workflow_dispatch) trigger. A manual run during
+# a scheduled one is harmless: an unchanged price writes no snapshot, and the
+# divergence alert claims its row atomically.
 #
 # A failed run shows as Failed in SSM's command history, with nothing else to
 # alert on it. Find the runs by their Comment.

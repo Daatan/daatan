@@ -18,8 +18,8 @@ const log = createLogger('cron-external-market-sync')
  * plenty — prices move slowly relative to the chart's resolution.
  *
  * Triggered hourly at :47 by EventBridge Scheduler → SSM
- * (terraform/market_sync_schedule.tf, daatan#2325). The cron in
- * .github/workflows/external-market-sync.yml is a fallback.
+ * (terraform/market_sync_schedule.tf, daatan#2325).
+ * .github/workflows/external-market-sync.yml is a manual trigger only.
  */
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('x-cron-secret')

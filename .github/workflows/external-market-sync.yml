@@ -1,24 +1,21 @@
 name: External Market Sync
 
-# Hourly trigger for /api/cron/external-market-sync, which refreshes every cached
-# Polymarket/Kalshi market that a forecast links to: pulls the latest YES price,
-# writes a price snapshot (drives the "Market" line on the forecast history chart),
-# and updates resolution status.
+# MANUAL ONLY. Calls /api/cron/external-market-sync, which refreshes every
+# cached Polymarket/Kalshi market that a forecast links to: pulls the latest YES
+# price, writes a price snapshot (drives the "Market" line on the forecast
+# history chart), and updates resolution status.
+#
+# The hourly schedule is EventBridge Scheduler → SSM Run Command at :47
+# (terraform/market_sync_schedule.tf, daatan#2325). This workflow's GitHub cron
+# was retired on 2026-11-28 after 12/12 on-time EventBridge runs: its "hourly"
+# :17 cron fired only 2–3 times a day. A manual run here is harmless next to a
+# scheduled one: an unchanged price writes no snapshot.
 #
 # WHERE THIS RUNS:
 #   A GitHub Actions runner makes the HTTP request; the EC2 app process does the
-#   work (provider fetch → DB write). Same mechanism as heartbeat.yml /
-#   search-health.yml — not an EC2 crontab.
-#
-# FALLBACK (daatan#2325): this "hourly" cron ran only 2–3 times a day. The
-# hourly trigger is EventBridge Scheduler → SSM (terraform/market_sync_schedule.tf,
-# at :47). Once that schedule has a run of on-time Success invocations, drop
-# the schedule below and keep workflow_dispatch, as backup.yml did. An overlap
-# is harmless: an unchanged price writes no snapshot.
+#   work (provider fetch → DB write).
 
 on:
-  schedule:
-    - cron: '17 * * * *'   # hourly at :17 (off the top of the hour)
   workflow_dispatch:
 
 permissions:
@@ -39,7 +36,7 @@ jobs:
         env:
           - name: production
             url: https://daatan.com
-          # staging is normally off (#2089), so scheduled runs skip it (#1952)
+          # staging is normally off (#2089), so it is not in the matrix (#1952)
 
     steps:
       - name: Trigger external-market sync
