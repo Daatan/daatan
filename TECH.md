@@ -495,7 +495,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `watchdog.yml` | every 5 min (GitHub actually runs it ~every 4 h) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the EC2 hosts. **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
 | `transition-expired-predictions.yml` | every 15 min | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
-| `external-market-sync.yml` | hourly :17 (runs ~3×/day in practice) | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices. Fallback only: the hourly trigger is EventBridge Scheduler → SSM (`terraform/market_sync_schedule.tf`, #2325); this cron is retired once that schedule shows a run of on-time successes |
+| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger is EventBridge Scheduler → SSM (`terraform/market_sync_schedule.tf`, #2325); this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `oracle-jev-watchdog.yml` | hourly :12 (GitHub runs it every 3–7 h) | Telegram alert when the Oracul's Jev calls start failing (#1792) |
 | `backfill-embeddings.yml` | 02:23 daily | `/api/cron/backfill-embeddings` |
