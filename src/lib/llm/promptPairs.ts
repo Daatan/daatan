@@ -1,5 +1,5 @@
 import { createHash } from 'crypto'
-import type { Schema } from '@google/generative-ai'
+import type { Schema } from './schema-types'
 import { PROMPTS, type PromptName } from './bedrock-prompts'
 import {
     botConfigGenerationSchema,

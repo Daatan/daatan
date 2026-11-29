@@ -17,7 +17,7 @@
  * run of 40 sequential calls outlasted the proxy timeout.
  */
 
-import { SchemaType, type Schema } from '@google/generative-ai'
+import { SchemaType, type Schema } from '@/lib/llm/schema-types'
 import { z } from 'zod'
 import { Prisma, type QuestionRelationKind } from '@prisma/client'
 import { prisma } from '@/lib/prisma'

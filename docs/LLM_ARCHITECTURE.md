@@ -15,6 +15,7 @@ The main `llmService` tries providers in this order; each leg is **registered on
 
 2.  **Fallback 0**: **Google Gemini, Developer API** (`gemini-2.5-flash`) — *self-host only*
     *   The original key-based leg. Requires `GEMINI_API_KEY` (skipped in CI/test where it's unset).
+    *   The only importer of the deprecated `@google/generative-ai` SDK (`src/lib/llm/providers/gemini.ts`, lint-enforced). Every call site builds its `Schema` from the local copy in `src/lib/llm/schema-types.ts` (same shapes, same-named enum with the same values), which this leg passes to the SDK unchanged (#2384).
     *   **Not registered on daatan.com since #1472**: Vertex was verified in production (v1.65.192) and `GEMINI_API_KEY` was then removed from the prod and staging bundles, so the SaaS chain now falls from Vertex straight through to the Oracul/Bedrock leg — a *different vendor*, which is the more useful fallback anyway. The key was the last thing tying the SaaS to the Developer API's forced-Prepay balance.
     *   The leg stays in the code for the **self-host** edition, where an AI Studio key is the easy path and a GCP service account is not available. See [SELF_HOSTING.md](SELF_HOSTING.md).
 

@@ -27,6 +27,23 @@ const config = [
       ],
     },
   },
+  {
+    files: ['**/*.{js,jsx,mjs,ts,tsx,mts,cts}'],
+    ignores: ['src/lib/llm/providers/gemini.ts'],
+    rules: {
+      'no-restricted-imports': [
+        'error',
+        {
+          paths: [
+            {
+              name: '@google/generative-ai',
+              message: 'Deprecated SDK, confined to src/lib/llm/providers/gemini.ts (#1763). Import Schema / SchemaType from @/lib/llm/schema-types.',
+            },
+          ],
+        },
+      ],
+    },
+  },
 ]
 
 export default config

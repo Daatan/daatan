@@ -1,4 +1,4 @@
-import { SchemaType, type Schema } from '@google/generative-ai'
+import { SchemaType, type Schema } from '@/lib/llm/schema-types'
 import { getPromptTemplate, fillPrompt } from '../llm/bedrock-prompts'
 import { llmService } from '../llm'
 import { createLogger } from '@/lib/logger'

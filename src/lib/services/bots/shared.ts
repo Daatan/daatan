@@ -7,7 +7,7 @@ import { prisma } from '@/lib/prisma'
 import { createBotLLMService } from '@/lib/llm'
 import { createLogger } from '@/lib/logger'
 import { BotAction } from '@prisma/client'
-import type { Schema } from '@google/generative-ai'
+import type { Schema } from '@/lib/llm/schema-types'
 
 export const log = createLogger('bot-runner')
 

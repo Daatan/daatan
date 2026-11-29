@@ -2,7 +2,7 @@
 
 import { describe, it, expect } from 'vitest'
 import { expressPredictionSchema, getFiveYearsFromNow, normalizeDateBasis } from '@/lib/llm/expressPrediction'
-import { SchemaType } from '@google/generative-ai'
+import { SchemaType } from '@/lib/llm/schema-types'
 
 describe('expressPredictionSchema', () => {
   // Cast to access object schema properties — the Schema union type is narrow

@@ -1,4 +1,4 @@
-import { Schema, SchemaType } from '@google/generative-ai'
+import { SchemaType, type Schema } from '../schema-types'
 
 // ============================================
 // BOT RUNNER SCHEMAS
