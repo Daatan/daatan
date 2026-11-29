@@ -93,7 +93,16 @@ describe('parseQuestionQuantity — edge cases', () => {
     ['The party will no longer poll over 10% by June.', 'negated'],
     // daatan#2176 option B: verbs with no comparator, subsets, bare counts.
     ['He will earn more than 30,000 shekels in 2027.', { comparator: '>', value: 30_000, unit: 'ILS' }],
-    ['She will attain a peak ranking of 5 by 2027.', { comparator: '>=', value: 5, unit: 'peak ranking' }],
+    ['She will attain a career earnings total of 2 million dollars by 2027.', { comparator: '>=', value: 2, unit: 'million USD' }],
+    ['The team will earn a total of 90 points by 2027.', { comparator: '>=', value: 90, unit: 'points' }],
+    // An extreme or a rank does not run upward from N: left unparsed, as before.
+    ['Bitcoin will hit a low of $50,000 by June 2027.', 'no_bar'],
+    ['Unemployment will reach a record low of 3% by 2027.', 'no_bar'],
+    ['Inflation will hit a high of 6% by 2027.', 'no_bar'],
+    ['Turnout will reach a record of 80% by 2027.', 'no_bar'],
+    ['She will attain a peak ranking of 5 by 2027.', 'no_bar'],
+    ['She will achieve a world ranking of 1 by 2027.', 'no_bar'],
+    ['The index will reach a maximum of 5 by 2027.', 'no_unit'],
     ['He will not reach a FIDE rating of 2800 by 2027.', 'negated'],
     ['The party will win at least 2 out of 5 by-elections.', { comparator: '>=', value: 2, unit: 'by-elections' }],
     ['Israel will win at least 4 of the seven.', 'k_of_n'],

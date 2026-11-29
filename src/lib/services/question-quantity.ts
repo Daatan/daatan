@@ -21,7 +21,11 @@
  *   counts, which is how these questions resolve. So do the verbs with no
  *   comparator, "earn", "achieve" and "attain" ("earn 30,000 shekels"), and
  *   "reach/achieve a <noun> of N" ("a FIDE standard rating of 2800", "a net
- *   worth of $1 trillion"), where the noun is the unit when N has none.
+ *   worth of $1 trillion"), where the noun is the unit when N has none. Not
+ *   when the noun names an extreme or a rank ("a low of $50,000", "a record
+ *   of 80%", "a ranking of 5"): a low falls to N and a rank wins at or below
+ *   it, so `>=` would point the wrong way. Those keep the comparator-less
+ *   reading and stay unparsed.
  * - "At least 4 of the seven Millennium Prize Problems" counts the subset:
  *   `>= 4 Millennium Prize Problems`. With no noun after "of the seven" it
  *   stays unparsed (`k_of_n`).
@@ -122,6 +126,8 @@ const UNIT_STOP = new Set([
 const VERB_OF_BAR = /(?:^|[^\w])(?:reach(?:es)?|achieve(?:s)?|attain(?:s)?|hit(?:s)?|earn(?:s)?)\s+(?:a|an|the)\s+((?:[A-Za-z][\w'-]*\s+){0,3}?[A-Za-z][\w'-]*)\s+of\s+$/i
 
 // "4 of the seven …", "2 out of 5 …": the bar counts a subset of what follows.
+// The direction of "reach a low of N" or "achieve a ranking of N" is not `>=`.
+const EXTREME_OR_RANK = /\b(?:lows?|highs?|peaks?|bottoms?|tops?|max(?:imum)?|min(?:imum)?|records?|troughs?|floors?|ceilings?|rank(?:ing)?s?|positions?|places?|seeds?|standings?)\b/i
 const K_OF_N = /^\s+(?:out\s+)?of\s+(?:the\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i
 
 /** The noun of "the number of X" before the bar: the unit of a bare count. */
@@ -215,7 +221,8 @@ export function parseQuestionQuantity(question: string): QuestionQuantityParse {
 
     const before = text.slice(0, start)
     const afterNumber = text.slice(end)
-    const verbOf = VERB_OF_BAR.exec(before)
+    const verbMatch = VERB_OF_BAR.exec(before)
+    const verbOf = verbMatch && !EXTREME_OR_RANK.test(verbMatch[1]) ? verbMatch : null
     let comparator = prefixComparator(before) ?? (verbOf ? '>=' : null)
 
     let value = parseNumber(numRaw)
