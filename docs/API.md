@@ -502,7 +502,7 @@ Author/outlet shadow-scoring leaderboard. Public. Rate-limited to 60 requests/ho
 Top users by reputation for sidebar widget. Public. Rate-limited to 60 requests/hour per IP.
 
 ### `GET /api/profile/[id]/glicko-history`
-Skill history (μ, σ, μ−3σ) over time for the user's profile chart. Public.
+Skill history (μ, σ, μ−3σ) over time for a user. Public. No UI calls it: its only caller, the profile `GlickoChart`, was hidden in #1764 and deleted in #2384.
 
 ---
 

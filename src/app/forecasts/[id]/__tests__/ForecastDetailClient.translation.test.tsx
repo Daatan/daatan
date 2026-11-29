@@ -30,7 +30,6 @@ vi.mock('next/navigation', () => ({
 
 // Mock components to simplify tests
 vi.mock('@/components/comments/CommentThread', () => ({ default: () => null }))
-vi.mock('@/components/forecasts/CommitmentForm', () => ({ default: () => null }))
 vi.mock('@/components/forecasts/Speedometer', () => ({ default: () => null }))
 // The forecast's own (possibly translated) description is passed through as
 // ContextTimeline's initialContext prop rather than rendered separately — the

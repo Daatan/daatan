@@ -15,7 +15,6 @@ vi.mock('next/navigation', () => ({
   useParams: () => ({ id: 'pred-1' }),
 }))
 vi.mock('@/components/comments/CommentThread', () => ({ default: () => null }))
-vi.mock('@/components/forecasts/CommitmentForm', () => ({ default: () => null }))
 vi.mock('@/components/forecasts/ContextTimeline', () => ({ default: () => null }))
 vi.mock('../ModeratorResolutionSection', () => ({ ModeratorResolutionSection: () => null }))
 vi.mock('../_forecast/SimilarForecasts', () => ({ SimilarForecasts: () => null }))
