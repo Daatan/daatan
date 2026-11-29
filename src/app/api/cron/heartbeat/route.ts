@@ -12,14 +12,13 @@ const log = createLogger('cron-heartbeat')
  * GET /api/cron/heartbeat
  *
  * Sends a "server is alive" Telegram message directly from the app process
- * running on EC2 — independent of GitHub Actions. This means if GitHub Actions
- * has an outage and the watchdog stops running, daily heartbeats from this
- * endpoint will still prove the server itself is healthy.
+ * running on EC2.
  *
- * Trigger options:
- *  1. GitHub Actions (.github/workflows/heartbeat.yml) — daily, monitors GH Actions health
- *  2. EC2 crontab (recommended for true independence):
- *       0 12 * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" https://daatan.com/api/cron/heartbeat
+ * The only trigger is GitHub Actions (.github/workflows/heartbeat.yml): its cron
+ * asks for 09:00 UTC daily, and GitHub starts it 6–12 h late (Nov 2026). A GitHub
+ * Actions outage therefore stops the heartbeat too. No EC2 crontab calls it; one
+ * would make it independent of GitHub:
+ *   0 12 * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" https://daatan.com/api/cron/heartbeat
  *
  * Protected by x-cron-secret header (same secret as BOT_RUNNER_SECRET).
  */

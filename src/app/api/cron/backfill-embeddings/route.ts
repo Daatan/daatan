@@ -17,7 +17,8 @@ const log = createLogger('cron-backfill-embeddings')
  * Idempotent — safe to run multiple times; already-embedded predictions are
  * skipped by the `embedding IS NULL` filter.
  *
- * Scheduled by .github/workflows/backfill-embeddings.yml, nightly at 02:23 UTC.
+ * Scheduled by .github/workflows/backfill-embeddings.yml: its cron asks for 02:23 UTC
+ * daily, and GitHub starts it 6–10 h late (Nov 2026).
  * There is no crontab on the EC2 box — this file used to claim there was, which is
  * why nothing called this route between its introduction and #1369.
  *

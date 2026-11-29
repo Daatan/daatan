@@ -142,7 +142,7 @@ The daily retro generator run (daatan#2217, [RETRO_SIMULATIONS.md](RETRO_SIMULAT
 
 ## Daily summary (`heartbeat.yml` — daily 09:00 UTC)
 
-Sent by the **EC2 app process** via `GET /api/cron/heartbeat` (triggered by `heartbeat.yml`). Because the Telegram message originates from the server — not from GitHub Actions — a silent daily summary means the server itself has a problem, not just that GitHub Actions is down. The message also doubles as the liveness heartbeat (it replaced the old bare "server alive" ping).
+Sent by the **EC2 app process** via `GET /api/cron/heartbeat` (triggered by `heartbeat.yml`). The Telegram message originates from the server, but GitHub Actions is the only trigger — so a missing daily summary means either the server or the GitHub run failed; check the `heartbeat.yml` run first. The 09:00 UTC is the cron's request: GitHub started it 6–12 h late through Nov 2026. The message also doubles as the liveness heartbeat (it replaced the old bare "server alive" ping).
 
 | Event | Icon | Message |
 |---|---|---|
@@ -189,7 +189,7 @@ Handled by the same webhook as `/rollback` (`src/app/api/telegram/rollback/route
 
 | Event | Icon | Channel | Rate-limited | Triggered by |
 |---|---|---|---|---|
-| Oracul forecast unavailable | 🚨 | clean | 5 min (global) | `GET /api/cron/oracle-health` |
+| Oracul forecast unavailable | 🚨 | clean | 5 min (global) | `GET /api/cron/oracle-health` — nothing schedules this route, so it fires only on a manual call |
 | Security event (403/401) | 🛡️ | clean | 5 min per `pathname:status` | `src/lib/api-middleware.ts` |
 | Search provider health digest | ⚠️/🚨 | noisy / **clean when critical** | 5 min (global, one key) | `GET /api/cron/search-health` (hourly) + `GET /api/health/search` |
 | Evidence pipeline health digest | ⚠️/🚨 | noisy / **clean when pipeline-wide** | **no cooldown** — dedup is the DB-persisted `evidence_health_alerts` table: one page per condition, re-armed only when that condition clears (an in-memory cooldown would re-page after every deploy, since these conditions last for days) | `GET /api/cron/evidence-health` (daily) → `checkEvidenceHealth()` in `src/lib/services/evidence-health.ts` — fires per source whose failure rate worsened ≥20pp against **its own** 28-day baseline, per source that went silent while the rest kept flowing, per ACTIVE forecast with no usable evidence, per ACTIVE forecast still holding usable rows read before its claim/rules edit (`predictions.text_changed_at`, daatan#2274; clears once remediate scope `text-edit` re-reads or excludes them), once for a pipeline-wide move in failed share or ingestion volume, once per AI-panel `402 Insufficient credits` burst (OpenRouter credit exhaustion = total panel outage, read from `panel_payment_failures`, daatan#1504 — page-worthy, so it routes the digest to the clean channel), and once when the TruthMachine batch loop's heartbeat goes stale — `batch_loop` on Oracul `/health` shows no finished cycle, no successful cycle, or unpushed commits for 12h (retro#556/#996, daatan#1979; stale = **clean** channel, heartbeat-unreadable = noisy; replaced the atlas-commit check, which fired on an idle loop after retro#959) |

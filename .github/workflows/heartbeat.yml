@@ -11,9 +11,13 @@ name: Daily Heartbeat
 #   The server (EC2 app process) then sends the Telegram message directly.
 #   This means the Telegram message originates FROM the server, not from GitHub.
 #
-# For full independence from GitHub Actions outages, also add to EC2 crontab:
+# No EC2 crontab calls the endpoint today. For independence from GitHub Actions
+# outages, one could:
 #   0 12 * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" \
 #     https://daatan.com/api/cron/heartbeat >> /var/log/heartbeat.log 2>&1
+
+# ACTUAL CADENCE: GitHub starts this 6–12 h after the 09:00 UTC cron (Nov 2026),
+# so the heartbeat lands in the afternoon or evening.
 
 on:
   schedule:

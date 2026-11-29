@@ -24,7 +24,7 @@ const log = createLogger('cron-requote')
  * kill the safety net. TEMPORAL_CLOCK_DISABLED is a server-side hard kill
  * switch that overrides whatever the request says (and does stop the sweep).
  *
- * GitHub Actions (daily 05:31 UTC, off the hour):
+ * GitHub Actions (cron asks for 05:31 UTC daily; GitHub starts it 6–11 h late, Nov 2026):
  *   curl -sf -X POST -H "x-cron-secret: $BOT_RUNNER_SECRET" \
  *     -H "content-type: application/json" \
  *     -d '{"archetypes":["diffuse"]}' https://daatan.com/api/cron/requote

@@ -25,6 +25,8 @@ name: Backfill Embeddings
 #   `remaining` is only reported, because a backlog draining 20-at-a-time is the
 #   expected steady state, not an error.
 
+# ACTUAL CADENCE: GitHub starts this 6–10 h after the 02:23 UTC cron (Nov 2026).
+
 on:
   schedule:
     - cron: '23 2 * * *'   # nightly at 02:23 UTC (empty window; odd minute by convention)
