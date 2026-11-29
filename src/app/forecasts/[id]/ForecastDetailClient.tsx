@@ -578,7 +578,11 @@ export default function ForecastDetailClient({
         {/* Always in the DOM (crawlable); collapsed via CSS rather than removed,
             so the resolution rules are part of the SSR HTML for SEO. */}
         <div className={`mt-2 p-3 bg-navy-800 border border-navy-600 rounded-lg text-sm text-text-secondary whitespace-pre-wrap ${showRules ? '' : 'hidden'}`}>
-          {prediction.resolutionRules ?? t('noResolutionRules')}
+          {/* Same source as the claim text: the client refetch replaces `prediction`
+              with the stored original, so the localized copy lives in translatedFields. */}
+          {(showTranslated && translatedFields?.resolutionRules)
+            ? translatedFields.resolutionRules
+            : (prediction.resolutionRules ?? t('noResolutionRules'))}
         </div>
       </div>
 

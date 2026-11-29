@@ -177,6 +177,49 @@ describe('ForecastDetailClient Translation', () => {
     expect(screen.getByText('תרגום כותרת')).toBeInTheDocument()
   })
 
+  it('keeps server-localized resolution rules after the refetch returns the original (daatan#2377)', async () => {
+    // SSR seeds Hebrew fields; the client refetch of /api/forecasts/[id] returns the stored
+    // English original, as it does on prod.
+    const original = { ...basePrediction, resolutionRules: 'Original English Rules' }
+    const localized = {
+      ...original,
+      claimText: 'תחזית מתורגמת',
+      detailsText: 'פירוט מתורגם',
+      resolutionRules: 'כללים מתורגמים',
+    }
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => original } as Response)
+    await act(async () => {
+      renderWithIntl(<ForecastDetailClient initialData={localized as any} isLocalized />, 'he')
+    })
+    await waitFor(() => {
+      expect(fetch).toHaveBeenCalledWith('/api/forecasts/pred-1')
+    })
+    expect(screen.getByText('כללים מתורגמים')).toBeInTheDocument()
+    expect(screen.queryByText('Original English Rules')).toBeNull()
+
+    // "Show original" brings back the stored English rules along with the claim
+    fireEvent.click(screen.getByText('נוסח מקורי'))
+    expect(screen.getByText('Original English Rules')).toBeInTheDocument()
+    expect(screen.getByText('Original English Claim')).toBeInTheDocument()
+  })
+
+  it('shows rules translated on the client when the server did not localize them (daatan#2377)', async () => {
+    const original = { ...basePrediction, resolutionRules: 'Original English Rules' }
+    vi.mocked(fetch)
+      .mockResolvedValueOnce({ ok: true, json: async () => original } as Response)
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ claimText: 'תרגום כותרת', detailsText: 'תרגום פירוט', resolutionRules: 'תרגום כללים' }),
+      } as Response)
+    await act(async () => {
+      renderWithIntl(<ForecastDetailClient initialData={original as any} />, 'he')
+    })
+    await waitFor(() => {
+      expect(screen.getByText('תרגום כללים')).toBeInTheDocument()
+    })
+    expect(screen.queryByText('Original English Rules')).toBeNull()
+  })
+
   it('handles translation failure gracefully in detailed view', async () => {
     vi.mocked(fetch)
       .mockResolvedValueOnce({ ok: true, json: async () => basePrediction } as Response)

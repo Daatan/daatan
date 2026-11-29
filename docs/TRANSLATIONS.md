@@ -44,6 +44,14 @@ translation (`src/lib/services/translation.ts`).
   a context rewrite drops the `detailsText` rows in `src/lib/services/context.ts`), but a
   regenerated headline goes through no delete path, which is how stale present-tense Hebrew
   headlines kept being served after #1823.
+- **On the client**: `ForecastDetailClient` refetches `/api/forecasts/[id]`, which returns the
+  English source, and replaces `prediction` with it. The translated claim, details and rules
+  live in `translatedFields` instead. That state is seeded from the server-localized
+  `initialData`, or filled by `POST /translate` on a cache miss. Each of those fields must
+  render from `translatedFields` while `showTranslated` is on. The rules used to read
+  `prediction.resolutionRules` directly, so every visitor saw the English rules once the
+  refetch landed (#2377). Googlebot kept the server text, because `robots.txt` blocks
+  `/api/*` for its renderer.
 - **Consistent names** (#1825): `detailsText`, `resolutionRules` and `headline` are translated
   with the claim as context and, when the claim translation succeeded, with that translation,
   so people, parties and places are named the same way in every field. A trailing period is
