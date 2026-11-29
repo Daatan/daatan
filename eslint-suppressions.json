@@ -1,0 +1,192 @@
+{
+  "src/app/FeedClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/[locale]/disclaimer/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/[locale]/privacy/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/[locale]/terms/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/accessibility/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 7
+    }
+  },
+  "src/app/auth/error/AuthErrorClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 2
+    }
+  },
+  "src/app/auth/signin/SignInClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/commitments/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/contact/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 8
+    }
+  },
+  "src/app/disclaimer/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/forecasts/[id]/ForecastDetailClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 2
+    }
+  },
+  "src/app/forecasts/[id]/_forecast/BotApprovalSection.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 2
+    }
+  },
+  "src/app/forecasts/[id]/_forecast/CommitmentsHistory.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 10
+    }
+  },
+  "src/app/forecasts/[id]/edit/EditForecastClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 10
+    }
+  },
+  "src/app/forecasts/[id]/edit/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/forecasts/express/ExpressForecastClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 5
+    }
+  },
+  "src/app/leaderboard/LeaderboardClient.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 2
+    }
+  },
+  "src/app/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/privacy/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/app/tags/[slug]/TagFeed.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 3
+    }
+  },
+  "src/app/terms/page.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/Avatar.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/LanguagePicker.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 2
+    }
+  },
+  "src/components/PushPermissionPrompt.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 4
+    }
+  },
+  "src/components/PwaInstaller.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 4
+    }
+  },
+  "src/components/Sidebar.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 9
+    }
+  },
+  "src/components/comments/CommentItem.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/forecasts/ConfidenceSlider.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/forecasts/ForecastCard.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 9
+    }
+  },
+  "src/components/forecasts/ProbabilityChart.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/forecasts/ResolutionForm.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 36
+    }
+  },
+  "src/components/home-v5/Footer.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/profile/CalibrationChart.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 4
+    }
+  },
+  "src/components/profile/ProfileTabs.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 4
+    }
+  },
+  "src/components/profile/ShareProfileButton.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 3
+    }
+  },
+  "src/components/profile/TagFilter.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 3
+    }
+  },
+  "src/components/profile/UserProfileView.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 1
+    }
+  },
+  "src/components/ui/TagSelector.tsx": {
+    "daatan/no-literal-ui-string": {
+      "count": 3
+    }
+  }
+}

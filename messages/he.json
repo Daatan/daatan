@@ -423,7 +423,21 @@
   "notifications": {
     "title": "התראות",
     "empty": "אין התראות עדיין",
-    "markAllRead": "סמן הכל כנקרא"
+    "markAllRead": "סמן הכל כנקרא",
+    "emptyHint": "כשמישהו יגיב לתחזיות שלך, זה יופיע כאן.",
+    "markAllReadLabel": "סמן את כל ההתראות כנקראו",
+    "unreadLabel": "{title}, לא נקראה",
+    "loadMore": "טען עוד (נותרו: {count})",
+    "loadMoreLabel": "טען עוד התראות, נותרו: {count}",
+    "markReadError": "סימון ההתראות כנקראו נכשל",
+    "loadMoreError": "טעינת התראות נוספות נכשלה"
+  },
+  "notFound": {
+    "pageTitle": "הדף לא נמצא",
+    "pageDescription": "הדף שחיפשת אינו קיים או שהועבר למקום אחר.",
+    "forecastTitle": "התחזית לא נמצאה",
+    "forecastDescription": "התחזית הזו כבר לא קיימת, או שייתכן שהוסרה.",
+    "browseForecasts": "עיין בתחזיות"
   },
   "settings": {
     "title": "הגדרות",
@@ -478,6 +492,7 @@
   "profile": {
     "title": "הרקורד שלי",
     "editProfile": "ערוך פרופיל",
+    "editProfileSubtitle": "עדכון הפרטים בפרופיל הציבורי שלך.",
     "website": "אתר אינטרנט",
     "joined": "הצטרף",
     "predictions": "תחזיות",

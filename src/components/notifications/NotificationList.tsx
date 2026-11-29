@@ -2,6 +2,7 @@
 
 import { useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
+import { useLocale, useTranslations } from 'next-intl'
 import toast from 'react-hot-toast'
 import {
   Bell,
@@ -18,6 +19,7 @@ import type { NotificationType } from '@prisma/client'
 import EmptyState from '@/components/ui/EmptyState'
 import { UserLink } from '@/components/UserLink'
 import { notifyUnreadCountChanged } from '@/lib/hooks/useUnreadCount'
+import { dateFnsLocale } from '@/lib/utils/date-fns-locale'
 
 interface Notification {
   id: string
@@ -58,6 +60,8 @@ export default function NotificationList({
   initialUnreadCount,
 }: NotificationListProps) {
   const router = useRouter()
+  const t = useTranslations('notifications')
+  const locale = useLocale()
   const [notifications, setNotifications] = useState<Notification[]>(initialNotifications)
   const [total, setTotal] = useState(initialTotal)
   const [unreadCount, setUnreadCount] = useState(initialUnreadCount)
@@ -117,14 +121,14 @@ export default function NotificationList({
         notifyUnreadCountChanged(0) // sidebar badge clears immediately
         router.refresh() // invalidate router cache so next visit shows updated state
       } else {
-        toast.error('Failed to mark notifications as read')
+        toast.error(t('markReadError'))
       }
     } catch {
-      toast.error('Failed to mark notifications as read')
+      toast.error(t('markReadError'))
     } finally {
       setMarkingAllRead(false)
     }
-  }, [router])
+  }, [router, t])
 
   const handleLoadMore = useCallback(async () => {
     setLoadingMore(true)
@@ -135,14 +139,14 @@ export default function NotificationList({
         setNotifications((prev) => [...prev, ...data.notifications])
         setTotal(data.pagination.total)
       } else {
-        toast.error('Failed to load more notifications')
+        toast.error(t('loadMoreError'))
       }
     } catch {
-      toast.error('Failed to load more notifications')
+      toast.error(t('loadMoreError'))
     } finally {
       setLoadingMore(false)
     }
-  }, [page])
+  }, [page, t])
 
   if (notifications.length === 0) {
     return (
@@ -151,8 +155,8 @@ export default function NotificationList({
         icon={<Bell className="w-10 h-10 text-gray-300" />}
         description={
           <>
-            <p>No notifications yet</p>
-            <p className="text-sm mt-1">When someone interacts with your forecasts, you&apos;ll see it here.</p>
+            <p>{t('empty')}</p>
+            <p className="text-sm mt-1">{t('emptyHint')}</p>
           </>
         }
       />
@@ -167,7 +171,7 @@ export default function NotificationList({
           <button
             onClick={handleMarkAllRead}
             disabled={markingAllRead}
-            aria-label="Mark all notifications as read"
+            aria-label={t('markAllReadLabel')}
             className="flex items-center gap-1.5 text-sm text-blue-600 hover:text-cobalt-light font-medium disabled:opacity-50"
           >
             {markingAllRead ? (
@@ -175,7 +179,7 @@ export default function NotificationList({
             ) : (
               <CheckCheck className="w-4 h-4" />
             )}
-            Mark all as read
+            {t('markAllRead')}
           </button>
         </div>
       )}
@@ -196,7 +200,7 @@ export default function NotificationList({
               <button
                 onClick={() => handleClick(notification)}
                 className="absolute inset-0 z-0"
-                aria-label={`${notification.title}${!notification.read ? ', unread' : ''}`}
+                aria-label={notification.read ? notification.title : t('unreadLabel', { title: notification.title })}
               />
               
               <div className={`mt-0.5 p-2 rounded-full shrink-0 z-10 ${
@@ -232,7 +236,7 @@ export default function NotificationList({
                     </div>
                   )}
                   <p className="text-[10px] text-gray-400">
-                    {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true })}
+                    {formatDistanceToNow(new Date(notification.createdAt), { addSuffix: true, locale: dateFnsLocale(locale) })}
                   </p>
                 </div>
               </div>
@@ -247,13 +251,13 @@ export default function NotificationList({
           <button
             onClick={handleLoadMore}
             disabled={loadingMore}
-            aria-label={`Load more notifications, ${total - notifications.length} remaining`}
+            aria-label={t('loadMoreLabel', { count: total - notifications.length })}
             className="px-4 py-2 text-sm font-medium text-blue-600 hover:text-cobalt-light border border-cobalt/30 rounded-lg hover:bg-cobalt/10 disabled:opacity-50"
           >
             {loadingMore ? (
               <Loader2 className="w-4 h-4 animate-spin" />
             ) : (
-              `Load more (${total - notifications.length} remaining)`
+              t('loadMore', { count: total - notifications.length })
             )}
           </button>
         </div>

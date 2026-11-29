@@ -423,7 +423,21 @@
   "notifications": {
     "title": "Notifications",
     "empty": "No notifications yet",
-    "markAllRead": "Mark all as read"
+    "markAllRead": "Mark all as read",
+    "emptyHint": "When someone interacts with your forecasts, you'll see it here.",
+    "markAllReadLabel": "Mark all notifications as read",
+    "unreadLabel": "{title}, unread",
+    "loadMore": "Load more ({count} remaining)",
+    "loadMoreLabel": "Load more notifications, {count} remaining",
+    "markReadError": "Failed to mark notifications as read",
+    "loadMoreError": "Failed to load more notifications"
+  },
+  "notFound": {
+    "pageTitle": "Page Not Found",
+    "pageDescription": "The page you're looking for doesn't exist or has been moved.",
+    "forecastTitle": "Forecast Not Found",
+    "forecastDescription": "This forecast no longer exists or may have been removed.",
+    "browseForecasts": "Browse Forecasts"
   },
   "settings": {
     "title": "Settings",
@@ -478,6 +492,7 @@
   "profile": {
     "title": "Profile",
     "editProfile": "Edit Profile",
+    "editProfileSubtitle": "Update your public profile information.",
     "website": "Website",
     "joined": "Joined",
     "predictions": "Forecasts",

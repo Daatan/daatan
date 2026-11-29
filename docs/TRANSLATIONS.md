@@ -149,6 +149,16 @@ placeholder parity (no locale may drop an `{arg}` that English has). `he.json` i
 the placeholder check: it predates the rule and deliberately hard-codes the singular in a few
 count strings.
 
+Parity can't see a component that never calls `t()`, so two local lint rules
+(`eslint-rules/`, wired in `eslint.config.mjs`) cover public UI under `src/app` and
+`src/components`; admin screens, long-form per-locale pages, legal text and OG cards are
+excluded. `daatan/no-literal-ui-string` flags JSX text, user-facing attributes (`title`,
+`aria-label`, `placeholder`, `alt`, `*Label`…) and string literals a child expression renders;
+`daatan/no-browser-locale-format` flags `toLocale*String()` / `Intl.*` / date-fns relative
+formatting without a locale. Hits that predate the rules are counted per file in
+`eslint-suppressions.json`. A new hit fails `npm run lint`; after removing one, run
+`npx eslint . --prune-suppressions` so the count only goes down.
+
 **A locale may add a plural where English has none.** ICU messages are parsed per-locale, so
 `ru.json` can carry a full `one/few/many` plural while `en.json` stays a plain string — no
 en.json or component change needed. Russian requires this: a bare `{count} результатов` renders
