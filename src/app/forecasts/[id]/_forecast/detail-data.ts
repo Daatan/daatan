@@ -9,6 +9,7 @@ import { getRealCreator } from '@/lib/services/daatan-author'
 import { latestProbabilityUpdateISO } from '@/lib/forecast-seo-schema'
 import type { Snapshot as ContextSnapshot } from '@/components/forecasts/ContextTimeline'
 import { slimContextSnapshots } from '@/lib/slim-context-snapshots'
+import { loadForecastView } from '@/lib/services/forecast-view'
 
 /*
  * Server-side data for ForecastDetailClient, shared by `/forecasts/[id]` and
@@ -45,44 +46,12 @@ async function getInitialContextSnapshots(predictionId: string): Promise<Context
   })))
 }
 
-/** The forecast by id or slug, with dates as ISO strings and Json columns in the client view-model shape. */
+/**
+ * The forecast by id or slug — the same row GET /api/forecasts/[id] serves (`loadForecastView`,
+ * daatan#2387) — with dates as ISO strings and Json columns in the client view-model shape.
+ */
 export async function getForecastDetail(idOrSlug: string) {
-  const prediction = await prisma.prediction.findFirst({
-    where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-    include: {
-      author: {
-        select: {
-          id: true,
-          name: true,
-          username: true,
-          image: true,
-          rs: true,
-          eloRating: true,
-          role: true,
-          twitterHandle: true,
-        },
-      },
-      newsAnchor: true,
-      tags: { select: { id: true, name: true, slug: true } },
-      options: { orderBy: { displayOrder: 'asc' } },
-      commitments: {
-        orderBy: { createdAt: 'desc' },
-        include: {
-          user: { select: { id: true, name: true, username: true, image: true } },
-          option: { select: { id: true, text: true } },
-        },
-      },
-      externalMarket: {
-        include: {
-          snapshots: {
-            orderBy: { createdAt: 'asc' },
-            select: { createdAt: true, probability: true },
-          },
-        },
-      },
-      _count: { select: { commitments: true } },
-    },
-  })
+  const prediction = await loadForecastView(idOrSlug)
 
   if (!prediction) return null
 

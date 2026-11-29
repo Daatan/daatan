@@ -4,7 +4,6 @@ import { apiError, handleRouteError } from '@/lib/api-error'
 import { withAuth } from '@/lib/api-middleware'
 import { z } from 'zod'
 import {
-  getForecastById,
   getPredictionOwnershipInfo,
   getUserCommitment,
   updateForecast,
@@ -12,6 +11,7 @@ import {
   ForecastTranslationUnavailableError,
 } from '@/lib/services/forecast'
 import { getCachedPredictionTranslation } from '@/lib/services/translation'
+import { loadForecastView } from '@/lib/services/forecast-view'
 import { getRetroSimulation } from '@/lib/services/retro-simulation'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 
@@ -33,7 +33,9 @@ export async function GET(
   try {
     const { id: idOrSlug } = await params
 
-    const prediction = await getForecastById(idOrSlug)
+    // The same row the forecast pages render (daatan#2387): ForecastDetailClient replaces
+    // its server-rendered forecast with this response.
+    const prediction = await loadForecastView(idOrSlug)
 
     if (!prediction) {
       return apiError('Prediction not found', 404, undefined, { notify: true, pathname: request.nextUrl.pathname })

@@ -64,10 +64,8 @@ export type Prediction = {
     id: string
     cuCommitted: number
     binaryChoice?: boolean | null
-    rsSnapshot: number
     createdAt: string
     rsChange?: number | null
-    probability?: number | null
     // null once forgetHistory() (daatan#1701) detaches a resolved commitment
     // from the user who made it — the row and its scoring history stay.
     user: {

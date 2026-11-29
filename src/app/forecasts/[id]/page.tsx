@@ -6,6 +6,7 @@ import { auth } from '@/auth'
 import { buildForecastDescription, buildForecastKeywords, publicDetailsText } from '@/lib/forecast-seo'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { getCanonicalSlugForAlias } from '@/lib/services/forecast'
+import { loadForecastView } from '@/lib/services/forecast-view'
 import { communityProbability } from '@/lib/forecast-math'
 import { forecastFaqJsonLd, type ForecastSeoCopy } from '@/lib/forecast-seo-schema'
 import ForecastDetailClient from './ForecastDetailClient'
@@ -24,28 +25,7 @@ interface Props {
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { id: idOrSlug } = await params
-  const prediction = await prisma.prediction.findFirst({
-    where: {
-      OR: [
-        { id: idOrSlug },
-        { slug: idOrSlug }
-      ]
-    },
-    select: {
-      id: true,
-      claimText: true,
-      detailsText: true,
-      slug: true,
-      isPublic: true,
-      status: true,
-      authorId: true,
-      resolveByDatetime: true,
-      resolutionOutcome: true,
-      resolvedAt: true,
-      tags: { select: { name: true } },
-      _count: { select: { commitments: true } },
-    },
-  })
+  const prediction = await loadForecastView(idOrSlug)
 
   if (!prediction || !(await isForecastViewableByCurrentVisitor(prediction))) {
     return unavailableForecastMetadata()

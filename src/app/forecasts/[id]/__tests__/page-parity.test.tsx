@@ -83,7 +83,7 @@ const row = () => ({
   claimDeadline: null,
   outcomePayload: null,
   evidenceLinks: null,
-  author: { id: 'u1', name: 'User', username: 'user', image: null, rs: 100, eloRating: 1500, role: 'USER', twitterHandle: 'handle' },
+  author: { id: 'u1', name: 'User', username: 'user', image: null, rs: 100, eloRating: 1500, role: 'USER', isBot: false },
   newsAnchor: null,
   tags: [{ id: 't1', name: 'Israel', slug: 'israel' }],
   options: [],
@@ -177,8 +177,8 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
     expect(props.usableEvidenceCount).toBe(4)
     expect(props.initialContributingSources).toEqual([{ url: 'https://oracul.example/a', origin: 'oracle' }])
     expect(m.getContributingSources).not.toHaveBeenCalled()
-    const data = props.initialData as { tags: unknown[]; author: { twitterHandle: string } }
+    const data = props.initialData as { tags: unknown[]; author: { eloRating: number } }
     expect(data.tags).toHaveLength(1)
-    expect(data.author.twitterHandle).toBe('handle')
+    expect(data.author.eloRating).toBe(1500)
   })
 })
