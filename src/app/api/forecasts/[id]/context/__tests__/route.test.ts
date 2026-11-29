@@ -31,6 +31,7 @@ vi.mock('@/lib/services/context', () => ({
   saveContextUpdate: vi.fn(),
   listContextSnapshots: vi.fn(),
   getForecastVisibility: vi.fn().mockResolvedValue({ id: 'pred-1', isPublic: true, status: 'ACTIVE', authorId: 'author-1' }),
+  getLatestEvidenceEstimate: vi.fn(),
 }))
 
 vi.mock('@/lib/services/oracleSearch', () => ({ oracleSearch: vi.fn() }))
@@ -80,6 +81,7 @@ import {
   countUserContextUpdates,
   saveContextUpdate,
   listContextSnapshots,
+  getLatestEvidenceEstimate,
 } from '@/lib/services/context'
 import { oracleSearch } from '@/lib/services/oracleSearch'
 import { buildSearchQuery } from '@/lib/llm/searchQuery'
@@ -105,6 +107,7 @@ const BASE_PREDICTION = {
   newsAnchor: null,
   isPublic: true,
   authorId: 'author-1',
+  confidence: null,
 }
 
 const SEARCH_RESULTS = [
@@ -153,6 +156,7 @@ describe('POST /api/forecasts/[id]/context', () => {
     vi.mocked(failClaimedArticles).mockResolvedValue(undefined)
     vi.mocked(saveContextUpdate).mockResolvedValue({ id: 'snap-1' } as never)
     vi.mocked(listContextSnapshots).mockResolvedValue([] as never)
+    vi.mocked(getLatestEvidenceEstimate).mockResolvedValue(null)
     // Default: everything searched is newly claimed — existing (pre-fix)
     // behavior for a route that previously had no gate at all.
     vi.mocked(claimArticlesForExtraction).mockResolvedValue([
@@ -419,7 +423,7 @@ describe('POST /api/forecasts/[id]/context', () => {
       expect(releaseOrder).toBeGreaterThan(poolOrder)
     })
 
-    it('releases the claims with the failure class when the Oracul returns null, then still falls back to the LLM guess', async () => {
+    it('releases the claims with the failure class when the Oracul returns null, then falls back to the LLM guess on a first estimate', async () => {
       vi.mocked(getOraculForecast).mockResolvedValue({
         forecast: null, logId: 'log-1', failureClass: 'oracle_timeout',
       } as never)
@@ -434,6 +438,46 @@ describe('POST /api/forecasts/[id]/context', () => {
       )
       expect(addArticlesToPool).not.toHaveBeenCalled()
       expect(guessChances).toHaveBeenCalledTimes(1)
+    })
+
+    describe('Oracul failure on a forecast that already has an estimate (daatan#2151)', () => {
+      const failedCall = { forecast: null, logId: 'log-1', failureClass: 'oracle_timeout' }
+
+      it('keeps the published estimate: no LLM guess, no number stored, claims still released', async () => {
+        vi.mocked(getForecastForContextUpdate).mockResolvedValue({ ...BASE_PREDICTION, confidence: 66 } as never)
+        vi.mocked(getOraculForecast).mockResolvedValue(failedCall as never)
+
+        await collectDoneEvent(await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) }))
+
+        expect(guessChances).not.toHaveBeenCalled()
+        expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://a.com/1', 'https://b.com/2'], 'oracle_timeout')
+        expect(saveContextUpdate).toHaveBeenCalledWith(expect.objectContaining({
+          externalProbability: null,
+          insufficientData: false,
+          oracleSnapshot: null,
+        }))
+      })
+
+      it('re-checks a "no estimate" row read before the Oracul wait: a pool number published meanwhile wins', async () => {
+        vi.mocked(getLatestEvidenceEstimate).mockResolvedValue({ externalProbability: 66 } as never)
+        vi.mocked(getOraculForecast).mockResolvedValue(failedCall as never)
+
+        await collectDoneEvent(await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) }))
+
+        expect(getLatestEvidenceEstimate).toHaveBeenCalledWith('pred-1')
+        expect(guessChances).not.toHaveBeenCalled()
+        expect(saveContextUpdate).toHaveBeenCalledWith(expect.objectContaining({ externalProbability: null }))
+      })
+
+      it('still stores the guess when the forecast has no estimate at all', async () => {
+        vi.mocked(getOraculForecast).mockResolvedValue(failedCall as never)
+        vi.mocked(guessChances).mockResolvedValue({ probability: 5, reasoning: 'guess' } as never)
+
+        await collectDoneEvent(await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) }))
+
+        expect(guessChances).toHaveBeenCalledTimes(1)
+        expect(saveContextUpdate).toHaveBeenCalledWith(expect.objectContaining({ externalProbability: 5 }))
+      })
     })
 
     it('releases the claims on an Oracul abstention without falling back to the LLM guess', async () => {
