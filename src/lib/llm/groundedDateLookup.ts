@@ -30,8 +30,8 @@ const log = createLogger('grounded-date-lookup')
  */
 
 /** Model, temperature and timeout: the `grounded_date` registry entry (registry.ts). Past the
- *  timeout the draft goes out with the "assumed" warning instead. The lookup starts beside the
- *  first draft, so the author waits only for the part past it. */
+ *  timeout the draft goes out with the "assumed" warning instead. The lookup starts beside
+ *  moderation and search, so the author waits only for the part past the first draft (#1890). */
 const LOOKUP = STAGES.grounded_date
 /** A "scheduled event" further out than this is a misread, not a calendar fact. */
 const MAX_YEARS_AHEAD = 10
@@ -95,6 +95,8 @@ export async function lookupGroundedEventDate(
 ): Promise<GroundedDateLookup> {
   const env = vertexEnv()
   if (!env) return { status: 'unavailable', reason: 'no_vertex' }
+  // A listener added to an already-aborted signal never fires.
+  if (signal?.aborted) return { status: 'unavailable', reason: 'cancelled' }
   const started = Date.now()
 
   const controller = new AbortController()

@@ -104,6 +104,14 @@ describe('lookupGroundedEventDate', () => {
     expect(await lookupGroundedEventDate('in', 'claim', NOW)).toEqual({ status: 'unavailable', reason: 'error' })
   })
 
+  // #1890: the lookup starts beside search, so the attempt can be over before it begins.
+  it('returns "cancelled" without calling Vertex when the caller has already aborted', async () => {
+    const caller = new AbortController()
+    caller.abort()
+    expect(await lookupGroundedEventDate('in', 'claim', NOW, caller.signal)).toEqual({ status: 'unavailable', reason: 'cancelled' })
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
   // daatan#2199: all 4 prod `unavailable`s in a month were this timeout, logged as a bare AbortError.
   it('reports its own timeout as reason "timeout", distinct from an error', async () => {
     vi.useFakeTimers()

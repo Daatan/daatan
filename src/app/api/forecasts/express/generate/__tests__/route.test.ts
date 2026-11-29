@@ -179,6 +179,22 @@ describe('POST /api/forecasts/express/generate — attempt persistence', () => {
     )
   })
 
+  // #1890: the grounded-date lookup starts beside search; a client that leaves stops it at once.
+  it('aborts the signal handed to generation when the client disconnects', async () => {
+    let signal: AbortSignal | undefined
+    mockGenerateExpress.mockImplementation((...args: unknown[]) => {
+      signal = args[4] as AbortSignal
+      return new Promise(() => {})
+    })
+    const res = await callPOST(makeRequest({ userInput: 'Bitcoin will reach $100k' }))
+    await vi.waitFor(() => expect(signal).toBeDefined())
+    expect(signal!.aborted).toBe(false)
+
+    await res.body!.cancel()
+
+    expect(signal!.aborted).toBe(true)
+  })
+
   it('truncates userInput to 1000 chars in the audit row', async () => {
     mockGenerateExpress.mockResolvedValue({ claimText: 'X' })
     const longInput = 'A'.repeat(900) + 'BBBB' // pass zod min/max

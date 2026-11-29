@@ -22,11 +22,12 @@ vi.mock('../claimDefinedness', () => ({
   checkClaimDefinedness: vi.fn(async () => ({ verdict: 'ok' })),
 }))
 
-import { generateExpressPrediction } from '../expressPrediction'
+import { draftWithGroundedDate, generateExpressPrediction } from '../expressPrediction'
 import { llmService } from '../index'
 import { oracleSearch } from '../../services/oracleSearch'
 import { lookupGroundedEventDate } from '../groundedDateLookup'
 import { fetchUrlContent } from '../../utils/scraper'
+import { checkContent } from '../../services/moderation'
 
 // daatan#1706 option 2: when the first draft admits its resolution date is "assumed",
 // look the deciding event's date up on the web and draft again with it in front of the
@@ -98,7 +99,7 @@ describe('generateExpressPrediction — grounded event-date lookup (#1706)', () 
     expect(result.resolveByDatetime).toBe('2026-10-28T23:59:59Z')
     expect(result.dateBasis).toBe('from_sources')
     expect(result.groundedDate).toEqual({ fired: true, ...FOUND, adopted: true })
-    // lookup and re-draft are timed on their own, inside draftMs (#1890)
+    // lookup and re-draft are timed on their own (#1890); the lookup starts before draftMs does
     expect(result.stageTimings).toEqual(expect.objectContaining({
       lookupMs: expect.any(Number), redraftMs: expect.any(Number), draftMs: expect.any(Number),
     }))
@@ -310,5 +311,192 @@ describe('generateExpressPrediction — draft with Google Search (daatan#2290)',
     // Same draft, no search behind it: the year came from the model's memory.
     mockSearchDrafts([searched, 0])
     expect((await generateExpressPrediction('A Democrat wins the next US presidential election')).ungroundedYears).toEqual(['2028'])
+  })
+})
+
+// #1890: the lookup needs only the user's input, so it starts beside moderation and search
+// rather than beside the first draft, and every early way out of the attempt aborts it.
+describe('generateExpressPrediction — lookup started beside search (#1890)', () => {
+  const INPUT = 'The Fed cuts rates at its next meeting'
+
+  /** The lookup stays in flight until it is aborted, like a slow grounded call. */
+  function pendingLookup() {
+    vi.mocked(lookupGroundedEventDate).mockImplementation((_input, _claim, _now, signal) => new Promise(resolve => {
+      const cancelled = () => resolve({ status: 'unavailable', reason: 'cancelled' })
+      if (signal!.aborted) cancelled()
+      else signal!.addEventListener('abort', cancelled)
+    }))
+  }
+  const lookupSignal = () => vi.mocked(lookupGroundedEventDate).mock.calls[0][3] as AbortSignal
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(oracleSearch).mockResolvedValue([ARTICLE] as never)
+  })
+
+  it('starts the lookup on the input before moderation, the search and the first draft', async () => {
+    mockDrafts(BASE, REDRAFT)
+    vi.mocked(lookupGroundedEventDate).mockResolvedValue(FOUND)
+
+    await generateExpressPrediction(INPUT)
+
+    const lookupOrder = vi.mocked(lookupGroundedEventDate).mock.invocationCallOrder[0]
+    expect(lookupOrder).toBeLessThan(vi.mocked(checkContent).mock.invocationCallOrder[0])
+    expect(lookupOrder).toBeLessThan(vi.mocked(oracleSearch).mock.invocationCallOrder[0])
+    expect(lookupOrder).toBeLessThan(vi.mocked(llmService.generateContent).mock.invocationCallOrder[0])
+    expect(lookupGroundedEventDate).toHaveBeenCalledTimes(1)
+    expect(lookupGroundedEventDate).toHaveBeenCalledWith(INPUT, INPUT, expect.any(Date), expect.any(AbortSignal))
+  })
+
+  it('starts it beside moderation on the source-free path', async () => {
+    let releaseModeration!: () => void
+    vi.mocked(checkContent).mockImplementationOnce(() => new Promise(resolve => {
+      releaseModeration = () => resolve({ isOffensive: false, reason: '' })
+    }))
+    mockDrafts(BASE, REDRAFT)
+    vi.mocked(lookupGroundedEventDate).mockResolvedValue(FOUND)
+
+    const pending = generateExpressPrediction(INPUT, undefined, true)
+    await vi.waitFor(() => expect(checkContent).toHaveBeenCalled())
+    expect(lookupGroundedEventDate).toHaveBeenCalledTimes(1)
+    expect(llmService.generateContent).not.toHaveBeenCalled()
+    releaseModeration()
+
+    expect((await pending).groundedDate).toMatchObject({ status: 'found', adopted: true })
+  })
+
+  it('times the lookup from its own start and the wait from when the draft needed it', async () => {
+    // The 2026-11-26 10:07 attempt: ~2.7 s before the draft, a 4.2 s draft, a 13.6 s lookup.
+    // Started beside the draft, it waited 9.4 s; started beside search, 6.7 s.
+    vi.useFakeTimers()
+    try {
+      const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+      vi.mocked(oracleSearch).mockImplementation(async () => { await sleep(2_700); return [ARTICLE] as never })
+      const drafts: Array<[Record<string, unknown>, number]> = [[BASE, 4_200], [REDRAFT, 5_800]]
+      vi.mocked(llmService.generateContent).mockImplementation((async ({ schema }: { schema?: unknown }) => {
+        if (!schema) return { text: 'topic' }
+        const [draft, ms] = drafts.shift()!
+        await sleep(ms)
+        return { text: JSON.stringify(draft) }
+      }) as never)
+      vi.mocked(lookupGroundedEventDate).mockImplementation(async () => { await sleep(13_600); return FOUND })
+
+      const pending = generateExpressPrediction(INPUT)
+      await vi.advanceTimersByTimeAsync(30_000)
+      const { stageTimings } = await pending
+
+      expect(stageTimings).toMatchObject({
+        searchMs: 2_700, lookupMs: 13_600, lookupWaitMs: 6_700, redraftMs: 5_800, draftMs: 4_200 + 6_700 + 5_800,
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('records no wait for a lookup longer than the draft but shorter than search plus draft', async () => {
+    // Started beside the draft, this lookup would have been waited for 2 s.
+    vi.useFakeTimers()
+    try {
+      const sleep = (ms: number) => new Promise(r => setTimeout(r, ms))
+      vi.mocked(oracleSearch).mockImplementation(async () => { await sleep(5_000); return [ARTICLE] as never })
+      vi.mocked(llmService.generateContent).mockImplementation((async ({ schema }: { schema?: unknown }) => {
+        if (!schema) return { text: 'topic' }
+        await sleep(4_000)
+        return { text: JSON.stringify(BASE) }
+      }) as never)
+      vi.mocked(lookupGroundedEventDate).mockImplementation(async () => { await sleep(6_000); return { status: 'no_date' } })
+
+      const pending = generateExpressPrediction(INPUT)
+      await vi.advanceTimersByTimeAsync(20_000)
+      const { stageTimings, groundedDate } = await pending
+
+      expect(groundedDate).toEqual({ fired: true, status: 'no_date' })
+      expect(stageTimings).toMatchObject({ lookupMs: 6_000, lookupWaitMs: 0, draftMs: 4_000 })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('aborts the lookup when moderation rejects the input', async () => {
+    pendingLookup()
+    vi.mocked(checkContent).mockResolvedValueOnce({ isOffensive: true, reason: 'nope' })
+
+    await expect(generateExpressPrediction(INPUT)).rejects.toThrow(/OFFENSIVE_INPUT/)
+
+    expect(lookupGroundedEventDate).toHaveBeenCalledTimes(1)
+    expect(lookupSignal().aborted).toBe(true)
+  })
+
+  it('aborts the lookup when moderation rejects the input on the source-free path', async () => {
+    pendingLookup()
+    vi.mocked(checkContent).mockResolvedValueOnce({ isOffensive: true, reason: 'nope' })
+
+    await expect(generateExpressPrediction(INPUT, undefined, true)).rejects.toThrow(/OFFENSIVE_INPUT/)
+
+    expect(lookupSignal().aborted).toBe(true)
+  })
+
+  it('aborts the lookup when the search finds nothing', async () => {
+    pendingLookup()
+    vi.mocked(oracleSearch).mockResolvedValueOnce([])
+
+    await expect(generateExpressPrediction(INPUT)).rejects.toThrow('NO_ARTICLES_FOUND')
+
+    expect(lookupSignal().aborted).toBe(true)
+  })
+
+  it('aborts the lookup when the search fails', async () => {
+    pendingLookup()
+    vi.mocked(oracleSearch).mockRejectedValueOnce(new Error('Search API error: 429'))
+
+    await expect(generateExpressPrediction(INPUT)).rejects.toThrow('Search API error: 429')
+
+    expect(lookupSignal().aborted).toBe(true)
+  })
+
+  it('aborts the lookup as soon as the client goes away, mid-search', async () => {
+    pendingLookup()
+    mockDrafts(BASE)
+    let releaseSearch!: () => void
+    vi.mocked(oracleSearch).mockImplementationOnce(() => new Promise(resolve => { releaseSearch = () => resolve([ARTICLE] as never) }))
+    const client = new AbortController()
+
+    const pending = generateExpressPrediction(INPUT, undefined, false, undefined, client.signal)
+    await vi.waitFor(() => expect(oracleSearch).toHaveBeenCalled())
+    expect(lookupSignal().aborted).toBe(false)
+    client.abort()
+    expect(lookupSignal().aborted).toBe(true)
+    releaseSearch()
+
+    expect((await pending).groundedDate).toEqual({ fired: true, status: 'unavailable', reason: 'cancelled' })
+  })
+
+  it('starts the lookup already aborted when the client left before it started', async () => {
+    pendingLookup()
+    mockDrafts(BASE)
+    const client = new AbortController()
+    client.abort()
+
+    await generateExpressPrediction(INPUT, undefined, false, undefined, client.signal)
+
+    expect(lookupSignal().aborted).toBe(true)
+  })
+})
+
+describe('draftWithGroundedDate — no lookup handed in (scripts/eval-express-grounded.ts)', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('starts the lookup itself, beside the first draft', async () => {
+    vi.mocked(lookupGroundedEventDate).mockResolvedValue(FOUND)
+    const draft = vi.fn(async () => ({ prediction: BASE as never, search: null }))
+      .mockResolvedValueOnce({ prediction: BASE as never, search: null })
+      .mockResolvedValueOnce({ prediction: REDRAFT as never, search: null })
+    const now = new Date('2026-11-29T12:00:00Z')
+
+    const result = await draftWithGroundedDate('The Fed cuts rates', 'ARTICLES', now, draft, undefined, {}, false)
+
+    expect(lookupGroundedEventDate).toHaveBeenCalledWith('The Fed cuts rates', 'The Fed cuts rates', now, expect.any(AbortSignal))
+    expect(vi.mocked(lookupGroundedEventDate).mock.invocationCallOrder[0]).toBeLessThan(draft.mock.invocationCallOrder[0])
+    expect(result.groundedDate).toMatchObject({ status: 'found', adopted: true })
   })
 })

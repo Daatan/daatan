@@ -15,7 +15,7 @@ import { checkContent } from '../services/moderation'
 import { callGeminiTranslate, localizeForecastForAuthor, type LocalizedForecast } from '../services/translation'
 import { getProviderForUrl, resolveMarketByUrl, getLatestMarketPrice, PROVIDER_LABEL } from '../services/external-markets'
 import { findClaimTextDeadlineMismatch } from '../utils/extractDatesFromText'
-import { lookupGroundedEventDate, type UnavailableReason } from './groundedDateLookup'
+import { lookupGroundedEventDate, type GroundedDateLookup, type UnavailableReason } from './groundedDateLookup'
 import { ensureRulesDirection, type RulesDirectionOutcome } from './rulesDirection'
 import { checkRulesStrength, type RulesStrengthOutcome } from './rulesStrength'
 import { checkClaimDefinedness, type ClaimDefinednessOutcome } from './claimDefinedness'
@@ -301,7 +301,45 @@ export function makeExpressDraft(
     parsed.tags = normalizeForecastTags(parsed.tags)
     return { prediction: parsed, search: result.search ?? null }
   }
-  return { draft, primarySearches: service.primarySearches?.({ ...forStage('express_draft'), prompt: '' }) ?? false }
+  return { draft, primarySearches: primaryLegSearches(service) }
+}
+
+function primaryLegSearches(service: ExpressDraftService): boolean {
+  return service.primarySearches?.({ ...forStage('express_draft'), prompt: '' }) ?? false
+}
+
+/** A grounded-date lookup started before the first draft, on the user's own words (#1890). */
+export interface EarlyLookup {
+  result: Promise<GroundedDateLookup>
+  startedAt: number
+  /** When `result` settled; 0 while it is in flight. */
+  settledAt: number
+  abort: () => void
+}
+
+/**
+ * Starts the lookup on the user's own words, so its 4–15 s overlaps search and the first
+ * draft instead of following them (#1890). Null when it has to wait for the drafted claim: a
+ * bare URL says nothing about the event, and when the primary leg searches itself
+ * (daatan#2290) the lookup is for a fallback draft only.
+ */
+export function startEarlyLookup(userInput: string, primarySearches: boolean, now: Date, signal?: AbortSignal): EarlyLookup | null {
+  if (primarySearches || /^https?:\/\/\S+$/i.test(userInput.trim())) return null
+  const controller = new AbortController()
+  const abort = () => controller.abort()
+  if (signal?.aborted) abort()
+  else signal?.addEventListener('abort', abort, { once: true })
+  const handle: EarlyLookup = {
+    startedAt: Date.now(),
+    settledAt: 0,
+    abort,
+    result: lookupGroundedEventDate(userInput, userInput, now, controller.signal).then(r => {
+      handle.settledAt = Date.now()
+      signal?.removeEventListener('abort', abort)
+      return r
+    }),
+  }
+  return handle
 }
 
 /**
@@ -313,6 +351,10 @@ export function makeExpressDraft(
  * so the re-draft keeps claim text, rules and deadline coherent and reports
  * `from_sources` on its own — and `findUngroundedYears`, which reads the same text,
  * doesn't flag a looked-up 2027 as a hallucinated one.
+ *
+ * `early` is the lookup the caller already started (generateExpressPrediction starts it
+ * beside search), or null for one that waits for the drafted claim. Left out, it starts here,
+ * beside the first draft. Either way it is aborted when the draft turns out to have its date.
  */
 export async function draftWithGroundedDate(
   userInput: string,
@@ -322,40 +364,28 @@ export async function draftWithGroundedDate(
   onProgress?: (stage: string, data?: Record<string, unknown>) => void,
   timings: StageTimings = {},
   primarySearches = false,
+  early: EarlyLookup | null = startEarlyLookup(userInput, primarySearches, now),
 ): Promise<{ prediction: ParsedPrediction; articlesText: string; groundedDate: GroundedDateOutcome; draftSearch: ExpressDraft['search'] }> {
-  // The lookup is started beside the first draft on the user's own words, not after it on the
-  // drafted claim, so its 4–15 s mostly overlaps the draft instead of following it (#1890). It's
-  // aborted when the draft turns out to have its date. A bare URL says nothing about the event,
-  // so that input still waits for the drafted claim. When the primary leg searches itself
-  // (daatan#2290) the lookup is for a fallback draft only, so it isn't started early either.
-  const speculate = !primarySearches && !/^https?:\/\/\S+$/i.test(userInput.trim())
-  const abort = new AbortController()
-  const lookupStart = Date.now()
-  let lookupEnd = 0
-  const early = speculate
-    ? lookupGroundedEventDate(userInput, userInput, now, abort.signal).then(r => { lookupEnd = Date.now(); return r })
-    : null
-
   let first: ExpressDraft
   try {
     first = await draft(articlesText)
   } catch (error) {
-    abort.abort()
+    early?.abort()
     throw error
   }
   // A draft that searched has already looked for its date: "assumed" there means search
   // found none, and a second search would not do better (daatan#2290 gate eval: it added
   // confidently wrong dates and pinned p90 at the lookup's 15 s timeout).
   if (first.search || normalizeDateBasis(first.prediction.dateBasis) !== 'assumed') {
-    abort.abort()
+    early?.abort()
     return { prediction: first.prediction, articlesText, groundedDate: { fired: false }, draftSearch: first.search }
   }
 
   onProgress?.('analyzing', { message: 'Looking up the date of the deciding event…' })
   // lookupMs is the lookup's own duration; lookupWaitMs the part of it the author actually waited for.
   const waitStart = Date.now()
-  const lookup = early ? await early : await lookupGroundedEventDate(userInput, first.prediction.claimText, now)
-  timings.lookupMs = early ? lookupEnd - lookupStart : Date.now() - waitStart
+  const lookup = early ? await early.result : await lookupGroundedEventDate(userInput, first.prediction.claimText, now)
+  timings.lookupMs = early ? early.settledAt - early.startedAt : Date.now() - waitStart
   timings.lookupWaitMs = Date.now() - waitStart
   if (lookup.status === 'no_date') {
     return { prediction: first.prediction, articlesText, groundedDate: { fired: true, status: 'no_date' }, draftSearch: first.search }
@@ -540,7 +570,27 @@ export async function generateExpressPrediction(
   userInput: string,
   onProgress?: (stage: string, data?: Record<string, unknown>) => void,
   skipSources?: boolean,
-  meta: OracleCallMeta = { source: 'express-creation' }
+  meta: OracleCallMeta = { source: 'express-creation' },
+  /** Aborted when the client goes away: stops the early lookup at once. */
+  signal?: AbortSignal,
+): Promise<ExpressPredictionResult> {
+  // The lookup needs only the user's input, so it starts beside moderation and search
+  // (#1890). It also runs on input that moderation then rejects (Mark, 2026-11-29); every
+  // way out of the attempt aborts it, and the abort is a no-op once it has settled.
+  const early = startEarlyLookup(userInput, primaryLegSearches(llmService), new Date(), signal)
+  try {
+    return await runExpressPrediction(userInput, onProgress, skipSources, meta, early)
+  } finally {
+    early?.abort()
+  }
+}
+
+async function runExpressPrediction(
+  userInput: string,
+  onProgress: ((stage: string, data?: Record<string, unknown>) => void) | undefined,
+  skipSources: boolean | undefined,
+  meta: OracleCallMeta,
+  early: EarlyLookup | null,
 ): Promise<ExpressPredictionResult> {
   // Proactive content moderation — only for free-text input. A bare URL is the
   // intended input for the article-import path, but the LLM moderator
@@ -584,7 +634,7 @@ export async function generateExpressPrediction(
     let draftSearch: ExpressDraft['search']
     try {
       ;({ prediction, articlesText, groundedDate, draftSearch } = await timed(stageTimings, 'draftMs', () => draftWithGroundedDate(
-        userInput, `[User Input]\n${userInput}`, now, draft, onProgress, stageTimings, primarySearches,
+        userInput, `[User Input]\n${userInput}`, now, draft, onProgress, stageTimings, primarySearches, early,
       )))
       onProgress?.('prediction_formed', {
         message: 'Forecast drafted — finalising…',
@@ -865,7 +915,7 @@ URL: ${article.url}
     // The reference block is prepended, so [Article N] numbering — and with it
     // relevantArticleIndices — is the same in both drafts.
     ;({ prediction, articlesText, groundedDate, draftSearch } = await timed(stageTimings, 'draftMs', () => draftWithGroundedDate(
-      userInput, searchedArticlesText, now, draft, onProgress, stageTimings, primarySearches,
+      userInput, searchedArticlesText, now, draft, onProgress, stageTimings, primarySearches, early,
     )))
   } catch (error) {
     log.error({ err: error }, 'Failed to generate express prediction')

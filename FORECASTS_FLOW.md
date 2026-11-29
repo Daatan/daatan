@@ -70,8 +70,11 @@ Other express-flow behaviour:
   rule 9a stops rules from resolving on a weaker event (announcement, intent, partial step)
   than the claim; the `rules-strength` judge runs in **shadow** and only records its verdict
   on the creation attempt. See [docs/PROMPTS.md](./docs/PROMPTS.md).
-- **Moderation beside search (#1890).** Moderation runs in parallel with query extraction
-  and search and is awaited before drafting; per-stage timings are stored in
+- **Moderation and the date lookup beside search (#1890).** Moderation runs in parallel
+  with query extraction and search and is awaited before drafting. The grounded-date
+  lookup starts at the same moment, on the author's input (not for a bare URL), and is
+  aborted when the first draft has its date or the attempt ends first (moderation
+  reject, no articles, an error, the client leaving). Per-stage timings are stored in
   `forecast_creation_attempts.details.stageTimings`.
 - **Probability suggestion (#1777, #1784, #1806).** The draft's `probabilitySuggestion` may
   be `null` (the model abstains instead of hedging to 50); when the model declines, the form

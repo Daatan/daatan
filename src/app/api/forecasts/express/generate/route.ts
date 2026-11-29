@@ -63,7 +63,12 @@ export const POST = withAuth(async (request, user) => {
 
   // Create a readable stream for progress updates
   const encoder = new TextEncoder()
+  const disconnected = new AbortController()
   const stream = new ReadableStream({
+    // Next cancels the body when the client goes away.
+    cancel() {
+      disconnected.abort()
+    },
     async start(controller) {
       try {
         // Progress callback
@@ -73,7 +78,9 @@ export const POST = withAuth(async (request, user) => {
         }
 
         // Generate prediction with progress updates
-        const result = await generateExpressPrediction(userInput, onProgress, effectiveSkipSources, { source: 'express-creation', userId: user.id })
+        const result = await generateExpressPrediction(
+          userInput, onProgress, effectiveSkipSources, { source: 'express-creation', userId: user.id }, disconnected.signal,
+        )
 
         // Send final result
         const finalMessage = JSON.stringify({ stage: 'complete', data: result }) + '\n'
