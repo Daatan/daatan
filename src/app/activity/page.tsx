@@ -5,9 +5,10 @@ import Link from 'next/link'
 import { Activity, Loader2, TrendingUp, CheckCircle2, XCircle, CircleDot, Clock } from 'lucide-react'
 import { formatDistanceToNow } from 'date-fns'
 import { createClientLogger } from '@/lib/client-logger'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import EmptyState from '@/components/ui/EmptyState'
 import { UserLink } from '@/components/UserLink'
+import { dateFnsLocale } from '@/lib/utils/date-fns-locale'
 
 const log = createClientLogger('ActivityFeed')
 
@@ -39,6 +40,7 @@ interface ActivityItem {
 
 export default function ActivityFeedPage() {
   const t = useTranslations('activity')
+  const locale = useLocale()
   const [activity, setActivity] = useState<ActivityItem[]>([])
   const [isLoading, setIsLoading] = useState(true)
 
@@ -174,7 +176,7 @@ export default function ActivityFeedPage() {
                         </div>
                         <div className="flex items-center gap-1 text-xs text-gray-400 shrink-0">
                           <Clock className="w-3 h-3" />
-                          {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
+                          {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true, locale: dateFnsLocale(locale) })}
                         </div>
                       </div>
 

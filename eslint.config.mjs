@@ -1,5 +1,7 @@
 import coreWebVitals from 'eslint-config-next/core-web-vitals'
 import jsxA11y from 'eslint-plugin-jsx-a11y'
+import noBrowserLocaleFormat from './eslint-rules/no-browser-locale-format.mjs'
+import noLiteralUiString from './eslint-rules/no-literal-ui-string.mjs'
 
 const config = [
   {
@@ -42,6 +44,42 @@ const config = [
           ],
         },
       ],
+    },
+  },
+  // i18n guard for public UI (#2385). Hits that predate it are counted per file in
+  // eslint-suppressions.json; a new one fails lint, and a fixed one fails until it is
+  // pruned (`npx eslint . --prune-suppressions`), so the count only goes down.
+  {
+    files: ['src/app/**/*.tsx', 'src/components/**/*.tsx'],
+    ignores: [
+      '**/__tests__/**',
+      '**/*.test.tsx',
+      '**/*.stories.tsx',
+      'src/app/api/**',
+      // Staff-only screens stay English (#2371).
+      'src/app/admin/**',
+      'src/app/oracle-v2/**',
+      'src/app/ibi/**',
+      'src/components/ibi/**',
+      'src/app/**/*Admin.tsx',
+      // Long-form pages written separately per locale, or English-authoritative by design.
+      'src/app/about/page.tsx',
+      'src/app/methodology/page.tsx',
+      'src/app/\\[locale\\]/about/**',
+      'src/app/\\[locale\\]/methodology/**',
+      'src/app/help/**',
+      'src/components/legal/**',
+      // OG cards are English by design; the environment banners are internal.
+      '**/opengraph-image.tsx',
+      'src/components/StagingBanner.tsx',
+      'src/components/NextBanner.tsx',
+    ],
+    plugins: {
+      daatan: { rules: { 'no-literal-ui-string': noLiteralUiString, 'no-browser-locale-format': noBrowserLocaleFormat } },
+    },
+    rules: {
+      'daatan/no-literal-ui-string': 'error',
+      'daatan/no-browser-locale-format': 'error',
     },
   },
 ]

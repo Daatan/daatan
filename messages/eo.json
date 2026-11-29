@@ -423,7 +423,21 @@
   "notifications": {
     "title": "Sciigoj",
     "empty": "Ankoraŭ neniu sciigo",
-    "markAllRead": "Marki ĉiujn kiel legitajn"
+    "markAllRead": "Marki ĉiujn kiel legitajn",
+    "emptyHint": "Kiam iu interagos kun viaj prognozoj, vi vidos tion ĉi tie.",
+    "markAllReadLabel": "Marki ĉiujn sciigojn kiel legitajn",
+    "unreadLabel": "{title}, nelegita",
+    "loadMore": "Ŝargi pliajn ({count} restas)",
+    "loadMoreLabel": "Ŝargi pliajn sciigojn, {count} restas",
+    "markReadError": "Ne eblis marki la sciigojn kiel legitajn",
+    "loadMoreError": "Ne eblis ŝargi pliajn sciigojn"
+  },
+  "notFound": {
+    "pageTitle": "Paĝo ne trovita",
+    "pageDescription": "La paĝo, kiun vi serĉas, ne ekzistas aŭ estis movita.",
+    "forecastTitle": "Prognozo ne trovita",
+    "forecastDescription": "Ĉi tiu prognozo ne plu ekzistas aŭ eble estis forigita.",
+    "browseForecasts": "Trafoliumu Prognozojn"
   },
   "settings": {
     "title": "Agordoj",
@@ -478,6 +492,7 @@
   "profile": {
     "title": "Profilo",
     "editProfile": "Redakti Profilon",
+    "editProfileSubtitle": "Ĝisdatigu la informojn de via publika profilo.",
     "website": "Retejo",
     "joined": "Aliĝis",
     "predictions": "Prognozoj",

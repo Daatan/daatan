@@ -1,4 +1,5 @@
 import { redirect } from 'next/navigation'
+import { getTranslations } from 'next-intl/server'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import NotificationList from '@/components/notifications/NotificationList'
@@ -25,6 +26,8 @@ export default async function NotificationsPage() {
       where: { userId: session.user.id, read: false },
     }),
   ])
+
+  const t = await getTranslations('notifications')
 
   // Enrich with actor info
   const actorIds = [...new Set(notifications.map(n => n.actorId).filter(Boolean) as string[])]
@@ -53,7 +56,7 @@ export default async function NotificationsPage() {
     <div className="max-w-4xl mx-auto py-8 px-4">
       <div className="flex items-center gap-2 mb-8">
         <Bell className="w-8 h-8 text-blue-600" />
-        <h1 className="text-2xl font-bold">Notifications</h1>
+        <h1 className="text-2xl font-bold">{t('title')}</h1>
       </div>
 
       <NotificationList

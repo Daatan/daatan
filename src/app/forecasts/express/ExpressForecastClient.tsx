@@ -11,7 +11,7 @@ import { WarningBanner } from '@/components/ui/WarningBanner'
 import { MarketSuggestionCard, type MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
 import { useCapabilities } from '@/components/CapabilitiesProvider'
 import { createClientLogger } from '@/lib/client-logger'
-import { toLocalDatetimeInput, formatDisplayDate } from '@/lib/utils/date'
+import { toLocalDatetimeInput, formatDisplayDate, intlLocale } from '@/lib/utils/date'
 import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
 import { MAX_FORECAST_TAGS, normalizeForecastTags } from '@/lib/forecast-tags'
 import type { DateBasis, GroundedDateOutcome } from '@/lib/llm/expressPrediction'
@@ -804,7 +804,7 @@ export default function ExpressForecastClient({
                 <p className="text-sm font-bold text-blue-900 mb-2">{t('previewLabel')}</p>
                 <p className="text-sm text-cobalt-light">{predictionPreview.claim}</p>
                 <p className="text-xs text-blue-600 mt-1">
-                  {t('resolvesOn', { date: new Date(predictionPreview.resolveBy).toLocaleDateString() })}
+                  {t('resolvesOn', { date: new Date(predictionPreview.resolveBy).toLocaleDateString(intlLocale(locale)) })}
                 </p>
               </div>
             )}
@@ -1037,7 +1037,7 @@ export default function ExpressForecastClient({
                 />
               ) : (
                 <p className="text-white">
-                  {new Date(generated.resolveByDatetime).toLocaleString(undefined, { month: 'long', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}
+                  {new Date(generated.resolveByDatetime).toLocaleString(intlLocale(locale), { month: 'long', day: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' })}
                 </p>
               )}
             </div>

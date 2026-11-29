@@ -6,8 +6,10 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-// The elections app implements the same rule (its src/lib/elections/outcome-cutoff.ts) and
-// carries this same table in its own test. Change both together.
+// The elections app implements the same rule (its src/lib/elections/outcome-cutoff.ts). Its
+// tests read a shared case table, scripts/daatan-mirrors.cases.json in elections (elections#279),
+// and a nightly job there runs that table against this copy as well. Change both implementations
+// together, and add a new case here to that table too.
 const CUTOFF = '2026-10-27T18:00:00Z'
 const EARLY_CUTOFF = '2026-10-27T10:00:00Z'
 const CASES: [published: string | null, cutoff: string, eligible: boolean, why: string][] = [
