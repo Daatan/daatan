@@ -979,3 +979,387 @@ describe('ExpressForecastClient market suggestion (daatan#2069)', () => {
     expect(screen.queryByTestId('market-suggestion')).not.toBeInTheDocument()
   })
 })
+
+// daatan#2388: the flow's transitions, pinned before the state moved into a reducer.
+// Tests marked "pins current behaviour" record what the flow does today, not what it
+// should do; changing one of those is a behaviour change, not a refactor.
+describe('ExpressForecastClient flow transitions (#2388)', () => {
+  const ef = messages.expressForecast
+  const GENERATE = '/api/forecasts/express/generate'
+  const GUESS = '/api/forecasts/express/guess'
+  const DEFINEDNESS = '/api/forecasts/express/definedness'
+  const SUGGEST = '/api/forecasts/suggest-market'
+  const draft: GeneratedPrediction = {
+    claimText: 'Bitcoin will reach $100k',
+    resolveByDatetime: '2026-12-31T23:59:59Z',
+    detailsText: 'Context about Bitcoin',
+    tags: ['Crypto'],
+    resolutionRules: 'Resolved by CoinMarketCap',
+    outcomeType: 'BINARY',
+    options: [],
+    probabilitySuggestion: null,
+    probabilityReasoning: '',
+    newsAnchor: { url: 'https://example.com', title: 'Bitcoin News', snippet: 'x' },
+    additionalLinks: [],
+  }
+  const unclear = {
+    verdict: 'unclear' as const,
+    enforced: true,
+    term: 'reach',
+    question: 'Reach at any moment, or close above?',
+    options: ['Bitcoin trades above $100k at any moment', 'Bitcoin closes a day above $100k'],
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+    vi.restoreAllMocks()
+    mockRouter.push.mockClear()
+  })
+
+  const streamOf = (...events: unknown[]) => new Response(new ReadableStream({
+    start(c) {
+      for (const e of events) c.enqueue(new TextEncoder().encode(JSON.stringify(e) + '\n'))
+      c.close()
+    },
+  }), { status: 200 })
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status })
+  const complete = (data: GeneratedPrediction) => () => streamOf({ stage: 'complete', data })
+  const pending = () => {
+    const p: { resolve: (r: Response) => void; reply: () => Promise<Response> } = {
+      resolve: () => {},
+      reply: () => new Promise<Response>(res => { p.resolve = res }),
+    }
+    return p
+  }
+  // Replies by exact URL, in order; anything else (e.g. the similar-forecasts lookup)
+  // gets an empty 200, so it can neither take a queued reply nor reach the network.
+  const fakeFetch = (routes: Record<string, Array<() => Response | Promise<Response>>>) =>
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
+      const next = routes[String(url)]?.shift()
+      return Promise.resolve(next ? next() : new Response('{}'))
+    })
+  type FetchSpy = ReturnType<typeof fakeFetch>
+  const callsTo = (spy: FetchSpy, url: string) => spy.mock.calls.filter(c => String(c[0]) === url)
+  const bodyOf = (call: unknown[] | undefined) => JSON.parse((call?.[1] as RequestInit).body as string)
+  const input = () => screen.getByPlaceholderText(/Describe your event OR paste/) as HTMLTextAreaElement
+  const generate = async (text = 'Bitcoin will hit 100k') => {
+    fireEvent.change(input(), { target: { value: text } })
+    await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
+  }
+  const publishButton = () => screen.getByText(/Confirm & Publish|Publish anyway|Waiting for the probability guess/).closest('button')!
+
+  describe('error step', () => {
+    it('no articles: shows the search hints and a skip-sources retry; Try again keeps the input', async () => {
+      fakeFetch({ [GENERATE]: [() => streamOf({
+        stage: 'error', error: 'NO_ARTICLES_FOUND', message: 'Nothing found',
+        details: { searchedFor: 'btc 100k', isUrl: true, isNonLatin: true },
+      })] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+
+      expect(await screen.findByText(ef.errorTitle)).toBeInTheDocument()
+      expect(screen.getByText('Nothing found')).toBeInTheDocument()
+      expect(screen.getByText('btc 100k')).toBeInTheDocument()
+      expect(screen.getByText(ef.hintTryEnglish)).toBeInTheDocument()
+      expect(screen.getByText(ef.hintUrlFailed)).toBeInTheDocument()
+      expect(screen.getByText(ef.skipSourcesAndRetry)).toBeInTheDocument()
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.tryAgain)) })
+      expect(input().value).toBe('Bitcoin will hit 100k')
+      expect(screen.queryByText('Nothing found')).not.toBeInTheDocument()
+    })
+
+    it.each<[string, Record<string, unknown>, string]>([
+      ['offensive input', { stage: 'error', error: 'OFFENSIVE_INPUT', message: 'Moderation: insult' }, 'Moderation: insult'],
+      ['a moderation-prefixed failure', { stage: 'error', error: 'GENERATION_FAILED', message: 'OFFENSIVE_INPUT: slur' }, 'Moderation: slur'],
+      ['a generic failure', { stage: 'error', error: 'GENERATION_FAILED', message: 'Failed: timeout' }, 'Failed: timeout'],
+      ['a failure without a message', { stage: 'error', error: 'GENERATION_FAILED' }, ef.failedGenerate],
+    ])('%s: shows the message and only Try again', async (_label, event, shown) => {
+      fakeFetch({ [GENERATE]: [() => streamOf(event)] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+
+      expect(await screen.findByText(shown)).toBeInTheDocument()
+      expect(screen.getByText(ef.tryAgain)).toBeInTheDocument()
+      expect(screen.queryByText(ef.skipSourcesAndRetry)).not.toBeInTheDocument()
+    })
+
+    it('a non-OK response or a network failure lands on the error step', async () => {
+      fakeFetch({ [GENERATE]: [
+        () => new Response('nope', { status: 500 }),
+        () => Promise.reject(new Error('offline')),
+      ] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+
+      await generate()
+      expect(await screen.findByText(ef.failedGenerate)).toBeInTheDocument()
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.tryAgain)) })
+      await generate()
+      expect(await screen.findByText('offline')).toBeInTheDocument()
+    })
+
+    it('a stream that errors after progress shows the error step, not the stepper', async () => {
+      fakeFetch({ [GENERATE]: [() => streamOf(
+        { stage: 'searching', data: { message: 'Looking…' } },
+        { stage: 'found_articles', data: { count: 3, sources: 'A, B' } },
+        { stage: 'error', error: 'GENERATION_FAILED', message: 'Failed: late' },
+      )] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+
+      expect(await screen.findByText('Failed: late')).toBeInTheDocument()
+      expect(screen.queryByText('Searching for articles')).not.toBeInTheDocument()
+    })
+  })
+
+  // Pins current behaviour: the retry reads skipSources from the render the click
+  // happened in, so the first retry still asks for sources.
+  it('Create without sources: the retry request still carries skipSources false; the choice sticks for the next run', async () => {
+    const fetchSpy = fakeFetch({ [GENERATE]: [
+      () => streamOf({
+        stage: 'error', error: 'NO_ARTICLES_FOUND', message: 'Nothing found',
+        details: { searchedFor: 'x', isUrl: false, isNonLatin: false },
+      }),
+      complete(draft),
+      complete(draft),
+    ] })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate()
+    await act(async () => { fireEvent.click(await screen.findByText(ef.skipSourcesAndRetry)) })
+    await screen.findByText('Confirm & Publish')
+
+    const runs = callsTo(fetchSpy, GENERATE)
+    expect(bodyOf(runs[0])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
+    expect(bodyOf(runs[1])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
+
+    await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
+    expect(screen.getByRole('checkbox')).toBeChecked()
+    await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
+    await screen.findByText('Confirm & Publish')
+    expect(bodyOf(callsTo(fetchSpy, GENERATE)[2]).skipSources).toBe(true)
+  })
+
+  // Pins current behaviour: Rewrite with AI puts the edited claim in the input box, but
+  // the delayed generate reads the input from the render the click happened in.
+  it('Rewrite with AI: re-generates from the original input and drops the edits', async () => {
+    const fetchSpy = fakeFetch({ [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' })] })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate('original user input')
+    await screen.findByText('Confirm & Publish')
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+    fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Edited claim text' } })
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: ef.rewriteWithAi })) })
+    expect(screen.queryByText('Confirm & Publish')).not.toBeInTheDocument()
+
+    expect(await screen.findByText('Second draft')).toBeInTheDocument()
+    expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'original user input', skipSources: false })
+    expect(screen.queryByText(ef.saveChanges)).not.toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
+    expect(input().value).toBe('Edited claim text')
+  })
+
+  it('Cancel discards the edits, and Edit starts again from the shown draft', async () => {
+    fakeFetch({ [GENERATE]: [complete(draft)] })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate()
+    await screen.findByText('Confirm & Publish')
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+    fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Never saved' } })
+    await act(async () => { fireEvent.click(screen.getByText(ef.cancel)) })
+
+    expect(screen.getByText(draft.claimText)).toBeInTheDocument()
+    expect(screen.queryByText('Never saved')).not.toBeInTheDocument()
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+    expect(screen.getByLabelText('Claim text')).toHaveValue(draft.claimText)
+  })
+
+  it('Start over keeps the typed input, the skip-sources choice and the visibility choice', async () => {
+    const fetchSpy = fakeFetch({ [GENERATE]: [complete(draft), complete(draft)] })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    fireEvent.click(screen.getByRole('checkbox'))
+    await generate()
+    await screen.findByText('Confirm & Publish')
+    expect(bodyOf(callsTo(fetchSpy, GENERATE)[0]).skipSources).toBe(true)
+    await act(async () => { fireEvent.click(screen.getByText(/Public — visible in the feed/)) })
+
+    await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
+    expect(input().value).toBe('Bitcoin will hit 100k')
+    expect(screen.getByRole('checkbox')).toBeChecked()
+
+    await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
+    await screen.findByText('Confirm & Publish')
+    expect(screen.getByText(ef.visibilityUnlisted)).toBeInTheDocument()
+  })
+
+  it('a resolution date in the past is refused on the review screen without calling the API', async () => {
+    const fetchSpy = fakeFetch({ [GENERATE]: [complete({ ...draft, resolveByDatetime: '2020-01-01T00:00:00Z' })] })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate()
+    await act(async () => { fireEvent.click(await screen.findByText('Confirm & Publish')) })
+
+    expect(screen.getByText(ef.resolutionDateFutureError)).toBeInTheDocument()
+    expect(callsTo(fetchSpy, '/api/forecasts')).toHaveLength(0)
+  })
+
+  // Pins current behaviour (daatan#2069 suggestion): Regenerate does not drop the old
+  // draft's market suggestion, so a new draft with no match of its own still shows it.
+  it('Regenerate re-runs the same input and keeps the previous market suggestion', async () => {
+    const match = {
+      externalMarketId: 'm1', provider: 'POLYMARKET', providerLabel: 'Polymarket',
+      question: 'Old market question?', yesProbability: 40, url: 'https://polymarket.com/x', score: 90,
+    }
+    const fetchSpy = fakeFetch({
+      [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' }), complete(draft)],
+      [SUGGEST]: [() => json({ match }), () => json({ match: null }), () => json({ match: null })],
+    })
+    renderWithIntl(<ExpressForecastClient userId="u" />, { ...NO_MARKETS, externalMarkets: true })
+    await generate()
+    await screen.findByText('Old market question?')
+
+    await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
+    expect(await screen.findByText('Second draft')).toBeInTheDocument()
+    await vi.waitFor(() => expect(callsTo(fetchSpy, SUGGEST)).toHaveLength(2))
+    expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
+    expect(screen.getByText('Old market question?')).toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
+    await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
+    await screen.findByText('Confirm & Publish')
+    expect(screen.queryByText('Old market question?')).not.toBeInTheDocument()
+  })
+
+  describe('guess in flight (#2195)', () => {
+    it('survives a Regenerate: the new draft stays unpublishable until the guess lands, which then fills it', async () => {
+      const guess = pending()
+      fakeFetch({
+        [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' })],
+        [GUESS]: [guess.reply],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText('Confirm & Publish')
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.guessChances)) })
+      await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
+      await screen.findByText('Second draft')
+      expect(publishButton()).toBeDisabled()
+      expect(screen.getByText(ef.waitForGuess)).toBeInTheDocument()
+
+      await act(async () => { guess.resolve(json({ probability: 42, reasoning: 'Coin flip' })) })
+      expect(await screen.findByText('42%')).toBeInTheDocument()
+      expect(screen.getByText('Second draft')).toBeInTheDocument()
+      expect(publishButton()).not.toBeDisabled()
+    })
+
+    // Pins current behaviour: Edit snapshots the draft, so a guess that lands while
+    // editing is lost when Save keeps the claim unchanged.
+    it('a guess that lands mid-edit is dropped by a Save that leaves the claim unchanged', async () => {
+      const guess = pending()
+      fakeFetch({ [GENERATE]: [complete(draft)], [GUESS]: [guess.reply] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText('Confirm & Publish')
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.guessChances)) })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+      await act(async () => { guess.resolve(json({ probability: 42, reasoning: 'Coin flip' })) })
+      await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+
+      expect(screen.queryByText('42%')).not.toBeInTheDocument()
+      expect(screen.getByText(ef.guessChances)).toBeInTheDocument()
+    })
+
+    it('a failed guess shows the guess error on the review screen and frees Publish', async () => {
+      fakeFetch({ [GENERATE]: [complete(draft)], [GUESS]: [() => new Response('{}', { status: 500 })] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText('Confirm & Publish')
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.guessChances)) })
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(ef.guessError)
+      expect(publishButton()).not.toBeDisabled()
+    })
+  })
+
+  describe('claim definedness (#2166)', () => {
+    it('an enforced unclear claim blocks Publish; picking a reading re-drafts from it and allows Publish anyway, logging the override first', async () => {
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete({ ...draft, definedness: unclear }), complete({ ...draft, definedness: unclear })],
+        [DEFINEDNESS]: [() => json({})],
+        '/api/forecasts': [() => json({ id: 'p1' }, 201)],
+        '/api/forecasts/p1/publish': [() => json({ id: 'p1' })],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText(unclear.question)
+      expect(screen.getByText(ef.definednessBlockedHint)).toBeInTheDocument()
+      expect(publishButton()).toBeDisabled()
+
+      await act(async () => { fireEvent.click(screen.getByText(unclear.options[0])) })
+      expect(await screen.findByText(ef.definednessStillUnclearHint)).toBeInTheDocument()
+      expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: unclear.options[0], skipSources: false })
+      expect(screen.queryByText(unclear.options[1])).not.toBeInTheDocument()
+      expect(publishButton()).toHaveTextContent(ef.definednessPublishAnyway)
+      expect(publishButton()).not.toBeDisabled()
+
+      await act(async () => { fireEvent.click(publishButton()) })
+      await vi.waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/forecasts/p1?newly_created=true'))
+
+      const publishCalls = fetchSpy.mock.calls.map(c => String(c[0]))
+        .filter(u => [DEFINEDNESS, '/api/forecasts', '/api/forecasts/p1/publish'].includes(u))
+      expect(publishCalls).toEqual([DEFINEDNESS, '/api/forecasts', '/api/forecasts/p1/publish'])
+      expect(bodyOf(callsTo(fetchSpy, DEFINEDNESS)[0])).toMatchObject({ kind: 'override', userInput: unclear.options[0], term: 'reach' })
+    })
+
+    it('a hand edit is re-checked once; Publish waits for the re-check', async () => {
+      const recheck = pending()
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete({ ...draft, definedness: unclear })],
+        [DEFINEDNESS]: [recheck.reply],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText(unclear.question)
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.definednessEditMyself)) })
+      fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Bitcoin closes a day above $100k' } })
+      await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+
+      expect(screen.getByText(ef.definednessRechecking)).toBeInTheDocument()
+      expect(publishButton()).toBeDisabled()
+      expect(bodyOf(callsTo(fetchSpy, DEFINEDNESS)[0])).toEqual({
+        kind: 'recheck', userInput: 'Bitcoin will hit 100k',
+        claimText: 'Bitcoin closes a day above $100k', resolutionRules: draft.resolutionRules,
+      })
+
+      await act(async () => { recheck.resolve(json({ definedness: null })) })
+      expect(screen.queryByText(ef.definednessRechecking)).not.toBeInTheDocument()
+      expect(screen.queryByText(unclear.question)).not.toBeInTheDocument()
+      expect(publishButton()).toHaveTextContent('Confirm & Publish')
+      expect(publishButton()).not.toBeDisabled()
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+      fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Another edit' } })
+      await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+      expect(callsTo(fetchSpy, DEFINEDNESS)).toHaveLength(1)
+    })
+
+    it('Regenerate gives the author a fresh re-check', async () => {
+      fakeFetch({ [GENERATE]: [1, 2, 3].map(() => complete({ ...draft, definedness: unclear })) })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await act(async () => { fireEvent.click(await screen.findByText(unclear.options[0])) })
+      await screen.findByText(ef.definednessStillUnclearHint)
+
+      await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
+      expect(await screen.findByText(unclear.options[1])).toBeInTheDocument()
+      expect(screen.getByText(ef.definednessBlockedHint)).toBeInTheDocument()
+      expect(publishButton()).toBeDisabled()
+    })
+  })
+})
