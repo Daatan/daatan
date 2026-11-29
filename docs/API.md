@@ -1050,6 +1050,10 @@ Handles interactive Telegram commands (`/status`, `/versions`, `/rollback 1.7.x`
 ### `GET|POST /api/auth/[...nextauth]`
 NextAuth handlers (sign-in, callbacks, session, sign-out) from `src/auth.ts`.
 
+Email + password sign-in (`POST /api/auth/callback/credentials`) is throttled twice:
+- **nginx:** 10 requests/minute per IP, burst 5, `429` on excess (`signin_limit` zone in the prod, staging, combined and local configs under `infra/nginx/`).
+- **App (`src/lib/auth/credentials.ts`):** after 10 failed attempts in 15 minutes for one email (trimmed, lower-cased), further attempts for that email fail without a password check until the window ends. A throttled attempt returns the same `CredentialsSignin` failure as a wrong password, for known and unknown emails alike. A successful sign-in resets the count. The counter is in-memory, per app process.
+
 ### `POST /api/auth/signup`
 Register a new account with email + password. **Body** `{ name, email, password, invite? }`. Rate-limited to 5 requests/hour per IP. `403` when the email domain is not in `ALLOWED_EMAIL_DOMAINS` (self-host; no-op when unset), and — when open signup is off (self-host without `SELF_HOST_OPEN_SIGNUP`) — `403 Signup is invite-only` unless `invite` is a valid single-use invite token (see `/api/admin/invites`).
 
