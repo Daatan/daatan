@@ -468,7 +468,7 @@ export default function ContextTimeline({
                         isOracle ? t('oracleBadgeHint') : t('llmBadgeHint')
                       }
                     >
-                      {isOracle ? 'Oracul' : t('llmBadge')}
+                      {isOracle ? t('oracleBadge') : t('llmBadge')}
                     </span>
                     {oracle?.settled && (
                       <span

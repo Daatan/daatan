@@ -612,19 +612,20 @@
     "seeLess": "Vidi malpli",
     "basedOn": "Surbaze de",
     "evidenceEstimate": "Takso laŭ la novaĵoj",
-    "oracleBadgeHint": "TruthMachine Oracle — kalibrita takso el multaj fontoj kun fidintervalo",
+    "oracleBadgeHint": "Orakulo — kalibrita takso el multaj fontoj kun fidintervalo",
     "llmBadgeHint": "LLM-rezervo — unuopa punkta takso, uzata kiam Oracul ne havas uzeblajn fontojn",
     "llmBadge": "LLM-takso",
     "articlesUsed": "{count, plural, one {# artikolo} other {# artikoloj}}",
     "reasoning": {
-      "newsIndexerMatch": "TruthMachine Oracle (nova kongrua artikolo)",
-      "calibrated": "TruthMachine Oracle (kalibrita takso el multaj fontoj)",
-      "adminRepublish": "TruthMachine Oracle (reeldono el la aro fare de administranto)",
-      "activeBackfill": "TruthMachine Oracle (kompletigo de aktiva prognozo)",
+      "newsIndexerMatch": "Orakulo (nova kongrua artikolo)",
+      "calibrated": "Orakulo (kalibrita takso el multaj fontoj)",
+      "adminRepublish": "Orakulo (reeldono el la aro fare de administranto)",
+      "activeBackfill": "Orakulo (kompletigo de aktiva prognozo)",
       "initialEstimate": "Komenca takso ĉe la kreo de la prognozo",
-      "insufficientEvidence": "Nesufiĉa indico — la kolektita raportado ne rilatas al ĉi tiu aserto",
-      "insufficientRecent": "Nesufiĉa indico — la lastatempa raportado ne rilatas al ĉi tiu aserto"
-    }
+      "insufficientEvidence": "Nesufiĉaj pruvoj — la kolektita raportado ne rilatas al ĉi tiu aserto",
+      "insufficientRecent": "Nesufiĉaj pruvoj — la lastatempa raportado ne rilatas al ĉi tiu aserto"
+    },
+    "oracleBadge": "Orakulo"
   },
   "sources": {
     "title": "Fontoj malantaŭ la takso laŭ la novaĵoj",

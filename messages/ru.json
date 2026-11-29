@@ -612,19 +612,20 @@
     "seeLess": "Показать меньше",
     "basedOn": "На основе",
     "evidenceEstimate": "Оценка по новостям",
-    "oracleBadgeHint": "TruthMachine Oracle — откалиброванная оценка по многим источникам с доверительным интервалом",
+    "oracleBadgeHint": "Оракул — откалиброванная оценка по многим источникам с доверительным интервалом",
     "llmBadgeHint": "Запасной вариант LLM — точечная оценка, когда у Oracul нет пригодных источников",
     "llmBadge": "Оценка LLM",
     "articlesUsed": "{count, plural, one {# статья} few {# статьи} many {# статей} other {# статьи}}",
     "reasoning": {
-      "newsIndexerMatch": "TruthMachine Oracle (новая подходящая статья)",
-      "calibrated": "TruthMachine Oracle (откалиброванная оценка по многим источникам)",
-      "adminRepublish": "TruthMachine Oracle (повторная публикация из пула администратором)",
-      "activeBackfill": "TruthMachine Oracle (досчёт активного прогноза)",
+      "newsIndexerMatch": "Оракул (новая подходящая статья)",
+      "calibrated": "Оракул (откалиброванная оценка по многим источникам)",
+      "adminRepublish": "Оракул (повторная публикация из пула администратором)",
+      "activeBackfill": "Оракул (досчёт активного прогноза)",
       "initialEstimate": "Первоначальная оценка при создании прогноза",
       "insufficientEvidence": "Недостаточно данных — собранные материалы не относятся к этому утверждению",
       "insufficientRecent": "Недостаточно данных — свежие материалы не относятся к этому утверждению"
-    }
+    },
+    "oracleBadge": "Оракул"
   },
   "sources": {
     "title": "Источники оценки по новостям",

@@ -107,6 +107,8 @@ describe('ContextTimeline estimate block follows the page locale', () => {
     inLocale('ru', ruMessages, <ContextTimeline predictionId="p1" canAnalyze={false} commitmentsOpen={false} />)
     await waitFor(() => expect(screen.getByText(ruMessages.context.evidenceEstimate)).toBeInTheDocument())
     expect(screen.queryByText('Evidence estimate')).toBeNull()
+    expect(screen.getByText(ruMessages.context.oracleBadge)).toBeInTheDocument()
+    expect(screen.queryByText(/TruthMachine/)).toBeNull()
     expect(
       screen.getByText(`${ruMessages.context.reasoning.newsIndexerMatch} · 71 статья`),
     ).toBeInTheDocument()

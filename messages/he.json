@@ -612,19 +612,20 @@
     "seeLess": "הצג פחות",
     "basedOn": "מבוסס על",
     "evidenceEstimate": "הערכה לפי הכתבות",
-    "oracleBadgeHint": "TruthMachine Oracle — הערכה מכוילת ממקורות רבים עם רווח סמך",
+    "oracleBadgeHint": "אוראקול — הערכה מכוילת ממקורות רבים עם רווח סמך",
     "llmBadgeHint": "גיבוי LLM — הערכה נקודתית אחת, כשלאורקל אין מקורות שמישים",
     "llmBadge": "הערכת LLM",
     "articlesUsed": "{count, plural, one {כתבה אחת} other {# כתבות}}",
     "reasoning": {
-      "newsIndexerMatch": "TruthMachine Oracle (התאמת כתבה חדשה)",
-      "calibrated": "TruthMachine Oracle (הערכה מכוילת ממקורות רבים)",
-      "adminRepublish": "TruthMachine Oracle (פרסום מחדש מהמאגר על ידי מנהל)",
-      "activeBackfill": "TruthMachine Oracle (השלמה לתחזית פעילה)",
+      "newsIndexerMatch": "אוראקול (התאמת כתבה חדשה)",
+      "calibrated": "אוראקול (הערכה מכוילת ממקורות רבים)",
+      "adminRepublish": "אוראקול (פרסום מחדש מהמאגר על ידי מנהל)",
+      "activeBackfill": "אוראקול (השלמה לתחזית פעילה)",
       "initialEstimate": "הערכה ראשונית ביצירת התחזית",
       "insufficientEvidence": "אין מספיק ראיות — הסיקור שנאסף אינו נוגע לטענה הזו",
       "insufficientRecent": "אין מספיק ראיות — הסיקור האחרון אינו נוגע לטענה הזו"
-    }
+    },
+    "oracleBadge": "אוראקול"
   },
   "sources": {
     "title": "המקורות שמאחורי ההערכה לפי הכתבות",

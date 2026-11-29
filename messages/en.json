@@ -624,7 +624,8 @@
       "initialEstimate": "Initial estimate at forecast creation",
       "insufficientEvidence": "Insufficient evidence — the gathered coverage does not bear on this claim",
       "insufficientRecent": "Insufficient evidence — recent coverage does not bear on this claim"
-    }
+    },
+    "oracleBadge": "Oracul"
   },
   "sources": {
     "title": "Sources behind the evidence estimate",
