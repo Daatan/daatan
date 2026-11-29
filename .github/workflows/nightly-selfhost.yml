@@ -15,8 +15,6 @@ on:
     # 09:00+) and the frequent ones (*/5, */15, hourly :00 and :12, even-hour :17).
     - cron: '47 3 * * *'
   workflow_dispatch:
-  push:  # TEMP (PR validation only): remove before merge
-    branches: [ci/nightly-selfhost-e2e-2389]
 
 permissions:
   contents: read
