@@ -1,8 +1,21 @@
 /* eslint-disable jsx-a11y/aria-role -- `role` here is RoleBadge's own prop (a UserRole), not an ARIA role attribute */
-import { render, screen } from '@testing-library/react'
+import { render as rtlRender, screen } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { NextIntlClientProvider } from 'next-intl'
 import { axe } from 'jest-axe'
 import { describe, it, expect } from 'vitest'
 import { RoleBadge } from '../RoleBadge'
+import enMessages from '../../../messages/en.json'
+import ruMessages from '../../../messages/ru.json'
+
+const render = (ui: ReactElement, locale: 'en' | 'ru' = 'en') =>
+  rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <NextIntlClientProvider locale={locale} messages={locale === 'en' ? enMessages : ruMessages}>
+        {children}
+      </NextIntlClientProvider>
+    ),
+  })
 
 describe('RoleBadge', () => {
   it('renders nothing for USER or undefined role', () => {
@@ -22,6 +35,14 @@ describe('RoleBadge', () => {
     expect(badge).toHaveAttribute('aria-label', 'Admin')
     expect(badge).toHaveAttribute('role', 'img')
     expect(badge.className).toContain('text-red-700')
+  })
+
+  it('names the role in the page language (daatan#2377)', () => {
+    render(<RoleBadge role="ADMIN" />, 'ru')
+
+    const badge = screen.getByText('A')
+    expect(badge).toHaveAttribute('title', ruMessages.admin.roleAdmin)
+    expect(badge).toHaveAttribute('aria-label', ruMessages.admin.roleAdmin)
   })
 
   it('renders compact "R" badge for RESOLVER role', () => {

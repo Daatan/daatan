@@ -1,4 +1,5 @@
 import type { UserRole } from '@prisma/client'
+import { useTranslations } from 'next-intl'
 
 type Role = UserRole | null | undefined
 
@@ -8,6 +9,7 @@ interface RoleBadgeProps {
 }
 
 export const RoleBadge = ({ role, size = 'sm' }: RoleBadgeProps) => {
+  const t = useTranslations('admin')
   if (role !== 'ADMIN' && role !== 'RESOLVER' && role !== 'APPROVER') return null
 
   const sizeClasses =
@@ -16,7 +18,9 @@ export const RoleBadge = ({ role, size = 'sm' }: RoleBadgeProps) => {
       : 'w-5 h-5 text-[11px]'
 
   const label = role === 'ADMIN' ? 'A' : role === 'APPROVER' ? 'B' : 'R'
-  const title = role === 'ADMIN' ? 'Admin' : role === 'APPROVER' ? 'Approver' : 'Resolver'
+  // The letter stays Latin in every locale; the tooltip / accessible name follows the page
+  // language, reusing the role names the admin user table already shows.
+  const title = t(role === 'ADMIN' ? 'roleAdmin' : role === 'APPROVER' ? 'roleApprover' : 'roleResolver')
   const colorClasses =
     role === 'ADMIN'
       ? 'bg-red-100 text-red-700 border-red-800/50'
