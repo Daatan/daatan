@@ -10,6 +10,8 @@ vi.mock('@/lib/llm/headline', () => ({ generateAndStoreHeadline: vi.fn() }))
 vi.mock('@/lib/services/temporal-classifier', () => ({ classifyAndStoreTemporal: vi.fn() }))
 vi.mock('@/lib/services/creation-estimate', () => ({ scheduleCreationEstimate: vi.fn() }))
 vi.mock('@/lib/services/bornTrueCheck', () => ({ scheduleBornTrueCheck: vi.fn() }))
+vi.mock('@/lib/services/translation', () => ({ translatePredictionToAllLocales: vi.fn() }))
+vi.mock('@/lib/utils/retry', () => ({ withRetry: (fn: () => Promise<unknown>) => fn() }))
 
 import { prisma } from '@/lib/prisma'
 import { getOrCreateDaatanUser } from '@/lib/services/daatan-author'
@@ -18,6 +20,7 @@ import { generateAndStoreHeadline } from '@/lib/llm/headline'
 import { classifyAndStoreTemporal } from '@/lib/services/temporal-classifier'
 import { scheduleCreationEstimate } from '@/lib/services/creation-estimate'
 import { scheduleBornTrueCheck } from '@/lib/services/bornTrueCheck'
+import { translatePredictionToAllLocales } from '@/lib/services/translation'
 import type { TopicSuggestion } from '../suggest'
 import {
   DRAFT_MEMORY_DAYS,
@@ -145,10 +148,11 @@ describe('approval', () => {
     })
   })
 
-  it('classifies the approved text, then schedules the estimate; adds a headline and the born-true check', async () => {
+  it('classifies the approved text, then schedules the estimate; adds a headline, the born-true check and the translations', async () => {
     const row = { id: 'p1', claimText: 'Edited claim by December 6, 2026.', resolveByDatetime: new Date('2026-12-06T23:59:59Z'), outcomeType: 'BINARY', headline: null }
     vi.mocked(prisma.prediction.findUnique).mockResolvedValueOnce(row as never)
     vi.mocked(generateAndStoreHeadline).mockResolvedValue(undefined as never)
+    vi.mocked(translatePredictionToAllLocales).mockResolvedValue()
     let classified = false
     vi.mocked(classifyAndStoreTemporal).mockImplementation(async () => {
       classified = true
@@ -165,12 +169,14 @@ describe('approval', () => {
     expect(scheduleCreationEstimate).toHaveBeenCalledWith('p1')
     expect(generateAndStoreHeadline).toHaveBeenCalledWith('p1', 'Edited claim by December 6, 2026.')
     expect(scheduleBornTrueCheck).toHaveBeenCalledWith('p1')
+    expect(translatePredictionToAllLocales).toHaveBeenCalledWith('p1')
   })
 
   it('still schedules the estimate when classification fails, and keeps a headline the edit already wrote', async () => {
     vi.mocked(prisma.prediction.findUnique).mockResolvedValueOnce({ id: 'p1', claimText: 'c', resolveByDatetime: new Date(), outcomeType: 'BINARY', headline: 'Coalition deal' } as never)
     vi.mocked(classifyAndStoreTemporal).mockRejectedValueOnce(new Error('llm down'))
     vi.mocked(scheduleCreationEstimate).mockImplementation(() => {})
+    vi.mocked(translatePredictionToAllLocales).mockRejectedValueOnce(new Error('translate down'))
     await runTopicDraftFollowUps('p1')
     await flush()
     expect(scheduleCreationEstimate).toHaveBeenCalledWith('p1')

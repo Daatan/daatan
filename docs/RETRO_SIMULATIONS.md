@@ -284,9 +284,11 @@ drafts.ts`):
 - **The admin** edits it if needed (the pencil on `/admin/approvals` opens the forecast's edit
   page), then approves or rejects it. Nothing publishes by itself.
 - **Approve** makes it public, records the approving admin as its real creator (owner
-  notifications go to that person), publishes it, and then runs what `createForecast` runs on
-  the approved text: the temporal classifier, then the Oracul creation estimate (it needs the
-  classification), the headline if the edit did not already write one, and the born-true check.
+  notifications go to that person), publishes it, and then runs what creation runs on the
+  approved text: the temporal classifier, then the Oracul creation estimate (it needs the
+  classification), the headline if the edit did not already write one, the born-true check and
+  the he/ru/eo translations. Moderation and English normalization are left out: the model writes
+  the claim in English from news reports, and an admin reads it before approving.
   The Daatan account has no `BotConfig`, so nothing stakes on it. A status flip through
   `PATCH /api/admin/forecasts/[id]` cannot make a pending topic draft live (409).
 - **Reject** voids it. It stays private, so a rejected draft never shows on the site.

@@ -106,7 +106,7 @@ jobs:
             if [ "$APPLIED" = "true" ]; then
               echo
               echo "### Drafts"
-              jq -r '.drafts[] | "- [\(.claimText)](https://daatan.com/forecasts/\(.slug)) — \(.story)"' suggestions.json
+              jq -r --arg base "$BASE" '.drafts[] | "- [\(.claimText)](\($base)/forecasts/\(.slug)) — \(.story)"' suggestions.json
               jq -r '.draftErrors[] | "- ⚠️ not saved: \(.claimText) (\(.error))"' suggestions.json
             fi
           } >> "$GITHUB_STEP_SUMMARY"

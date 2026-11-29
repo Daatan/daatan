@@ -8,6 +8,8 @@ import { generateAndStoreHeadline } from '@/lib/llm/headline'
 import { classifyAndStoreTemporal } from '@/lib/services/temporal-classifier'
 import { scheduleCreationEstimate } from '@/lib/services/creation-estimate'
 import { scheduleBornTrueCheck } from '@/lib/services/bornTrueCheck'
+import { translatePredictionToAllLocales } from '@/lib/services/translation'
+import { withRetry } from '@/lib/utils/retry'
 import type { OpenForecast, TopicSuggestion } from './suggest'
 
 const log = createLogger('topic-drafts')
@@ -120,11 +122,13 @@ export async function prepareTopicDraftApproval(predictionId: string, approverId
 }
 
 /**
- * After `approveForecast`: what createForecast runs at creation, on the text as approved.
- * The Oracul estimate needs the temporal classification first (`runCreationEstimate` skips an
- * unclassified row), so the two are chained, as in createForecast. A claim edited before
- * approval was re-embedded by the edit, which also cleared its headline; an unedited draft has
- * none yet.
+ * After `approveForecast`: what createForecast and the create route run at creation, on the
+ * text as approved. The Oracul estimate needs the temporal classification first
+ * (`runCreationEstimate` skips an unclassified row), so the two are chained, as in
+ * createForecast. A claim edited before approval was re-embedded by the edit, which also
+ * cleared its headline; an unedited draft has none yet. Left out on purpose: moderation and
+ * English normalization (the model writes the claim in English from news reports, and an admin
+ * read it before approving) and the deadline audit (the deadline is a validated end of day).
  */
 export async function runTopicDraftFollowUps(predictionId: string): Promise<void> {
   const p = await prisma.prediction.findUnique({
@@ -139,4 +143,7 @@ export async function runTopicDraftFollowUps(predictionId: string): Promise<void
     .catch((err) => log.error({ err, id: p.id }, 'temporal classification failed'))
     .then(() => scheduleCreationEstimate(p.id))
   scheduleBornTrueCheck(p.id)
+  withRetry(() => translatePredictionToAllLocales(p.id), { attempts: 3 }).catch((err) =>
+    log.error({ err, id: p.id }, 'translation failed after all retries'),
+  )
 }
