@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useLocale, useTranslations } from 'next-intl'
 import {
   ResponsiveContainer,
   LineChart,
@@ -16,6 +17,7 @@ import {
 // Canonical community-probability lives in @/lib/forecast-math so the feed card
 // and this chart agree.
 import { communityProbability } from '@/lib/forecast-math'
+import { intlLocale } from '@/lib/utils/date'
 import { ArticleDotsView, ExpandChartButton, type AiLinePoint } from '@/components/forecasts/ArticleDotsView'
 
 type ChartSnapshot = {
@@ -105,28 +107,28 @@ export function AiDot({ cx, cy, payload }: { cx?: number; cy?: number; payload?:
 
 // Axis ticks show the date; the tooltip header adds the time so events on the
 // same day (which previously collapsed to one ambiguous label) are distinct.
-const fmtDate = (ts: number) =>
-  new Date(ts).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
-const fmtDateTime = (ts: number) =>
-  new Date(ts).toLocaleString('en-US', {
+const fmtDate = (ts: number, locale: string) =>
+  new Date(ts).toLocaleDateString(intlLocale(locale), { month: 'short', day: 'numeric' })
+const fmtDateTime = (ts: number, locale: string) =>
+  new Date(ts).toLocaleString(intlLocale(locale), {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
   })
 // On a tight (last-day) window the date alone repeats on every tick, so show the hour instead.
-const fmtHour = (ts: number) =>
-  new Date(ts).toLocaleTimeString('en-US', { hour: 'numeric' })
+const fmtHour = (ts: number, locale: string) =>
+  new Date(ts).toLocaleTimeString(intlLocale(locale), { hour: 'numeric' })
 
 const DAY_MS = 86_400_000
 /** A plain click on the plot opens the expanded view, but only once this long has passed
  *  without a second click — a double-click keeps meaning "reset zoom". */
 export const EXPAND_CLICK_DELAY_MS = 300
 type RangeKey = '24h' | '7d' | 'all'
-const RANGES: { key: RangeKey; label: string; span: number }[] = [
-  { key: '24h', label: '24h', span: DAY_MS },
-  { key: '7d', label: '7d', span: 7 * DAY_MS },
-  { key: 'all', label: 'All', span: Infinity },
+const RANGES: { key: RangeKey; span: number }[] = [
+  { key: '24h', span: DAY_MS },
+  { key: '7d', span: 7 * DAY_MS },
+  { key: 'all', span: Infinity },
 ]
 
 /**
@@ -212,6 +214,9 @@ export default function ProbabilityChart({
   showAiPanel = false,
   forecastId,
 }: Props) {
+  const t = useTranslations('forecast')
+  const tDots = useTranslations('articleDots')
+  const locale = useLocale()
   // `picked` is the user's explicit range choice; null → use the data-driven default.
   // `brush` tracks manual brush dragging, so presets and fine control coexist.
   const [picked, setPicked] = useState<RangeKey | null>(null)
@@ -437,7 +442,7 @@ export default function ProbabilityChart({
       <div className="flex items-center justify-between gap-3 mb-4">
         <div className="flex flex-wrap items-center gap-2">
           <h3 className="text-sm font-bold text-gray-400 uppercase tracking-widest">
-            Probability over time
+            {t('probabilityOverTime')}
           </h3>
           {canExpand && <ExpandChartButton ref={expandRef} onClick={() => setExpanded(true)} />}
         </div>
@@ -451,7 +456,7 @@ export default function ProbabilityChart({
                   range === r.key ? 'bg-cobalt-hover text-white' : 'text-gray-500 hover:text-gray-300'
                 }`}
               >
-                {r.label}
+                {r.key === 'all' ? tDots('rangeAll') : r.key}
               </button>
             ))}
           </div>
@@ -474,7 +479,7 @@ export default function ProbabilityChart({
             type="number"
             scale="time"
             domain={['dataMin', 'dataMax']}
-            tickFormatter={range === '24h' ? fmtHour : fmtDate}
+            tickFormatter={(ts: number) => (range === '24h' ? fmtHour : fmtDate)(ts, locale)}
             tick={{ fill: '#718096', fontSize: 11 }}
             tickLine={false}
             axisLine={false}
@@ -496,7 +501,7 @@ export default function ProbabilityChart({
               fontSize: 12,
             }}
             labelStyle={{ color: '#A0AEC0' }}
-            labelFormatter={(ts) => (typeof ts === 'number' ? fmtDateTime(ts) : ts)}
+            labelFormatter={(ts) => (typeof ts === 'number' ? fmtDateTime(ts, locale) : ts)}
             formatter={(value, name) => [typeof value === 'number' ? `${Math.round(value)}%` : value, name as string]}
           />
           <Legend
@@ -530,7 +535,7 @@ export default function ProbabilityChart({
             <Line
               type="monotone"
               dataKey="community"
-              name="Community"
+              name={t('legendCommunity')}
               stroke="#A0AEC0"
               strokeWidth={2}
               dot={showDots}
@@ -555,7 +560,7 @@ export default function ProbabilityChart({
             <Line
               type="stepAfter"
               dataKey="ai"
-              name="AI (Oracul)"
+              name={t('legendAiOracul')}
               stroke="#FBBF24"
               strokeWidth={2}
               strokeDasharray="4 2"
@@ -606,7 +611,7 @@ export default function ProbabilityChart({
               onChange={(r: { startIndex?: number; endIndex?: number }) => {
                 if (r.startIndex != null && r.endIndex != null) setBrush({ s: r.startIndex, e: r.endIndex })
               }}
-              tickFormatter={(ts: number) => fmtDate(ts)}
+              tickFormatter={(ts: number) => fmtDate(ts, locale)}
             />
           )}
         </LineChart>
@@ -626,7 +631,7 @@ export default function ProbabilityChart({
       {showMarket && marketNote}
       {showPresets && (
         <div className="flex items-center justify-between mt-1 px-1 text-[10px] text-gray-500">
-          <span>Drag across the chart to zoom · double-click to reset</span>
+          <span>{tDots('zoomHint')}</span>
           {brush && (
             <button onClick={resetZoom} className="text-gray-500 hover:text-gray-300 font-medium">
               Reset zoom

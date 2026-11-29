@@ -267,7 +267,9 @@
       "VOID": "בוטל",
       "UNRESOLVABLE": "לא ניתן להכרעה"
     },
-    "shareForecast": "שתפו את התחזית"
+    "shareForecast": "שתפו את התחזית",
+    "probabilityOverTime": "הסתברות לאורך זמן",
+    "legendAiOracul": "בינה מלאכותית (אוראקול)"
   },
   "Forecasts": {
     "title": "עריכת תחזית",

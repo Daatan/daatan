@@ -267,7 +267,9 @@
       "VOID": "Аннулирован",
       "UNRESOLVABLE": "Неразрешимый"
     },
-    "shareForecast": "Поделиться прогнозом"
+    "shareForecast": "Поделиться прогнозом",
+    "probabilityOverTime": "Вероятность во времени",
+    "legendAiOracul": "ИИ (Оракул)"
   },
   "Forecasts": {
     "title": "Редактировать прогноз",

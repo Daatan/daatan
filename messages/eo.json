@@ -267,7 +267,9 @@
       "VOID": "Nuligita",
       "UNRESOLVABLE": "Nesolvebla"
     },
-    "shareForecast": "Kunhavigi la prognozon"
+    "shareForecast": "Kunhavigi la prognozon",
+    "probabilityOverTime": "Probablo laŭ la tempo",
+    "legendAiOracul": "AI (Orakulo)"
   },
   "Forecasts": {
     "title": "Redakti Prognozon",
