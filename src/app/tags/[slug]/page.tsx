@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
-import { getTagBySlug, getVisibleTagPredictionCount } from '@/lib/services/tag'
+import { getTagBySlug, getVisibleTagPredictionCount, MIN_INDEXABLE_TAG_FORECASTS } from '@/lib/services/tag'
 import { listForecasts, enrichPredictions } from '@/lib/services/forecast'
 import { getAppUrl } from '@/lib/branding'
 import { JsonLd } from '@/components/JsonLd'
@@ -34,9 +34,10 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return {
     title,
     description,
-    // Tag has predictions overall but none currently visible — a transient
-    // state, not a dead tag, so keep the URL alive but don't index it yet.
-    ...(total === 0 ? { robots: { index: false, follow: false } } : {}),
+    // Too few visible forecasts to be worth indexing (daatan#2379); none at all is a transient
+    // state, not a dead tag. Either way the URL stays alive. A non-empty thin page stays
+    // followable, so its forecast links still count.
+    ...(total < MIN_INDEXABLE_TAG_FORECASTS ? { robots: { index: false, follow: total > 0 } } : {}),
     alternates: { canonical: url },
     openGraph: { title: `${title} | DAATAN`, description, url, type: 'website' },
   }

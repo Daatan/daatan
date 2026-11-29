@@ -39,6 +39,12 @@ export const getTagBySlug = async (slug: string) => {
  */
 export const VISIBLE_TAG_PREDICTION_WHERE = { status: 'ACTIVE', isPublic: true } as const
 
+/**
+ * A tag page listing fewer visible forecasts than this is noindexed and left out of the sitemap.
+ * Google was dropping these one- and two-forecast pages as thin anyway (daatan#2379).
+ */
+export const MIN_INDEXABLE_TAG_FORECASTS = 3
+
 /** Count of a tag's predictions currently visible on the tag page. */
 export const getVisibleTagPredictionCount = async (tagId: string) => {
   return prisma.prediction.count({

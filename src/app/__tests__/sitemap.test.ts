@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { isSitemapEligible, sitemapLastModified, SITEMAP_TAG_WHERE } from '../sitemap'
-import { VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
+import { isSitemapEligible, isSitemapTag, sitemapLastModified, SITEMAP_TAG_WHERE } from '../sitemap'
+import { MIN_INDEXABLE_TAG_FORECASTS, VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
 
 function prediction(overrides: {
   status?: string
@@ -72,5 +72,13 @@ describe('SITEMAP_TAG_WHERE', () => {
   it('lists a tag only if it has a forecast the tag page would show', () => {
     expect(SITEMAP_TAG_WHERE).toEqual({ predictions: { some: VISIBLE_TAG_PREDICTION_WHERE } })
     expect(VISIBLE_TAG_PREDICTION_WHERE).toEqual({ status: 'ACTIVE', isPublic: true })
+  })
+
+  // The tag page noindexes itself below MIN_INDEXABLE_TAG_FORECASTS visible forecasts, so the
+  // sitemap must not submit those tags either (daatan#2379).
+  it('submits a tag only at the indexable threshold of 3 visible forecasts', () => {
+    expect(MIN_INDEXABLE_TAG_FORECASTS).toBe(3)
+    expect(isSitemapTag({ _count: { predictions: 2 } })).toBe(false)
+    expect(isSitemapTag({ _count: { predictions: 3 } })).toBe(true)
   })
 })

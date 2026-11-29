@@ -4,7 +4,7 @@ import { connection } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { env } from '@/env'
 import { getAppUrl } from '@/lib/branding'
-import { VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
+import { MIN_INDEXABLE_TAG_FORECASTS, VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
 import { RETRO_PATHS } from './retroanalysis/links'
 import { getBoardOutlets } from '@/lib/services/leaderboard-cached'
 
@@ -14,6 +14,12 @@ import { getBoardOutlets } from '@/lib/services/leaderboard-cached'
 // A tag page lists only active public forecasts and is noindexed when it has none, so a tag
 // whose forecasts are all resolved/pending must not be submitted (daatan#2028).
 export const SITEMAP_TAG_WHERE = { predictions: { some: VISIBLE_TAG_PREDICTION_WHERE } }
+
+// Same threshold as the tag page's noindex (daatan#2379): a tag listed here must be indexable.
+// Prisma can't filter on a relation count in `where`, so this runs on the fetched `_count`.
+export function isSitemapTag(t: { _count: { predictions: number } }): boolean {
+  return t._count.predictions >= MIN_INDEXABLE_TAG_FORECASTS
+}
 
 // Cache the DB queries for 1h so crawler hits don't hammer the DB.
 // The route itself stays dynamic (avoids the build-time prerender problem
@@ -56,6 +62,7 @@ const fetchSitemapData = unstable_cache(
         where: SITEMAP_TAG_WHERE,
         select: {
           slug: true,
+          _count: { select: { predictions: { where: VISIBLE_TAG_PREDICTION_WHERE } } },
           predictions: {
             where: VISIBLE_TAG_PREDICTION_WHERE,
             orderBy: { updatedAt: 'desc' },
@@ -271,7 +278,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }))
 
   // 6. Tag routes (no locale variants — English-only launch, matching profile routes)
-  const tagRoutes: MetadataRoute.Sitemap = tags.map((t) => ({
+  const tagRoutes: MetadataRoute.Sitemap = tags.filter(isSitemapTag).map((t) => ({
     url: `${BASE_URL}/tags/${t.slug}`,
     lastModified: t.predictions[0]?.updatedAt ?? new Date(),
     changeFrequency: 'daily' as const,

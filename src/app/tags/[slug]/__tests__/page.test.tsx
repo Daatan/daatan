@@ -8,7 +8,8 @@ const { mockGetTagBySlug, mockGetVisibleCount, mockListForecasts, mockEnrichPred
   mockNotFound: vi.fn(() => { throw new Error('NEXT_NOT_FOUND') }),
 }))
 
-vi.mock('@/lib/services/tag', () => ({
+vi.mock('@/lib/services/tag', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/services/tag')>()),
   getTagBySlug: mockGetTagBySlug,
   getVisibleTagPredictionCount: mockGetVisibleCount,
 }))
@@ -58,6 +59,15 @@ describe('tags/[slug] page', () => {
     const metadata = await generateMetadata({ params, searchParams })
 
     expect(metadata.robots).toEqual({ index: false, follow: false })
+  })
+
+  it.each([1, 2])('generateMetadata noindexes a thin tag with %i visible forecast(s) but keeps links followable (daatan#2379)', async (visible) => {
+    mockGetTagBySlug.mockResolvedValue({ id: 't1', name: 'Chess', slug: 'chess', count: 5 })
+    mockGetVisibleCount.mockResolvedValue(visible)
+
+    const metadata = await generateMetadata({ params, searchParams })
+
+    expect(metadata.robots).toEqual({ index: false, follow: true })
   })
 
   it('generateMetadata returns a real canonical when the tag has visible predictions', async () => {
