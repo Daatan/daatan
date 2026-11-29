@@ -247,6 +247,7 @@ const FAILURE_REASON_HINTS: Record<string, string> = {
   network: 'Network/transport error reaching the Oracul.',
   http_4xx: 'The Oracul returned a 4xx client error.',
   http_5xx: 'The Oracul returned a 5xx server error.',
+  invalid_response: 'The Oracul answered 2xx with a body daatan could not read (field paths in event=upstream_shape_mismatch).',
   no_search_results: 'The search returned zero articles.',
   insufficient_data: 'Not enough articles for a real estimate (placeholder returned).',
   placeholder: 'The Oracul returned a placeholder rather than a real estimate.',

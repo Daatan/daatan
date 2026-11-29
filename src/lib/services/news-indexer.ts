@@ -1,9 +1,16 @@
 import { env } from '@/env'
 import { createLogger } from '@/lib/logger'
+import { parseNewsBeforeArticles, parseNewsIndexerUnresolveResponse } from '@/lib/services/upstream-schemas'
 
 const log = createLogger('news-indexer')
 
 type LedgerOutcome = 'YES' | 'NO' | 'ANNULLED'
+
+/** news-indexer `POST /unresolve`. */
+export interface NewsIndexerUnresolveResponse {
+  reverted: number
+  clampedSources: string[]
+}
 
 function toLedgerOutcome(outcome: string): LedgerOutcome {
   if (outcome === 'correct') return 'YES'
@@ -36,8 +43,9 @@ export function notifyNewsIndexerUnresolve(forecastId: string): void {
         log.error({ forecastId, status: res.status }, 'news-indexer /unresolve refused')
         return
       }
-      const body: { reverted: number; clampedSources: string[] } = await res.json()
-      if (body.clampedSources.length > 0) {
+      // The revert already happened; an unreadable body only loses the clamp report.
+      const body = parseNewsIndexerUnresolveResponse(await res.json())
+      if (body && body.clampedSources.length > 0) {
         log.warn({ forecastId, clampedSources: body.clampedSources }, 'news-indexer /unresolve clamped sources')
       }
     })
@@ -84,7 +92,8 @@ export interface NewsBeforeArticle {
   /** ISO timestamp */
   published_at: string
   published_at_source: string | null
-  indexed_at: string
+  /** ISO timestamp; null when news-indexer has none for the row. */
+  indexed_at: string | null
   similarity: number
   /** Archived body, only with `includeText`; null when the archive has none. */
   text?: string | null
@@ -130,5 +139,7 @@ export async function searchNewsBefore(p: SearchBeforeParams): Promise<NewsBefor
     const body = await res.text().catch(() => '')
     throw new Error(`news-indexer /search/before ${res.status}: ${body.slice(0, 200)}`)
   }
-  return (await res.json()) as NewsBeforeArticle[]
+  const rows = parseNewsBeforeArticles(await res.json())
+  if (!rows) throw new Error('news-indexer /search/before returned an unexpected shape')
+  return rows
 }

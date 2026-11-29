@@ -2069,3 +2069,57 @@ describe('retractCredibilityFeedback', () => {
     await expect(retractCredibilityFeedback('pred-1')).resolves.toEqual({ status: 'failed' })
   })
 })
+
+describe('response shape check (daatan#2386)', () => {
+  const isShapeWarning = (call: unknown[]) => call[1] === 'event=upstream_shape_mismatch'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('APP_ENV', 'production')
+    mockGetOracleConfig.mockReturnValue({ baseUrl: 'http://oracle', key: 'k' })
+    snapshotFindFirst.mockResolvedValue(null as never)
+    snapshotFindMany.mockResolvedValue([] as never)
+    predictionFindUnique.mockResolvedValue(null as never)
+  })
+
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('maps a valid aggregate exactly as before, with no shape warning', async () => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => AGGREGATE } as never)
+    expect(await recomputeFromPool('pred-1', null, null)).toMatchObject({ mean: 0.6, ciLow: 0.3, ciHigh: 0.9, articlesUsed: 4 })
+    expect(mockLogger.warn.mock.calls.filter(isShapeWarning)).toHaveLength(0)
+  })
+
+  it.each([
+    ['a body missing what the mapping reads', async () => ({ ...AGGREGATE, ci_low: undefined })],
+    ['a non-numeric mean', async () => ({ ...AGGREGATE, mean: '0.6' })],
+    ['a 2xx body that is not JSON', async () => { throw new SyntaxError('Unexpected token <') }],
+  ])('treats %s as the pool being unavailable, never throwing', async (_name, json) => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, status: 200, json } as never)
+    await expect(recomputeFromPool('pred-1', null, null)).resolves.toEqual({ kind: 'unavailable' })
+    expect(mockLogger.warn).toHaveBeenCalledWith(
+      expect.objectContaining({ predictionId: 'pred-1', reason: 'invalid_response' }),
+      'event=pool_recompute_failed',
+    )
+  })
+
+  it('still logs the ingest when retro answers it with an unreadable body', async () => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => ({ accepted: true }) } as never)
+    await expect(pushCredibilityFeedback('pred-1', true, new Date('2026-07-17T00:00:00Z'))).resolves.toBeUndefined()
+    expect(mockLogger.warn.mock.calls.filter(isShapeWarning)).toHaveLength(1)
+    expect(mockLogger.info).toHaveBeenCalledWith(
+      expect.objectContaining({ predictionId: 'pred-1', alreadyIngested: undefined, sourcesRecorded: undefined }),
+      'event=credibility_feedback_ingest',
+    )
+  })
+
+  it('reports a retraction ok when retro answers it with a non-object body', async () => {
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => 'removed' } as never)
+    await expect(retractCredibilityFeedback('pred-1')).resolves.toEqual({ status: 'ok', retro: {} })
+  })
+})

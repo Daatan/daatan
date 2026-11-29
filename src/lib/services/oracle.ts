@@ -9,6 +9,13 @@ import {
   type OracleCallMeta,
   type OracleTokenUsage,
 } from '@/lib/services/oracleClient'
+import {
+  parseAuthorShadowResponse,
+  parseExpertResolutionsResponse,
+  parseOracleForecastResponse,
+  parseOracleHealthResponse,
+  parseOracleLeaderboardResponse,
+} from '@/lib/services/upstream-schemas'
 
 export { recordOraculFallback } from '@/lib/services/oracleClient'
 
@@ -474,7 +481,8 @@ export interface OracleProvenanceModels {
  *   whose p99 is 25s, and 15.3% of news-indexer forecasts were recorded as failures at
  *   exactly 12,002ms — a real share of what looked like "the extractor produced
  *   nothing" was pure latency. Now 40s (`FORECAST_TIMEOUT_MS`); expect this class to shrink sharply.
- * - `oracle_http` — retro answered non-OK. Worth retrying; a 4xx repeatedly is a bug.
+ * - `oracle_http` — retro answered non-OK, or answered 2xx with a body that fails the shape
+ *   check (`upstream-schemas.ts`, daatan#2386). Worth retrying; a 4xx repeatedly is a bug.
  * - `oracle_unconfigured` — no Oracul URL/key here. Says nothing about the article.
  * - `oracle_placeholder` — retro returned its stub response.
  * - `oracle_no_articles` — ran, but no usable mean / zero articles used.
@@ -623,7 +631,7 @@ function transportFailureReason(err: unknown): 'timeout' | 'network' {
     : 'network'
 }
 
-interface OracleHealthResponse {
+export interface OracleHealthResponse {
   status: string
   version?: string
   leaderboard_sources?: number
@@ -652,6 +660,9 @@ export interface OracleLeaderboardResponse {
 export interface OracleAuthorShadowEntry {
   id: string
   author: string
+  /** retro writes `outlet or None`, so a byline scored with no outlet arrives as null. The shape
+   *  check accepts it (one such row must not blank the board) and `aggregateByOutlet` skips it;
+   *  the author-row path still assumes a string. */
   outlet_name: string
   brier_score: number
   skill_mu: number
@@ -778,7 +789,14 @@ export const getOraculForecast = async (
       return { forecast: null, logId, failureClass: 'oracle_http' }
     }
 
-    const data: OracleForecastResponse = await res.json()
+    const data = parseOracleForecastResponse(await res.json())
+    if (!data) {
+      // A 2xx body daatan can't read (the field paths are logged). Classed with a non-OK
+      // answer: the daily sweep retries it, but it is never re-asked at once (a deterministic
+      // mismatch would only repeat) and never retires the row.
+      const logId = await logOracleCall({ callType: 'FORECAST', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status, query: question, failureReason: 'invalid_response' })
+      return { forecast: null, logId, failureClass: 'oracle_http' }
+    }
     const searchEngine = data.provider ?? data.provider_chain?.join(', ') ?? null
     // Which stage each candidate article died at (daatan#1457). Emitted on every
     // path below at INFO, not DEBUG: prod's pino level is `info`, so a debug-only
@@ -882,7 +900,11 @@ export const getOraculLeaderboard = async (
       void logOracleCall({ callType: 'LEADERBOARD', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status })
       return null
     }
-    const data = await res.json() as OracleLeaderboardResponse
+    const data = parseOracleLeaderboardResponse(await res.json())
+    if (!data) {
+      void logOracleCall({ callType: 'LEADERBOARD', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status, failureReason: 'invalid_response' })
+      return null
+    }
     void logOracleCall({ callType: 'LEADERBOARD', status: 'OK', meta, durationMs: Date.now() - t0, httpStatus: res.status, resultCount: data.count })
     return data
   } catch {
@@ -914,7 +936,11 @@ export const getAuthorShadowLeaderboard = async (
       void logOracleCall({ callType: 'LEADERBOARD', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status })
       return null
     }
-    const data = await res.json() as OracleAuthorShadowResponse
+    const data = parseAuthorShadowResponse(await res.json())
+    if (!data) {
+      void logOracleCall({ callType: 'LEADERBOARD', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status, failureReason: 'invalid_response' })
+      return null
+    }
     void logOracleCall({ callType: 'LEADERBOARD', status: 'OK', meta, durationMs: Date.now() - t0, httpStatus: res.status, resultCount: data.count })
     return data
   } catch {
@@ -956,7 +982,11 @@ export const getExpertResolutions = async (
       void logOracleCall({ callType: 'LEADERBOARD', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status })
       return null
     }
-    const data = await res.json() as OracleExpertResolutionsResponse
+    const data = parseExpertResolutionsResponse(await res.json())
+    if (!data) {
+      void logOracleCall({ callType: 'LEADERBOARD', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status, failureReason: 'invalid_response' })
+      return null
+    }
     void logOracleCall({ callType: 'LEADERBOARD', status: 'OK', meta, durationMs: Date.now() - t0, httpStatus: res.status, resultCount: data.count })
     return data
   } catch {
@@ -986,7 +1016,11 @@ export const checkOracleHealth = async (
       return false
     }
 
-    const data: OracleHealthResponse = await res.json()
+    const data = parseOracleHealthResponse(await res.json())
+    if (!data) {
+      void logOracleCall({ callType: 'HEALTH', status: 'ERROR', meta, durationMs: Date.now() - t0, httpStatus: res.status, failureReason: 'invalid_response' })
+      return false
+    }
     if (data.status !== 'ok') {
       void logOracleCall({ callType: 'HEALTH', status: 'EMPTY', meta, durationMs: Date.now() - t0, httpStatus: res.status })
       return false

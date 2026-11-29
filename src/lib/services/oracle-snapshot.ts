@@ -182,6 +182,37 @@ export type EnrichedOracleSource = {
 }
 
 /**
+ * The fields of a persisted pool row (`ContextSnapshot.oracleSnapshot.sources[]`) that readers of
+ * that untyped Json column rely on (daatan#2386). Keys come from {@link EnrichedOracleSource}, so
+ * reading a key the rows never carry — the `source` the settled alert read for five weeks,
+ * daatan#2251 — is a compile error instead of a silent `undefined`.
+ */
+export type SnapshotPoolRow = Partial<Pick<EnrichedOracleSource, 'settled' | 'outletName' | 'sourceName' | 'publishedAt'>>
+
+/**
+ * `oracleSnapshot.sources` as {@link SnapshotPoolRow}s, or null when the snapshot has no sources
+ * array. Narrowed per field, not per row: snapshots span months of shape drift, so a field of the
+ * wrong type reads as absent and the row stays. One row per stored entry, junk included, so a
+ * count over the result is the count of the stored array.
+ */
+export function snapshotPoolRows(oracleSnapshot: unknown): SnapshotPoolRow[] | null {
+  const sources = (oracleSnapshot as { sources?: unknown } | null | undefined)?.sources
+  if (!Array.isArray(sources)) return null
+  return sources.map(snapshotPoolRow)
+}
+
+function snapshotPoolRow(raw: unknown): SnapshotPoolRow {
+  if (!raw || typeof raw !== 'object') return {}
+  const r = raw as Record<string, unknown>
+  return {
+    settled: typeof r.settled === 'boolean' ? r.settled : undefined,
+    outletName: typeof r.outletName === 'string' ? r.outletName : undefined,
+    sourceName: typeof r.sourceName === 'string' ? r.sourceName : undefined,
+    publishedAt: typeof r.publishedAt === 'string' ? r.publishedAt : undefined,
+  }
+}
+
+/**
  * Enrich the Oracul's per-source output with title + publishedDate (joined from the
  * input articles by URL, in-memory) and author (from the news-indexer by-URL lookup).
  * Pure — no I/O. Shared by the analyze route and the backfill script.

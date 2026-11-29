@@ -2,7 +2,7 @@ import { Prisma, type ContextSnapshot } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
-import { EVIDENCE_ANCHOR_PTS } from '@/lib/services/oracle-snapshot'
+import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows, type SnapshotPoolRow } from '@/lib/services/oracle-snapshot'
 import { MAX_ARTICLE_DOTS, type ArticleDotRow } from '@/lib/article-dots'
 
 const log = createLogger('context-service')
@@ -49,32 +49,26 @@ const MIN_SETTLING_SHARE_DENOM = 4
  *  wire story — the concern #1248 raised — still count once. */
 const MIN_SETTLING_OUTLETS = 4
 
-/** Rows of the persisted Oracul pool that carried a settlement-grade vote.
- *  Defensive over unvalidated Json, same as `maxPublishedAt` below. */
+/** Rows of the persisted Oracul pool that carried a settlement-grade vote. */
 function settlingSourceCount(oracleSnapshot: unknown): number {
-  const sources = (oracleSnapshot as { sources?: unknown } | null | undefined)?.sources
-  if (!Array.isArray(sources)) return 0
-  return sources.filter((s) => (s as { settled?: unknown } | null)?.settled === true).length
+  return (snapshotPoolRows(oracleSnapshot) ?? []).filter((s) => s.settled === true).length
 }
 
 /** The outlet a persisted pool row came from: `outletName`, else `sourceName`. The one
  *  reading of a row's outlet for both the latch bar and the settled alert — they used to
  *  read different keys, and the alert's (`source`) is not a key the pool rows carry
  *  (`EnrichedOracleSource`), so it never fired on prod. */
-function poolRowOutlet(row: { outletName?: unknown; sourceName?: unknown }): string | null {
-  const name = typeof row.outletName === 'string' && row.outletName.trim() ? row.outletName : row.sourceName
-  return typeof name === 'string' && name.trim() ? name.trim() : null
+function poolRowOutlet(row: SnapshotPoolRow): string | null {
+  const name = row.outletName?.trim() ? row.outletName : row.sourceName
+  return name?.trim() ? name.trim() : null
 }
 
 /** Distinct outlets among the settling rows. A row with no outlet/source identity is not
  *  counted — fails closed rather than letting anonymous rows each pose as an outlet. */
 function settlingOutletCount(oracleSnapshot: unknown): number {
-  const sources = (oracleSnapshot as { sources?: unknown } | null | undefined)?.sources
-  if (!Array.isArray(sources)) return 0
   const outlets = new Set<string>()
-  for (const raw of sources) {
-    const s = raw as { settled?: unknown; outletName?: unknown; sourceName?: unknown } | null
-    if (s?.settled !== true) continue
+  for (const s of snapshotPoolRows(oracleSnapshot) ?? []) {
+    if (s.settled !== true) continue
     const name = poolRowOutlet(s)
     if (name) outlets.add(name.toLowerCase())
   }
@@ -83,8 +77,7 @@ function settlingOutletCount(oracleSnapshot: unknown): number {
 
 /** Pool rows behind an estimate, settling or not — the denominator of the share. */
 function sourceCount(oracleSnapshot: unknown): number {
-  const sources = (oracleSnapshot as { sources?: unknown } | null | undefined)?.sources
-  return Array.isArray(sources) ? sources.length : 0
+  return snapshotPoolRows(oracleSnapshot)?.length ?? 0
 }
 
 /**
@@ -99,8 +92,9 @@ function sourceCount(oracleSnapshot: unknown): number {
  * that would have reported it was suppressed as too weak.
  *
  * Fails closed on a pin that arrives without its snapshot: no pool, no backing.
+ * Exported for tests.
  */
-function settlementBacking(oracleSnapshot: unknown): { settling: number; total: number; outlets: number; backed: boolean } {
+export function settlementBacking(oracleSnapshot: unknown): { settling: number; total: number; outlets: number; backed: boolean } {
   const settling = settlingSourceCount(oracleSnapshot)
   const total = sourceCount(oracleSnapshot)
   const outlets = settlingOutletCount(oracleSnapshot)
@@ -196,16 +190,15 @@ export interface SettledAlertFacts {
 export function settledAlertFacts(oracleSnapshot: unknown, probability: number): SettledAlertFacts | null {
   const direction = probability >= SETTLED_ALERT_HIGH ? 'YES' : probability <= SETTLED_ALERT_LOW ? 'NO' : null
   if (direction === null) return null
-  const sources = (oracleSnapshot as { sources?: unknown } | null | undefined)?.sources
-  if (!Array.isArray(sources)) return null
+  const rows = snapshotPoolRows(oracleSnapshot)
+  if (!rows) return null
 
   const outlets = new Map<string, string>()
   let settling = 0
   let from: Date | null = null
   let to: Date | null = null
-  for (const row of sources) {
-    const s = row as { settled?: unknown; outletName?: unknown; sourceName?: unknown; publishedAt?: unknown } | null
-    if (s?.settled !== true) continue
+  for (const s of rows) {
+    if (s.settled !== true) continue
     settling++
     const name = poolRowOutlet(s)
     if (name) {
@@ -224,7 +217,7 @@ export function settledAlertFacts(oracleSnapshot: unknown, probability: number):
   return {
     direction,
     settling,
-    total: sourceCount(oracleSnapshot),
+    total: rows.length,
     outlets: [...outlets.values()],
     publishedFrom: from,
     publishedTo: to,
