@@ -440,6 +440,39 @@ describe('loadProfileTab', () => {
     })
   })
 
+  describe('resolved tab', () => {
+    type StatusFilter = { in?: string[]; notIn?: string[] }
+    type Filter = { isPublic?: boolean; status?: StatusFilter; AND?: Filter[] }
+    // The subset of a Prisma prediction filter these queries use (tags aside).
+    const matches = (w: Filter, f: { status: string; isPublic: boolean }): boolean =>
+      (w.isPublic === undefined || w.isPublic === f.isPublic) &&
+      (!w.status?.in || w.status.in.includes(f.status)) &&
+      (!w.status?.notIn || !w.status.notIn.includes(f.status)) &&
+      (w.AND ?? []).every((c) => matches(c, f))
+    const statuses = ['DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'PENDING', 'RESOLVED_CORRECT', 'RESOLVED_WRONG', 'VOID', 'UNRESOLVABLE']
+    const matchedStatuses = (w: Filter, isPublic: boolean) => statuses.filter((status) => matches(w, { status, isPublic }))
+
+    beforeEach(() => {
+      mockCount.mockResolvedValue(0)
+      mockCommitmentFindMany.mockResolvedValue([])
+    })
+
+    it.each([
+      ["someone else's profile", true, { public: ['RESOLVED_CORRECT', 'RESOLVED_WRONG'], unlisted: [] }],
+      ['your own profile', false, { public: ['RESOLVED_CORRECT', 'RESOLVED_WRONG'], unlisted: ['RESOLVED_CORRECT', 'RESOLVED_WRONG'] }],
+    ] as const)('lists and counts only resolved forecasts on %s', async (_label, isPublic, expected) => {
+      await loadProfileTab({ userId: 'u1', isPublic, selectedTag: 'politics', tab: 'resolved', page: 1 })
+      const listed = mockCommitmentFindMany.mock.calls[0][0].where
+      const counted = mockCount.mock.calls[2][0].where
+      for (const where of [listed, counted]) {
+        expect(where.userId).toBe('u1')
+        expect(where.prediction.tags).toEqual({ some: { slug: 'politics' } })
+        expect(matchedStatuses(where.prediction, true)).toEqual(expected.public)
+        expect(matchedStatuses(where.prediction, false)).toEqual(expected.unlisted)
+      }
+    })
+  })
+
   it('returns participated items on participated tab', async () => {
     mockCount.mockResolvedValue(5)
     const fakeCommitment = {

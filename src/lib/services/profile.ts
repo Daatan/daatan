@@ -318,6 +318,10 @@ export async function loadProfileTab({
   // Your own profile is unfiltered: it lists all your commitments, whatever their forecast's state.
   const publicFilter = isPublic ? publishedForecastWhere() : {}
   const predTagFilter = selectedTag ? { tags: { some: { slug: selectedTag } } } : {}
+  const resolvedFilter = {
+    AND: [publicFilter, { status: { in: ['RESOLVED_CORRECT' as const, 'RESOLVED_WRONG' as const] } }],
+    ...predTagFilter,
+  }
   const skip = (Math.max(1, page) - 1) * PAGE_SIZE
 
   const [createdTotal, participatedTotal, resolvedTotal] = await Promise.all([
@@ -328,14 +332,7 @@ export async function loadProfileTab({
       where: { userId, prediction: { ...publicFilter, ...predTagFilter } },
     }),
     prisma.commitment.count({
-      where: {
-        userId,
-        prediction: {
-          status: { in: ['RESOLVED_CORRECT', 'RESOLVED_WRONG'] },
-          ...publicFilter,
-          ...predTagFilter,
-        },
-      },
+      where: { userId, prediction: resolvedFilter },
     }),
   ])
 
@@ -361,11 +358,7 @@ export async function loadProfileTab({
     }
   }
 
-  const resolvedStatuses: ['RESOLVED_CORRECT', 'RESOLVED_WRONG'] = ['RESOLVED_CORRECT', 'RESOLVED_WRONG']
-  const commitmentPredFilter =
-    tab === 'participated'
-      ? { ...publicFilter, ...predTagFilter }
-      : { status: { in: resolvedStatuses }, ...publicFilter, ...predTagFilter }
+  const commitmentPredFilter = tab === 'participated' ? { ...publicFilter, ...predTagFilter } : resolvedFilter
 
   const items = await prisma.commitment.findMany({
     where: { userId, prediction: commitmentPredFilter },
