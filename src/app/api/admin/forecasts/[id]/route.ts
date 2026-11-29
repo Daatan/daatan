@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { getForecastById, updateForecastStatus, deleteForecast } from '@/lib/services/forecast'
 import { notifySearchEngines } from '@/lib/services/indexnow'
 import { getRetroSimulation } from '@/lib/services/retro-simulation'
+import { isPendingTopicDraft } from '@/lib/services/topic-suggestions/drafts'
 
 const updateStatusSchema = z.object({
   status: z.enum(['DRAFT', 'ACTIVE', 'PENDING', 'PENDING_APPROVAL', 'RESOLVED_CORRECT', 'RESOLVED_WRONG', 'VOID', 'UNRESOLVABLE']),
@@ -35,6 +36,12 @@ export const PATCH = withAuth(async (req, user, { params }) => {
     (await getRetroSimulation(id))
   ) {
     return NextResponse.json({ error: 'A retro simulation cannot be made live' }, { status: 409 })
+  }
+
+  // daatan#2308: a topic draft goes live only through approve, which makes it public and runs
+  // its classifier and estimate; a bare status flip would leave it private and unestimated.
+  if ((result.data.status === 'ACTIVE' || result.data.status === 'PENDING') && (await isPendingTopicDraft(id))) {
+    return NextResponse.json({ error: 'Approve a topic draft from /admin/approvals' }, { status: 409 })
   }
 
   const prediction = await updateForecastStatus(id, result.data.status)

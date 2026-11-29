@@ -7,6 +7,7 @@ vi.mock('@/lib/llm', () => ({ llmService: { generateContent: vi.fn() } }))
 vi.mock('@/lib/llm/expressPrediction', () => ({
   getDefaultHorizon: () => ({ iso: '2027-12-31T23:59:59Z', human: 'December 31, 2027', year: 2027 }),
 }))
+vi.mock('../drafts', () => ({ loadRecentTopicDrafts: vi.fn() }))
 vi.mock('@/lib/services/retro-generator/check', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/services/retro-generator/check')>()),
   findNearForecasts: vi.fn(),
@@ -16,9 +17,11 @@ import { prisma } from '@/lib/prisma'
 import { embedTexts } from '@/lib/services/embedding'
 import { llmService } from '@/lib/llm'
 import { findNearForecasts } from '@/lib/services/retro-generator/check'
+import { loadRecentTopicDrafts } from '../drafts'
 import type { PoolReport } from '@/lib/services/retro-generator/types'
 import {
   findTopicSuggestions,
+  mergeKnownQuestions,
   renderSuggestPrompt,
   validateSuggestions,
   MAX_SUGGESTIONS,
@@ -124,6 +127,14 @@ describe('validateSuggestions', () => {
   })
 })
 
+describe('mergeKnownQuestions', () => {
+  it('keeps the open forecasts first and adds only drafts not among them', () => {
+    const d = (id: string) => ({ id, claimText: id, resolveByDatetime: now })
+    expect(mergeKnownQuestions([d('a'), d('b')], [d('b'), d('c')]).map((f) => f.id)).toEqual(['a', 'b', 'c'])
+    expect(mergeKnownQuestions([], [d('c')]).map((f) => f.id)).toEqual(['c'])
+  })
+})
+
 describe('renderSuggestPrompt', () => {
   it('offers a step deadline at the end of the month about three months out', () => {
     const out = renderSuggestPrompt('{{today}}|{{minDeadline}}|{{stepDeadline}}|{{defaultDeadline}}', groups, forecasts, now)
@@ -145,6 +156,7 @@ describe('findTopicSuggestions', () => {
     vi.clearAllMocks()
     vi.mocked(embedTexts).mockImplementation(async (texts) => texts.map(vec))
     vi.mocked(findNearForecasts).mockResolvedValue([])
+    vi.mocked(loadRecentTopicDrafts).mockResolvedValue([])
     vi.mocked(prisma.$queryRaw).mockResolvedValueOnce(poolRows).mockResolvedValueOnce(forecasts)
     vi.mocked(llmService.generateContent).mockResolvedValue({
       text: JSON.stringify({ stories: [{ title: 'Coalition', groups: [1], questions: [question()] }] }),
@@ -153,7 +165,7 @@ describe('findTopicSuggestions', () => {
 
   it('sends only multi-source clusters, with the open forecasts they touch, and returns the suggestion', async () => {
     const out = await findTopicSuggestions(opts)
-    expect(out).toMatchObject({ claims: 3, reports: 3, clusters: 2, multiSource: 1, sent: 1, openForecasts: 1 })
+    expect(out).toMatchObject({ claims: 3, reports: 3, clusters: 2, multiSource: 1, sent: 1, openForecasts: 1, recentDrafts: 0 })
     expect(out.suggestions.map((s) => s.claimText)).toEqual(['Gadi Eisenkot will ask the President for an extension of his mandate by December 20, 2026.'])
     const prompt = vi.mocked(llmService.generateContent).mock.calls[0][0].prompt
     expect(prompt).toContain('[1] 2 outlets')
@@ -161,6 +173,17 @@ describe('findTopicSuggestions', () => {
     expect(prompt).toContain('[1] (resolves by 2026-12-31) Benjamin Netanyahu will form the next government')
     expect(prompt).toContain('2027-12-31')
     expect(prompt).toContain('2026-12-01')
+  })
+
+  it("shows the run's own recent drafts as already asked, once each (daatan#2308)", async () => {
+    const draft = { id: 'd1', claimText: 'Yashar and Likud will sign a coalition agreement by December 6, 2026.', resolveByDatetime: new Date('2026-12-06T23:59:59Z') }
+    vi.mocked(loadRecentTopicDrafts).mockResolvedValueOnce([draft, { ...forecasts[0] }])
+    const out = await findTopicSuggestions(opts)
+    expect(loadRecentTopicDrafts).toHaveBeenCalledWith(now)
+    expect(out).toMatchObject({ openForecasts: 1, recentDrafts: 1 })
+    const prompt = vi.mocked(llmService.generateContent).mock.calls[0][0].prompt
+    expect(prompt).toContain('[2] (resolves by 2026-12-06) Yashar and Likud will sign a coalition agreement')
+    expect(prompt.match(/Benjamin Netanyahu will form the next government/g)).toHaveLength(1)
   })
 
   it('drops a near-copy of an existing forecast and shows a merely close one', async () => {

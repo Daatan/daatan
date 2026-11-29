@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
-import { Loader2, CheckCircle, XCircle, ExternalLink, Bot, History } from 'lucide-react'
+import { Loader2, CheckCircle, XCircle, ExternalLink, Bot, History, Compass, Pencil } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -13,6 +13,8 @@ type PendingForecast = {
     status: string
     outcomeType: string
     resolveByDatetime: string
+    resolutionRules: string | null
+    source: string | null
     createdAt: string
     publishedAt: string | null
     author: {
@@ -351,6 +353,14 @@ export default function ApprovalsPage() {
                                                 <History className="w-3 h-3" /> Retro · resolves {p.retroSimulation.outcome === 'correct' ? 'YES' : 'NO'}
                                             </span>
                                         )}
+                                        {p.source === 'topic_suggestion' && (
+                                            <span
+                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-teal-100 text-teal-700"
+                                                title="Drafted by the daily topic run from this week's news. Edit it first if needed: approving publishes it as Daatan's forecast and runs the Oracul estimate; rejecting keeps it private."
+                                            >
+                                                <Compass className="w-3 h-3" /> Topic draft
+                                            </span>
+                                        )}
                                         <span className="text-xs text-gray-400">
                                             {new Date(p.createdAt).toLocaleDateString()} {new Date(p.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                                         </span>
@@ -373,6 +383,10 @@ export default function ApprovalsPage() {
                                         <span>{p._count.comments} comments</span>
                                         <span>Resolves: {new Date(p.resolveByDatetime).toLocaleDateString()}</span>
                                     </div>
+
+                                    {p.source === 'topic_suggestion' && p.resolutionRules && (
+                                        <p className="mt-2 text-xs text-gray-400 line-clamp-3">{p.resolutionRules}</p>
+                                    )}
 
                                     {p.retroSimulation && p.retroSimulation.oraculProbability != null && (
                                         <div className="mt-2 text-xs text-gray-400 space-y-0.5">
@@ -404,6 +418,15 @@ export default function ApprovalsPage() {
                                         >
                                             <ExternalLink className="w-4 h-4" />
                                         </Link>
+                                        {p.source === 'topic_suggestion' && (
+                                            <Link
+                                                href={`/forecasts/${p.slug || p.id}/edit`}
+                                                className="p-2 text-gray-400 hover:text-blue-600 hover:bg-cobalt/10 rounded-lg transition-colors"
+                                                title="Edit the draft before approving"
+                                            >
+                                                <Pencil className="w-4 h-4" />
+                                            </Link>
+                                        )}
                                         <button
                                             onClick={() => handleApprove(p.id)}
                                             disabled={isActioning}

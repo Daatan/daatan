@@ -140,6 +140,17 @@ The daily retro generator run (daatan#2217, [RETRO_SIMULATIONS.md](RETRO_SIMULAT
 
 ---
 
+## Topic drafts (`topic-suggestions.yml` — daily 06:03 UTC)
+
+The daily topic run (daatan#2308, [RETRO_SIMULATIONS.md](RETRO_SIMULATIONS.md#drafts-in-the-approval-queue-plan-step-3)) applies on production and posts from the **GitHub Actions runner** to **clean** (noisy fallback). A manual apply run on production posts the same line; dry runs and staging post nothing. Approving a draft posts the usual bot-approval line.
+
+| Event | Emoji | Channel | Message |
+|---|---|---|---|
+| New topic drafts, a draft not saved, or the model call failed | 🧭 | clean | `Topics: N new question draft(s) awaiting approval[ (K not saved)]`, the model error if any, one line per draft (the claim), the `/admin/approvals` link, the run link. Silent when nothing was drafted and nothing failed, and when the server predates apply mode |
+| Scheduled run failed | 🚨 | clean | `Topic suggestions daily run FAILED` — run link |
+
+---
+
 ## Daily summary (`heartbeat.yml` — daily 09:00 UTC)
 
 Sent by the **EC2 app process** via `GET /api/cron/heartbeat` (triggered by `heartbeat.yml`). The Telegram message originates from the server, but GitHub Actions is the only trigger — so a missing daily summary means either the server or the GitHub run failed; check the `heartbeat.yml` run first. The 09:00 UTC is the cron's request: GitHub started it 6–12 h late through Nov 2026. The message also doubles as the liveness heartbeat (it replaced the old bare "server alive" ping).

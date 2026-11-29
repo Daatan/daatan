@@ -502,6 +502,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `backup.yml` | manual (`workflow_dispatch`) | Manual prod DB backup; cron retired 2026-10-27. The schedule is EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`, #1957) — see `docs/DEPLOYMENT.md` "DB backups (S3)" |
 | `ai-panel.yml` | 04:43 + 16:43 daily | `/api/cron/ai-panel` — multi-model estimate panel |
 | `requote.yml` | 05:31 daily (starts 6–11 h late) | `/api/cron/requote` — temporal-model daily requote |
+| `topic-suggestions.yml` | 06:03 daily | `/api/admin/topic-suggestions` — forward questions from this week's topics, saved as private drafts in `/admin/approvals` (apply mode on production); a manual dispatch is dry-run by default (#2308, see `docs/RETRO_SIMULATIONS.md`) |
 | `pundit-ratings-recalculate.yml` | 06:15 daily | `/api/admin/pundit-ratings/recalculate` |
 | `cert-expiry.yml` | 06:17 daily | Served-cert expiry watch |
 | `retro-simulations.yml` | 06:41 daily | `/api/admin/retro/candidates` then `/api/admin/retro/simulate` per candidate — the retro generator, apply mode on production; a manual dispatch is dry-run by default (see `docs/RETRO_SIMULATIONS.md`) |
@@ -523,7 +524,7 @@ Two cron routes have no scheduled caller at all — no workflow, no EventBridge 
 
 Since #1952 the scheduled workflows target production only (staging is normally off, #2089); `cert-expiry.yml` checks staging only while it is running.
 
-Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`, `backfill-english-canonical.yml`, `backfill-oracle-sources.yml`, `backfill-tags.yml` (re-push resolved forecasts' topic tags to the Oracul, #1917), `topic-suggestions.yml` (`/api/admin/topic-suggestions`: forward questions from this week's topics, shown in the run summary and a `topic-suggestions` artifact, nothing written, #2308). `android-release.yml` uploads to a Play testing track on `android-v*` tags, `android/**` pushes to `main` and dispatch, and on the 1st of each month (05:23) builds without uploading (see `android/README.md`); `version.yml`, `terraform-validate.yml` (when `terraform/**` changes) and `docker-build-check.yml` (builds both images without pushing when `Dockerfile`/`.dockerignore` change, #1960) run on pull requests. Dependabot (`.github/dependabot.yml`) opens weekly npm, Docker and GitHub Actions update PRs.
+Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`, `backfill-english-canonical.yml`, `backfill-oracle-sources.yml`, `backfill-tags.yml` (re-push resolved forecasts' topic tags to the Oracul, #1917). `android-release.yml` uploads to a Play testing track on `android-v*` tags, `android/**` pushes to `main` and dispatch, and on the 1st of each month (05:23) builds without uploading (see `android/README.md`); `version.yml`, `terraform-validate.yml` (when `terraform/**` changes) and `docker-build-check.yml` (builds both images without pushing when `Dockerfile`/`.dockerignore` change, #1960) run on pull requests. Dependabot (`.github/dependabot.yml`) opens weekly npm, Docker and GitHub Actions update PRs.
 
 #### Deploy Workflow (`deploy.yml`)
 

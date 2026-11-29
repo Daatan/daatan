@@ -31,6 +31,12 @@ vi.mock('@/lib/services/commitment', () => ({
   createCommitment: vi.fn(),
 }))
 
+vi.mock('@/lib/services/topic-suggestions/drafts', () => ({
+  TOPIC_DRAFT_SOURCE: 'topic_suggestion',
+  prepareTopicDraftApproval: vi.fn().mockResolvedValue(undefined),
+  runTopicDraftFollowUps: vi.fn().mockResolvedValue(undefined),
+}))
+
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     prediction: {
@@ -205,6 +211,63 @@ describe('POST /api/forecasts/[id]/approve', () => {
     })
   })
 
+
+  describe('topic draft (daatan#2308)', () => {
+    const DAATAN = { id: 'daatan-user', name: 'Daatan', username: 'daatan', isBot: true }
+
+    beforeEach(async () => {
+      const { prisma } = await import('@/lib/prisma')
+      vi.mocked(prisma.prediction.findFirst).mockReset()
+      vi.mocked(prisma.retroSimulation.findUnique).mockResolvedValue(null)
+      vi.mocked(prisma.botConfig.findUnique).mockResolvedValue(null)
+      vi.mocked(prisma.user.findUnique).mockResolvedValue(APPROVER_USER as any)
+    })
+
+    it('makes it public before publishing, runs the follow-ups after, and stakes nothing', async () => {
+      const { POST } = await import('@/app/api/forecasts/[id]/approve/route')
+      const { prisma } = await import('@/lib/prisma')
+      const { createCommitment } = await import('@/lib/services/commitment')
+      const { notifyBotForecastApproved } = await import('@/lib/services/telegram')
+      const { prepareTopicDraftApproval, runTopicDraftFollowUps } = await import('@/lib/services/topic-suggestions/drafts')
+      mockAuth.mockResolvedValue(APPROVER_SESSION)
+
+      const pending = makeBotPrediction({ source: 'topic_suggestion', isPublic: false, author: DAATAN })
+      const approved = { ...pending, status: 'ACTIVE', isPublic: true, publishedAt: new Date() }
+      vi.mocked(prisma.prediction.findFirst).mockResolvedValueOnce(pending as any)
+      vi.mocked(prisma.prediction.update).mockResolvedValue(approved as any)
+
+      const req = new NextRequest('http://localhost/api/forecasts/pred-1/approve', { method: 'POST' })
+      const res = await POST(req, { params: Promise.resolve({ id: 'pred-1' }) })
+
+      expect(res.status).toBe(200)
+      expect(prepareTopicDraftApproval).toHaveBeenCalledWith('pred-1', 'approver-1')
+      expect(runTopicDraftFollowUps).toHaveBeenCalledWith('pred-1')
+      const prepared = vi.mocked(prepareTopicDraftApproval).mock.invocationCallOrder[0]
+      const published = vi.mocked(prisma.prediction.update).mock.invocationCallOrder[0]
+      const followed = vi.mocked(runTopicDraftFollowUps).mock.invocationCallOrder[0]
+      expect(prepared).toBeLessThan(published)
+      expect(published).toBeLessThan(followed)
+      expect(createCommitment).not.toHaveBeenCalled()
+      expect(notifyBotForecastApproved).toHaveBeenCalled()
+    })
+
+    it('leaves a bot draft out of the topic steps', async () => {
+      const { POST } = await import('@/app/api/forecasts/[id]/approve/route')
+      const { prisma } = await import('@/lib/prisma')
+      const { prepareTopicDraftApproval, runTopicDraftFollowUps } = await import('@/lib/services/topic-suggestions/drafts')
+      mockAuth.mockResolvedValue(APPROVER_SESSION)
+
+      const pending = makeBotPrediction({ source: 'bot' })
+      vi.mocked(prisma.prediction.findFirst).mockResolvedValueOnce(pending as any)
+      vi.mocked(prisma.prediction.update).mockResolvedValue({ ...pending, status: 'ACTIVE' } as any)
+
+      const req = new NextRequest('http://localhost/api/forecasts/pred-1/approve', { method: 'POST' })
+      await POST(req, { params: Promise.resolve({ id: 'pred-1' }) })
+
+      expect(prepareTopicDraftApproval).not.toHaveBeenCalled()
+      expect(runTopicDraftFollowUps).not.toHaveBeenCalled()
+    })
+  })
 
   describe('retro simulation (daatan#2217)', () => {
     const RETRO = {

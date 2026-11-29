@@ -1,16 +1,25 @@
 name: Topic Suggestions
 
-# Forward questions from this week's topics (daatan#2308), stage 1: show, write nothing.
+# Forward questions from this week's topics (daatan#2308).
 #
 # POST /api/admin/topic-suggestions clusters the evidence pool's reported facts like the retro
 # candidates step, keeps the clusters at least two outlets reported, and asks the model once
 # over all of them: fold the clusters into stories, and for each story write the questions about
-# what happens next that no open forecast already asks. The answer goes to this run's summary
-# and to the `topic-suggestions` artifact for an admin to read. Nothing is drafted, nothing is
-# posted. Dispatch only, until the suggestions have been read. Auth is the x-cron-secret
-# (BOT_RUNNER_SECRET) header.
+# what happens next that no open forecast, and no draft of the last 30 days, already asks. The
+# answer goes to this run's summary and to the `topic-suggestions` artifact.
+#
+# Daily on production in apply mode (Mark, 2026-11-29, plan step 3): each question becomes a
+# private PENDING_APPROVAL draft by the Daatan account in /admin/approvals, and the run posts one
+# line per draft to the quiet Telegram channel. An admin edits, approves or rejects; nothing
+# publishes by itself, and the Oracul estimate runs only on approval. A manual dispatch is still
+# dry-run by default. A server older than apply mode ignores `mode`; the run then says so in
+# the summary and posts nothing. Auth is the x-cron-secret (BOT_RUNNER_SECRET) header.
 
 on:
+  schedule:
+    # Daily 06:03 UTC (08:03 Israel): the drafts are waiting in the morning, next to the retro
+    # drafts of 06:41. Off the 05:31, 06:15 and 06:17 crons; one model call, done in ~1 min.
+    - cron: '3 6 * * *'
   workflow_dispatch:
     inputs:
       target:
@@ -18,6 +27,11 @@ on:
         type: choice
         options: [staging, production]
         default: staging
+      mode:
+        description: dry-run shows the questions; apply saves them as drafts in /admin/approvals
+        type: choice
+        options: [dry-run, apply]
+        default: dry-run
       days:
         description: Evidence-pool window, days
         default: '7'
@@ -34,35 +48,52 @@ concurrency:
 
 jobs:
   suggest:
-    name: suggestions on ${{ inputs.target }}
+    name: ${{ github.event_name == 'schedule' && 'daily apply on production' || format('{0} on {1}', inputs.mode, inputs.target) }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    # A scheduled run has no inputs; the schedule's parameters are the right-hand values below.
     env:
-      TARGET: ${{ inputs.target }}
-      DAYS: ${{ inputs.days }}
-      MAX_CLUSTERS: ${{ inputs.max_clusters }}
+      TARGET: ${{ github.event_name == 'schedule' && 'production' || inputs.target }}
+      MODE: ${{ github.event_name == 'schedule' && 'apply' || inputs.mode }}
+      DAYS: ${{ github.event_name == 'schedule' && '7' || inputs.days }}
+      MAX_CLUSTERS: ${{ github.event_name == 'schedule' && '40' || inputs.max_clusters }}
     steps:
       - name: Ask for this week's forward questions
+        id: run
         env:
           STAGING_URL: ${{ secrets.STAGING_URL }}
           BOT_RUNNER_SECRET: ${{ secrets.BOT_RUNNER_SECRET }}
         run: |
           set -euo pipefail
           [[ "$TARGET" =~ ^(staging|production)$ ]] || { echo "::error::bad target"; exit 1; }
+          [[ "$MODE" =~ ^(dry-run|apply)$ ]] || { echo "::error::bad mode"; exit 1; }
           [[ "$DAYS" =~ ^[0-9]{1,2}$ ]] || { echo "::error::days must be an integer"; exit 1; }
           [[ "$MAX_CLUSTERS" =~ ^[0-9]{1,2}$ ]] || { echo "::error::max_clusters must be an integer"; exit 1; }
           if [ "$TARGET" = "production" ]; then BASE="https://daatan.com"; else BASE="$STAGING_URL"; fi
           [ -n "$BASE" ] || { echo "::error::No URL configured for $TARGET"; exit 1; }
 
-          BODY=$(jq -nc --argjson d "$DAYS" --argjson m "$MAX_CLUSTERS" '{days:$d, maxClusters:$m}')
+          BODY=$(jq -nc --argjson d "$DAYS" --argjson m "$MAX_CLUSTERS" --arg mode "$MODE" '{days:$d, maxClusters:$m, mode:$mode}')
           HTTP=$(curl -s -o suggestions.json -w '%{http_code}' --max-time 118 -X POST \
             -H "x-cron-secret: $BOT_RUNNER_SECRET" -H 'Content-Type: application/json' \
             -d "$BODY" "$BASE/api/admin/topic-suggestions")
           [ "$HTTP" = "200" ] || { echo "::error::topic-suggestions HTTP $HTTP"; head -c 500 suggestions.json; exit 1; }
 
+          # An older server strips `mode` and answers without echoing it: report, draft nothing.
+          SERVED=$(jq -r '.mode // "none"' suggestions.json)
+          if [ "$MODE" = "apply" ] && [ "$SERVED" != "apply" ]; then
+            echo "::notice::$TARGET predates apply mode (answered mode=$SERVED); nothing was drafted"
+            APPLIED=false
+          else
+            APPLIED=$([ "$MODE" = "apply" ] && echo true || echo false)
+          fi
+
           {
-            echo "## Topic suggestions on $TARGET (writes nothing)"
-            jq -r '"Pool claims \(.claims) → reports \(.reports) → clusters \(.clusters) → multi-source \(.multiSource) → sent \(.sent), with \(.openForecasts) open forecasts → **\(.stories | length) stories, \(.suggestions | length) suggestions**\(if .modelNote then " (" + .modelNote + ")" else "" end). Timings ms: \(.timingsMs | tostring)"' suggestions.json
+            if [ "$APPLIED" = "true" ]; then
+              echo "## Topic suggestions on $TARGET — apply: $(jq '.drafts | length' suggestions.json) draft(s) saved to /admin/approvals"
+            else
+              echo "## Topic suggestions on $TARGET (writes nothing)"
+            fi
+            jq -r '"Pool claims \(.claims) → reports \(.reports) → clusters \(.clusters) → multi-source \(.multiSource) → sent \(.sent), with \(.openForecasts) open forecasts and \(.recentDrafts // 0) recent drafts → **\(.stories | length) stories, \(.suggestions | length) suggestions**\(if .modelNote then " (" + .modelNote + ")" else "" end). Timings ms: \(.timingsMs | tostring)"' suggestions.json
             echo
             echo "### Stories"
             jq -r '.stories[] | "- \(.title) — \(.sources) outlets, groups \(.groups | map(tostring) | join(", "))"' suggestions.json
@@ -72,7 +103,24 @@ jobs:
             echo
             echo "### Not suggested"
             jq -r '.skipped[] | "- \(.reason) · \(.story)\(if .claim then " — " + .claim else "" end)\(if .detail then " (" + .detail + ")" else "" end)"' suggestions.json
+            if [ "$APPLIED" = "true" ]; then
+              echo
+              echo "### Drafts"
+              jq -r '.drafts[] | "- [\(.claimText)](https://daatan.com/forecasts/\(.slug)) — \(.story)"' suggestions.json
+              jq -r '.draftErrors[] | "- ⚠️ not saved: \(.claimText) (\(.error))"' suggestions.json
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$APPLIED" = "true" ]; then
+            CREATED=$(jq '.drafts | length' suggestions.json)
+            ERRORS=$(jq '.draftErrors | length' suggestions.json)
+            # The model call failing is a skip, not an HTTP error; under a cron it goes to the ping.
+            SUGGEST_ERROR=$(jq -r '[.skipped[] | select(.reason == "suggest_error") | (.detail // "error") | gsub("[\\r\\n]"; " ")] | first // ""' suggestions.json)
+            jq -r '.drafts[] | "• \(.claimText[0:200])"' suggestions.json > drafts.txt
+          else
+            CREATED=0; ERRORS=0; SUGGEST_ERROR=""; : > drafts.txt
+          fi
+          { echo "created=$CREATED"; echo "errors=$ERRORS"; echo "suggest_error=${SUGGEST_ERROR:0:200}"; } >> "$GITHUB_OUTPUT"
 
       - name: Keep the full answer
         if: always()
@@ -82,3 +130,41 @@ jobs:
           path: suggestions.json
           if-no-files-found: ignore
           retention-days: 30
+
+      # The quiet channel: drafts are an action item, like the retro drafts. The chat id falls back
+      # to the noisy channel if the clean one is unset (docs/TELEGRAM_NOTIFICATIONS.md).
+      - name: Ping Telegram about new drafts
+        if: env.TARGET == 'production' && env.MODE == 'apply' && (steps.run.outputs.created != '0' || steps.run.outputs.errors != '0' || steps.run.outputs.suggest_error != '')
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CLEAN_CHAT_ID: ${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}
+          NOISY_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          CREATED: ${{ steps.run.outputs.created }}
+          ERRORS: ${{ steps.run.outputs.errors }}
+          SUGGEST_ERROR: ${{ steps.run.outputs.suggest_error }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          CHAT_ID="${CLEAN_CHAT_ID:-$NOISY_CHAT_ID}"
+          MSG="🧭 Topics: $CREATED new question draft(s) awaiting approval"
+          [ "$ERRORS" != "0" ] && MSG+=" ($ERRORS not saved)"
+          [ -n "$SUGGEST_ERROR" ] && MSG+=$'\n'"Model call failed: $SUGGEST_ERROR"
+          [ -s drafts.txt ] && MSG+=$'\n'"$(cat drafts.txt)"
+          MSG+=$'\n'"https://daatan.com/admin/approvals"$'\n'"Run: $RUN_URL"
+          curl -sf -o /dev/null -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "text=$MSG" \
+            -d "disable_web_page_preview=true"
+
+      - name: Ping Telegram if the daily run failed
+        if: failure() && github.event_name == 'schedule'
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CLEAN_CHAT_ID: ${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}
+          NOISY_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          CHAT_ID="${CLEAN_CHAT_ID:-$NOISY_CHAT_ID}"
+          curl -s -o /dev/null -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=$CHAT_ID" \
+            --data-urlencode "text=🚨 Topic suggestions daily run FAILED"$'\n'"Run: $RUN_URL" \
+            -d "disable_web_page_preview=true"
