@@ -266,7 +266,8 @@
       "RESOLVED_WRONG": "הוכרע: שגוי",
       "VOID": "בוטל",
       "UNRESOLVABLE": "לא ניתן להכרעה"
-    }
+    },
+    "shareForecast": "שתפו את התחזית"
   },
   "Forecasts": {
     "title": "עריכת תחזית",

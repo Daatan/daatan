@@ -408,8 +408,8 @@ export default function ForecastDetailClient({
             type="button"
             onClick={handleShare}
             className="p-2 text-gray-400 hover:text-blue-400 hover:bg-cobalt/10 rounded-lg transition-colors"
-            title="Share forecast"
-            aria-label="Share forecast"
+            title={t('shareForecast')}
+            aria-label={t('shareForecast')}
           >
             <Share2 className="w-5 h-5" />
           </button>
@@ -455,7 +455,7 @@ export default function ForecastDetailClient({
             {/* Deadline - Moved to top (desktop only; redundant with the RESOLVES card on mobile) */}
             <div className="hidden xl:flex items-center gap-1.5 px-3 py-1 rounded-full bg-navy-700 text-gray-400 text-sm font-medium">
               <Calendar className="w-4 h-4" />
-              <span>{formatDisplayDate(prediction.resolveByDatetime)}</span>
+              <span>{formatDate(prediction.resolveByDatetime)}</span>
             </div>
 
             {/* Confidence/Probability - Moved to top (desktop only; redundant with the gauge on mobile) */}
@@ -514,8 +514,8 @@ export default function ForecastDetailClient({
               type="button"
               onClick={handleShare}
               className="p-2 text-gray-400 hover:text-blue-400 hover:bg-cobalt/10 rounded-lg transition-colors"
-              title="Share forecast"
-              aria-label="Share forecast"
+              title={t('shareForecast')}
+              aria-label={t('shareForecast')}
             >
               <Share2 className="w-5 h-5" />
             </button>

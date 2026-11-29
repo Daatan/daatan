@@ -98,6 +98,18 @@ describe('ForecastDetailClient Translation', () => {
     expect(screen.queryByText('RESOLVED WRONG')).toBeNull()
   })
 
+  it('renders the header deadline and share label from the page locale (daatan#2371)', async () => {
+    const dated = { ...basePrediction, resolveByDatetime: '2026-10-28T23:59:59.000Z' }
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => dated } as Response)
+    await act(async () => {
+      renderWithIntl(<ForecastDetailClient initialData={dated as any} />, 'he')
+    })
+    expect(screen.queryByText(/Oct 28, 2026/)).toBeNull()
+    expect(screen.getAllByText('28 באוק׳ 2026').length).toBeGreaterThan(0)
+    expect(screen.getAllByLabelText(heMessages.forecast.shareForecast).length).toBeGreaterThan(0)
+    expect(screen.queryByLabelText('Share forecast')).toBeNull()
+  })
+
   it('keeps the English status badge text unchanged', async () => {
     const resolved = { ...basePrediction, status: 'RESOLVED_WRONG' }
     global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => resolved } as Response)
