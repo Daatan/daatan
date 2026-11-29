@@ -44,7 +44,7 @@ vi.mock('@/lib/services/fuzzy-search', () => ({
     findFuzzyMatches: vi.fn().mockResolvedValue({ predictionIds: [], tagNames: [] }),
 }))
 
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { GET, POST } from '../route'
 import { resetRateLimitStore } from '@/lib/rate-limit'
@@ -76,11 +76,17 @@ vi.mock('@/lib/prisma', () => ({
 
 describe('/api/forecasts', () => {
     beforeEach(() => {
+        // The POST fixtures resolve on fixed dates (2026-12-31 and later), and the route
+        // refuses a date in the past, so the clock is pinned rather than real.
+        vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2026-11-29T12:00:00Z') })
         vi.clearAllMocks()
         resetRateLimitStore()
         mockAuth.mockResolvedValue(null)
         // Ensure mockCheckContent always returns pass by default
         mockCheckContent.mockResolvedValue({ isOffensive: false, reason: '' })
+    })
+    afterEach(() => {
+        vi.useRealTimers()
     })
 
     describe('GET', () => {
