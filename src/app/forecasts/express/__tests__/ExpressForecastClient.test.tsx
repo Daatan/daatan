@@ -1362,4 +1362,107 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       expect(publishButton()).toBeDisabled()
     })
   })
+
+  // Every request's exact URL and init: headers, body key order, and which call carries
+  // a signal. Pinned before the calls moved into an API client.
+  it('wire format: a full create sends exactly these requests, in this order', async () => {
+    const edited = 'Bitcoin closes a day above $100k'
+    const wired: GeneratedPrediction = {
+      ...draft,
+      resolveByDatetime: '2030-06-30T12:00:00Z',
+      tags: [' Crypto ', 'crypto', 'Markets'],
+      additionalLinks: [{ url: 'https://example.com/2', title: 'Second' }],
+      definedness: unclear,
+    }
+    const fetchSpy = fakeFetch({
+      [GENERATE]: [complete(wired)],
+      [SUGGEST]: [() => json({})],
+      [DEFINEDNESS]: [() => json({ definedness: unclear }), () => json({})],
+      [GUESS]: [() => json({ probability: 40, reasoning: 'r' })],
+      '/api/forecasts': [() => json({ id: 'p1' }, 201)],
+      '/api/forecasts/p1/publish': [() => json({ id: 'p1' })],
+    })
+    renderWithIntl(<ExpressForecastClient userId="u" />, { ...NO_MARKETS, externalMarkets: true })
+    await generate()
+    await screen.findByText(unclear.question)
+
+    await act(async () => { fireEvent.click(screen.getByText(ef.definednessEditMyself)) })
+    fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: edited } })
+    await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+    await vi.waitFor(() => expect(publishButton()).toHaveTextContent(ef.definednessPublishAnyway))
+
+    await act(async () => { fireEvent.click(screen.getByText('Guess chances')) })
+    await vi.waitFor(() => expect(publishButton()).not.toBeDisabled())
+    await act(async () => { fireEvent.click(publishButton()) })
+    await vi.waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/forecasts/p1?newly_created=true'))
+
+    const post = (body: unknown) => ({ method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+    const requests = fetchSpy.mock.calls.filter(([url]) => !String(url).startsWith('/api/forecasts/similar'))
+    expect(requests).toStrictEqual([
+      [GENERATE, post({ userInput: 'Bitcoin will hit 100k', skipSources: false })],
+      [SUGGEST, post({ claimText: wired.claimText, deadline: '2030-06-30T12:00:00.000Z' })],
+      [DEFINEDNESS, post({ kind: 'recheck', userInput: 'Bitcoin will hit 100k', claimText: edited, resolutionRules: wired.resolutionRules })],
+      [GUESS, {
+        ...post({
+          claimText: edited,
+          detailsText: wired.detailsText,
+          articles: [{ title: 'Bitcoin News', source: 'News', snippet: 'x' }, { title: 'Second', source: 'Related', snippet: '' }],
+        }),
+        signal: expect.any(AbortSignal),
+      }],
+      [DEFINEDNESS, post({ kind: 'override', userInput: 'Bitcoin will hit 100k', claimText: edited, resolutionRules: wired.resolutionRules, term: 'reach' })],
+      ['/api/forecasts', post({
+        claimText: edited,
+        detailsText: wired.detailsText,
+        resolutionRules: wired.resolutionRules,
+        resolveByDatetime: '2030-06-30T12:00:00Z',
+        outcomeType: 'BINARY',
+        tags: ['Crypto', 'Markets'],
+        newsAnchorUrl: 'https://example.com',
+        newsAnchorTitle: 'Bitcoin News',
+        isPublic: true,
+        confidence: 40,
+      })],
+      ['/api/forecasts/p1/publish', { method: 'POST' }],
+    ])
+  })
+
+  it.each<[string, Array<() => Response | Promise<Response>>, Array<() => Response>, string | RegExp]>([
+    ['create refused: the route\'s error', [() => json({ error: 'Unauthorized' }, 401)], [], 'Unauthorized'],
+    ['create refused without an error', [() => json({}, 500)], [], messages.expressForecast.createFailed],
+    ['create body not JSON: the parse error', [() => new Response('Bad gateway', { status: 502 })], [], /is not valid JSON/],
+    ['create request failed: its message', [() => Promise.reject(new Error('offline'))], [], 'offline'],
+    ['publish refused: the route\'s error', [() => json({ id: 'p1' }, 201)], [() => json({ error: 'Already published' }, 409)], 'Already published'],
+    ['publish refused without an error', [() => json({ id: 'p1' }, 201)], [() => json({}, 500)], messages.expressForecast.publishFailed],
+  ])('publish failure, %s, is shown and frees the button', async (_, create, publish, message) => {
+    fakeFetch({
+      [GENERATE]: [complete({ ...draft, resolveByDatetime: '2030-06-30T12:00:00Z' })],
+      '/api/forecasts': create,
+      '/api/forecasts/p1/publish': publish,
+    })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate()
+    await act(async () => { fireEvent.click(await screen.findByText('Confirm & Publish')) })
+    expect(await screen.findByText(message)).toBeInTheDocument()
+    expect(publishButton()).not.toBeDisabled()
+    expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  // Pins current behaviour: each chunk is split into lines on its own, so a line that
+  // straddles two chunks is dropped (logged), and the next whole line still lands.
+  it('a stream line split across chunks is dropped; later lines still land', async () => {
+    const line = (e: unknown) => JSON.stringify(e) + '\n'
+    const done = line({ stage: 'complete', data: draft })
+    fakeFetch({ [GENERATE]: [() => new Response(new ReadableStream({
+      start(c) {
+        c.enqueue(new TextEncoder().encode(done.slice(0, 40)))
+        c.enqueue(new TextEncoder().encode(done.slice(40) + line({ stage: 'searching', data: { message: 'Searching far and wide' } })))
+        c.close()
+      },
+    }), { status: 200 })] })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate()
+    expect(await screen.findByText('Searching far and wide')).toBeInTheDocument()
+    expect(screen.queryByText(draft.claimText)).not.toBeInTheDocument()
+  })
 })
