@@ -5,11 +5,13 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
-    # typescript-eslint doesn't support TS 7 yet (daatan#1977). Remove once it does.
+    # Hold TypeScript at what typescript-eslint supports: @typescript-eslint/* 8.x
+    # declare peer typescript ">=4.8.4 <6.1.0" (daatan#1977, #2384), so 6.0.x may come
+    # through. Raise the bound when their peer range does.
     ignore:
       - dependency-name: "typescript"
-        update-types:
-          - "version-update:semver-major"
+        versions:
+          - ">=6.1.0"
       # Types must match the runtime: engines + Dockerfile pin Node 24. Bump with the runtime.
       - dependency-name: "@types/node"
         update-types:
