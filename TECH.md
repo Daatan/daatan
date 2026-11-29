@@ -508,14 +508,14 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `heartbeat.yml` | 09:00 daily | `/api/cron/heartbeat` — daily "alive" signal |
 | `evidence-health.yml` | 10:23 daily | `/api/cron/evidence-health` — evidence-pipeline regression digest |
 | `relation-typer.yml` | 11:37 daily | `/api/cron/relation-typer` — types forecast pairs into `question_relations` |
-| `cost-report.yml` | 12:00 daily | Daily cost report (Telegram) |
+| `cost-report.yml` | 12:00 daily | Daily cost report (Telegram). The only writer of the OpenRouter usage history (Actions cache `or-usage-ledger-*`) that all three cost reports diff against (`scripts/openrouter-usage.py`, #2269) |
 | `seo-report.yml` | Mon 06:00 | Weekly SEO report |
 | `retry-pool-extractions.yml` | Mon 06:30 | `/api/admin/evidence-pool/retry` — drain stuck pool rows |
-| `cost-report-weekly.yml` | Mon 12:00 | Weekly cost report |
+| `cost-report-weekly.yml` | Mon 12:00 | Weekly cost report; OpenRouter over the last ~7 days, span stated |
 | `llm-waste-report.yml` | Mon 12:30 | Weekly LLM waste report |
 | `model-audit-weekly.yml` | Mon 13:07 | Weekly LLM model audit |
 | `evidence-second-opinion.yml` | Mon/Thu 09:00 | `/api/cron/evidence-second-opinion` |
-| `cost-report-monthly.yml` | 1st of month 12:00 | Monthly cost report |
+| `cost-report-monthly.yml` | 1st of month 12:00 | Monthly cost report; OpenRouter over the last ~30 days, span stated |
 
 Since #1952 the scheduled workflows target production only (staging is normally off, #2089); `cert-expiry.yml` checks staging only while it is running.
 

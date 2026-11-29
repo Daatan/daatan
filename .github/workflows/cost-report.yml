@@ -10,10 +10,15 @@ name: Daily Cost Report
 # for the previous full UTC day. Cost Explorer's API is only in us-east-1
 # regardless of where the underlying resources live.
 #
-# OpenRouter: the live app key's own usage_daily/usage_weekly fields via
-# GET /api/v1/key — not a full-account activity export (that needs a
-# management key we don't have), but this is the same key daatan's bots and
-# AI panel actually spend against, so it's the number that matters here.
+# OpenRouter: the live app key via GET /api/v1/key — not a full-account
+# activity export (that needs a management key we don't have), but this is the
+# same key daatan's bots and AI panel actually spend against. Its usage_daily/
+# usage_weekly/usage_monthly fields are period-to-date, so a run just after a
+# reset saw a few hours of spend (daatan#2269). scripts/openrouter-usage.py
+# diffs the all-time `usage` against earlier readings instead. This report is
+# the only writer of that history (Actions cache, or-usage-ledger-*); the
+# weekly and monthly reports read it. Restoring it every day is also what keeps
+# it from being evicted.
 #
 # Noisy channel on purpose (not clean) — this is an operational metric digest,
 # not a page-worthy signal.
@@ -184,6 +189,17 @@ jobs:
           echo "--- credit runway step output ---"
           grep -E '^(status|line)=' "$GITHUB_OUTPUT" | tail -2
 
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+
+      - name: Restore OpenRouter usage history
+        uses: actions/cache/restore@v6
+        with:
+          path: /tmp/or-usage-ledger.json
+          key: or-usage-ledger-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: or-usage-ledger-
+
       - name: Query OpenRouter spend
         id: openrouter_cost
         run: |
@@ -193,28 +209,19 @@ jobs:
 
           # Written to a file, not embedded in an inline python -c string — the
           # response body is untrusted input and must not be interpolated into
-          # source code (same reasoning as the aws_cost.json step above).
+          # source code (same reasoning as the aws_cost.json step above). An
+          # API error prints ERROR lines (never $0.00) and records nothing.
           curl -s https://openrouter.ai/api/v1/key -H "Authorization: Bearer ${OR_KEY}" > /tmp/or_key.json
 
-          python3 -c "
-          import json
-          body = json.load(open('/tmp/or_key.json'))
-          if 'error' in body:
-              # Fail LOUD, not quiet-as-zero: an auth/API error must not read as
-              # \\\$0.00 spend — that would silently mask the exact failure mode
-              # this report exists to catch (a stale/rotated key).
-              print(f'daily=ERROR: {body[\"error\"].get(\"message\", \"unknown\")}')
-              print('weekly=ERROR')
-              print('remaining=ERROR')
-          else:
-              d = body.get('data', {})
-              daily = d.get('usage_daily', 0) or 0
-              weekly = d.get('usage_weekly', 0) or 0
-              remaining = d.get('limit_remaining')
-              print(f'daily={daily:.2f}')
-              print(f'weekly={weekly:.2f}')
-              print(f'remaining={remaining:.2f}' if remaining is not None else 'remaining=n/a')
-          " >> "$GITHUB_OUTPUT"
+          python3 scripts/openrouter-usage.py /tmp/or_key.json /tmp/or-usage-ledger.json \
+            --record day=1 week=7 >> "$GITHUB_OUTPUT"
+
+      - name: Save OpenRouter usage history
+        if: steps.openrouter_cost.outputs.recorded == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/or-usage-ledger.json
+          key: or-usage-ledger-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Post to Telegram
         env:
@@ -222,8 +229,8 @@ jobs:
           AWS_TOTAL: ${{ steps.aws_cost.outputs.total }}
           AWS_TOP: ${{ steps.aws_cost.outputs.top_services }}
           CREDIT_LINE: ${{ steps.credit_runway.outputs.line }}
-          OR_DAILY: ${{ steps.openrouter_cost.outputs.daily }}
-          OR_WEEKLY: ${{ steps.openrouter_cost.outputs.weekly }}
+          OR_DAY: ${{ steps.openrouter_cost.outputs.day }}
+          OR_WEEK: ${{ steps.openrouter_cost.outputs.week }}
           OR_REMAINING: ${{ steps.openrouter_cost.outputs.remaining }}
         run: |
           AWS_TOP_LINES=$(echo "$AWS_TOP" | sed 's/^/  /' | sed ':a;N;$!ba;s/\n/%0A/g')
@@ -233,7 +240,7 @@ jobs:
           # identical to a healthy balance.
           CREDIT_TEXT="${CREDIT_LINE:-⚠️ credits: NO DATA (runway step produced no output)}"
 
-          MSG="💰 <b>Daily cost report — ${YDAY}</b>%0A%0A<b>AWS (gross): \$${AWS_TOTAL}</b>%0A${AWS_TOP_LINES}%0A%0A  ${CREDIT_TEXT}%0A%0A<b>OpenRouter:</b>%0A  today: \$${OR_DAILY} · this week: \$${OR_WEEKLY} (remaining: \$${OR_REMAINING})"
+          MSG="💰 <b>Daily cost report — ${YDAY}</b>%0A%0A<b>AWS (gross): \$${AWS_TOTAL}</b>%0A${AWS_TOP_LINES}%0A%0A  ${CREDIT_TEXT}%0A%0A<b>OpenRouter:</b>%0A  ${OR_DAY}%0A  ${OR_WEEK}%0A  key limit remaining: ${OR_REMAINING}"
 
           curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             -d "chat_id=${{ secrets.TELEGRAM_CHAT_ID }}" \
