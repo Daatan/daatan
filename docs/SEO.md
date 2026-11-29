@@ -186,16 +186,18 @@ resolves.
 ### Empty profiles: excluded from the sitemap and noindexed
 
 The same thin-content bar applies to `/profile/[username]`. The sitemap query
-(`src/app/sitemap.ts`) only selects public users with at least one **public** prediction or a
-commitment on a public prediction — matching exactly what `loadProfileTab`'s `publicFilter`
-(`src/lib/services/profile.ts`) renders on the page itself, so a profile never gets a sitemap
+(`src/app/sitemap.ts`) only selects public users with at least one prediction an anonymous
+visitor may view (public, not `DRAFT` or `PENDING_APPROVAL`: `publishedForecastWhere()` in
+`src/lib/forecast-visibility.ts`) or a commitment on one. That is the same filter
+`loadProfileTab` (`src/lib/services/profile.ts`) and the profile's topic list use on the page
+itself, so a profile never gets a sitemap
 entry (or an indexable `generateMetadata`) for activity the public view wouldn't show anyway.
 A profile with none of that is just a name and an empty activity feed, the profile-page
 equivalent of a bare, untouched forecast. `generateMetadata` in
 `src/app/profile/[id]/page.tsx` backs this up with `robots: { index: false, follow: true }` on
 the same condition (via a filtered `_count`), so a profile reached by direct link (not via the
 sitemap) still isn't indexed while empty. Both re-enter automatically — sitemap inclusion and
-the `index: true` default — the moment the user has a public prediction or a commitment on one.
+the `index: true` default — the moment the user has such a prediction or a commitment on one.
 
 ## Auth-gated pages are noindexed
 

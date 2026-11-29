@@ -4,6 +4,8 @@ import { translateComment } from '@/lib/services/translation'
 import { parseJsonBody } from '@/lib/api-body'
 import { translateBodySchema } from '@/lib/validations/api-inputs'
 import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
+import { findCommentForecast } from '@/lib/services/comment'
+import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
 
 
 // POST /api/comments/[id]/translate
@@ -17,6 +19,11 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Public route calling an LLM on cache-miss — gate to prevent cost/DoS abuse.
     const rl = checkRateLimit(`comment-translate:${clientIp(request)}`, 30, 60 * 60_000)
     if (!rl.allowed) return rateLimitResponse(rl.resetAt)
+
+    const comment = await findCommentForecast(id)
+    if (!comment || (comment.prediction && !(await isForecastViewableByCurrentVisitor(comment.prediction)))) {
+      return apiError('Comment not found', 404)
+    }
 
     const translatedText = await translateComment(id, language)
     return NextResponse.json({ translatedText })

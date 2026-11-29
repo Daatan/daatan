@@ -9,6 +9,7 @@ import { getOracleConfig, oracleFetch } from '@/lib/services/oracleClient'
 import { claimArchetypeParam, claimDirectionParam, TRANSPORT_NULL_REASONS } from '@/lib/services/oracle'
 import { createLogger } from '@/lib/logger'
 import { withQuestionQuantity } from './question-quantity'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
 const log = createLogger('evidence-pool')
 
@@ -849,7 +850,8 @@ export interface PublicSourceArticle {
  * strings retro's author-shadow leaderboard is keyed by (see `pushCredibilityFeedback`,
  * which sends these same two fields as `author_signals[].author`/`outlet_name`) — a
  * leaderboard row for this pair only exists because at least one row here contributed to
- * it, so this never spuriously comes back empty for a page that's actually linked to.
+ * it. Only rows on forecasts an anonymous visitor may view are listed, so a linked page can
+ * still come back empty (the page shows its no-publications line).
  *
  * Public-safe projection only: excludes the Oracul-estimator shadow-lane fields
  * (stance/authorLean/factSignal/etc.) that live on the same row but were never meant for
@@ -864,7 +866,7 @@ export async function getPublicArticlesByAuthorOutlet(
   limit = 20,
 ): Promise<PublicSourceArticle[]> {
   const rows = await prisma.evidencePoolArticle.findMany({
-    where: { author, outletName, excluded: false, ...CURRENT_VERSION_ONLY },
+    where: { author, outletName, excluded: false, ...CURRENT_VERSION_ONLY, prediction: publishedForecastWhere() },
     orderBy: { addedAt: 'desc' },
     take: limit,
     select: {

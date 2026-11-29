@@ -32,9 +32,11 @@ describe('outlet-forecasts (#2320)', () => {
     const links = await getPublicForecastLinks(['f1', 'f2', 'f1', 'private'], 'ru')
 
     const where = mockPrisma.prediction.findMany.mock.calls[0][0].where
-    expect(where.id.in).toEqual(['f1', 'f2', 'private'])
-    expect(where.isPublic).toBe(true)
-    expect(where.status.notIn).toEqual(['DRAFT', 'PENDING_APPROVAL'])
+    expect(where).toEqual({
+      id: { in: ['f1', 'f2', 'private'] },
+      isPublic: true,
+      status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] },
+    })
     expect(mockTranslations).toHaveBeenCalledWith(['f1', 'f2', 'private'], 'ru')
     expect(links.get('f1')).toEqual({ href: '/forecasts/slug-1', title: 'Утверждение один', status: 'ACTIVE' })
     expect(links.get('f2')?.href).toBe('/forecasts/f2')
@@ -63,8 +65,8 @@ describe('outlet-forecasts (#2320)', () => {
     expect(where).toMatchObject({
       supersededAt: null, excluded: false, status: 'COMPLETE',
       OR: [{ source: { in: ['ynet.co.il'] } }, { outletName: 'Ynet' }],
-      prediction: { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } },
     })
+    expect(where.prediction).toEqual({ isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } })
     expect(rows).toHaveLength(1)
     // Stance is -1..1. Oldest first: 1 (Nov 1), 0 (Nov 5), -1 (Nov 10) → running means 1, 0.5, 0
     // → 99 (publish cap), 75, 50.

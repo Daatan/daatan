@@ -408,11 +408,14 @@ describe('getPoolArticles', () => {
 describe('getPublicArticlesByAuthorOutlet', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('queries by exact author + outletName match, excluding admin-excluded and superseded rows', async () => {
+  it('queries by exact author + outletName match, excluding admin-excluded and superseded rows and forecasts an anonymous visitor may not view', async () => {
     findMany.mockResolvedValue([] as never)
     await getPublicArticlesByAuthorOutlet('Ben Caspit', 'maariv')
     expect(findMany).toHaveBeenCalledWith({
-      where: { author: 'Ben Caspit', outletName: 'maariv', excluded: false, supersededAt: null },
+      where: {
+        author: 'Ben Caspit', outletName: 'maariv', excluded: false, supersededAt: null,
+        prediction: { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } },
+      },
       orderBy: { addedAt: 'desc' },
       take: 20,
       select: {

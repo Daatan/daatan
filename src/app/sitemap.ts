@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { env } from '@/env'
 import { getAppUrl } from '@/lib/branding'
 import { MIN_INDEXABLE_TAG_FORECASTS, VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 import { RETRO_PATHS } from './retroanalysis/links'
 import { getBoardOutlets } from '@/lib/services/leaderboard-cached'
 
@@ -52,8 +53,8 @@ const fetchSitemapData = unstable_cache(
           isPublic: true,
           username: { not: null },
           OR: [
-            { predictions: { some: { isPublic: true } } },
-            { commitments: { some: { prediction: { isPublic: true } } } },
+            { predictions: { some: publishedForecastWhere() } },
+            { commitments: { some: { prediction: publishedForecastWhere() } } },
           ],
         },
         select: { username: true, updatedAt: true },

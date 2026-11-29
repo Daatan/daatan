@@ -72,7 +72,7 @@ describe('GET /api/commitments/activity', () => {
     )
   })
 
-  it('filters out commitments on private forecasts', async () => {
+  it('lists only commitments on forecasts an anonymous visitor may view', async () => {
     const { prisma } = await import('@/lib/prisma')
 
     vi.mocked(prisma.commitment.findMany).mockResolvedValue([])
@@ -81,7 +81,7 @@ describe('GET /api/commitments/activity', () => {
     await GET(request)
 
     const call = vi.mocked(prisma.commitment.findMany).mock.calls[0][0] as any
-    expect(call.where.prediction).toEqual({ isPublic: true })
+    expect(call.where.prediction).toEqual({ isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } })
   })
 
   it('filters out commitments from private users', async () => {

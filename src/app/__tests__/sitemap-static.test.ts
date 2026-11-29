@@ -76,3 +76,22 @@ describe('sitemap source pages (daatan#2337)', () => {
     expect(list.filter((u) => u.includes('/sources/'))).toEqual([])
   })
 })
+
+describe('sitemap profiles (#2218)', () => {
+  it('lists a user only for a forecast or commitment the profile shows', async () => {
+    const { prisma } = await import('@/lib/prisma')
+    mockBoardOutlets.mockReset().mockResolvedValue([])
+    vi.mocked(prisma.user.findMany).mockClear()
+    await sitemap()
+    const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
+    const userQuery = vi.mocked(prisma.user.findMany).mock.calls.map(([q]) => q).find((q) => q?.where?.username)
+    expect(userQuery?.where).toEqual({
+      isPublic: true,
+      username: { not: null },
+      OR: [
+        { predictions: { some: published } },
+        { commitments: { some: { prediction: published } } },
+      ],
+    })
+  })
+})

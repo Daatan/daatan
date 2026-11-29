@@ -404,7 +404,7 @@ Aggregate stats for the current user's commitments (total, resolved, correct/wro
 ---
 
 ### `GET /api/commitments/activity`
-Public feed of recent commitments. `?limit=` (default 20, max 50). Returns `{ activity }`.
+Public feed of recent commitments. `?limit=` (default 20, max 50). Returns `{ activity }`. Lists only public users' commitments on forecasts an anonymous visitor may view: a private, `DRAFT` or `PENDING_APPROVAL` forecast is left out for everyone (`publishedForecastWhere`, `src/lib/forecast-visibility.ts`).
 
 ---
 
@@ -429,7 +429,7 @@ Add or update the current user's reaction (emoji) on a comment.
 Remove the current user's reaction.
 
 ### `POST /api/comments/[id]/translate`
-LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed).
+LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed). An unknown comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
 
 ---
 

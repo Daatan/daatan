@@ -1,11 +1,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { mockFindFirst } = vi.hoisted(() => ({
+const { mockFindFirst, mockTagFindMany } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
+  mockTagFindMany: vi.fn(),
 }))
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { user: { findFirst: mockFindFirst } },
+  prisma: { user: { findFirst: mockFindFirst }, tag: { findMany: mockTagFindMany } },
 }))
 vi.mock('@/auth', () => ({ auth: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/services/profile', () => ({
@@ -15,7 +16,7 @@ vi.mock('@/lib/services/profile', () => ({
 vi.mock('@/components/profile/UserProfileView', () => ({ UserProfileView: () => null }))
 vi.mock('@/components/JsonLd', () => ({ JsonLd: () => null }))
 
-import { generateMetadata } from '../page'
+import PublicProfilePage, { generateMetadata } from '../page'
 
 describe('profile/[id] page generateMetadata', () => {
   beforeEach(() => {
@@ -24,7 +25,7 @@ describe('profile/[id] page generateMetadata', () => {
 
   const params = Promise.resolve({ id: 'alice' })
 
-  it('queries only public predictions/commitments for the thin-content check', async () => {
+  it('counts only what the profile lists (forecasts an anonymous visitor may view) for the thin-content check', async () => {
     mockFindFirst.mockResolvedValue({
       name: 'Alice',
       username: 'alice',
@@ -35,15 +36,14 @@ describe('profile/[id] page generateMetadata', () => {
     await generateMetadata({ params, searchParams: Promise.resolve({}) })
 
     const query = mockFindFirst.mock.calls[0][0]
-    expect(query.select._count.select.predictions).toEqual({ where: { isPublic: true } })
-    expect(query.select._count.select.commitments).toEqual({
-      where: { prediction: { isPublic: true } },
-    })
+    const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
+    expect(query.select._count.select.predictions).toEqual({ where: published })
+    expect(query.select._count.select.commitments).toEqual({ where: { prediction: published } })
   })
 
   it('noindexes a public profile whose only content is private', async () => {
     // The DB row's raw predictions/commitments counts would be > 0, but the
-    // filtered _count (isPublic-only) the query actually requests is 0.
+    // filtered _count the query actually requests is 0.
     mockFindFirst.mockResolvedValue({
       name: 'Alice',
       username: 'alice',
@@ -122,5 +122,23 @@ describe('profile/[id] page generateMetadata', () => {
     const metadata = await generateMetadata({ params, searchParams: Promise.resolve({}) })
 
     expect(metadata.robots).toEqual({ index: false })
+  })
+})
+
+describe('profile/[id] page tag list', () => {
+  it('counts only forecasts the profile lists (an anonymous visitor may view them)', async () => {
+    mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', image: null, website: null })
+    mockTagFindMany.mockResolvedValue([])
+
+    await PublicProfilePage({ params: Promise.resolve({ id: 'alice' }), searchParams: Promise.resolve({}) })
+
+    const committed = {
+      isPublic: true,
+      status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] },
+      commitments: { some: { userId: 'u1' } },
+    }
+    const query = mockTagFindMany.mock.calls[0][0]
+    expect(query.where).toEqual({ predictions: { some: committed } })
+    expect(query.select._count).toEqual({ select: { predictions: { where: committed } } })
   })
 })

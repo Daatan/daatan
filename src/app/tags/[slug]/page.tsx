@@ -1,6 +1,6 @@
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
-import { getTagBySlug, getVisibleTagPredictionCount, MIN_INDEXABLE_TAG_FORECASTS } from '@/lib/services/tag'
+import { getTagBySlug, getVisibleTagPredictionCount, MIN_INDEXABLE_TAG_FORECASTS, VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
 import { listForecasts, enrichPredictions } from '@/lib/services/forecast'
 import { getAppUrl } from '@/lib/branding'
 import { JsonLd } from '@/components/JsonLd'
@@ -55,7 +55,7 @@ export default async function TagPage({ params, searchParams }: Props) {
   if (!tag || tag.count === 0) notFound()
 
   const { predictions, total } = await listForecasts({
-    where: { status: 'ACTIVE', isPublic: true, tags: { some: { id: tag.id } } },
+    where: { ...VISIBLE_TAG_PREDICTION_WHERE, tags: { some: { id: tag.id } } },
     orderBy: { createdAt: 'desc' },
     page,
     limit: PAGE_LIMIT,
