@@ -74,6 +74,12 @@ describe('forecastAnswer', () => {
     expect(a).toContain('the community estimate is 55%')
   })
 
+  it('joins the Hebrew as-of prefix to the date without a space after its hyphen', () => {
+    const a = forecastAnswer(HE_COPY, { ...base, locale: 'he', claim: HE_CLAIM, status: 'ACTIVE' })
+    expect(a).toMatch(/^נכון ל-\d/)
+    expect(a).not.toContain('ל- ')
+  })
+
   it('omits the as-of prefix when there is no timestamp', () => {
     const a = forecastAnswer(EN_COPY, { ...base, lastUpdatedISO: null, status: 'ACTIVE' })
     expect(a).not.toContain('As of')

@@ -85,8 +85,11 @@ export function forecastAnswer(copy: ForecastSeoCopy, input: ForecastSeoInput): 
   if (parts.length === 0) return copy.answerNoEstimate
 
   const body = parts.join('; ')
+  // Hebrew's "נכון ל-" carries its joining hyphen, so the date follows with no space
+  // ("נכון ל-8 באוג׳"), as in elections' seo-schema.ts.
+  const asOfJoin = input.locale === 'he' ? '' : ' '
   const asOf = input.lastUpdatedISO
-    ? `${copy.answerAsOf} ${formatDate(input.lastUpdatedISO, input.locale)}: `
+    ? `${copy.answerAsOf}${asOfJoin}${formatDate(input.lastUpdatedISO, input.locale)}: `
     : ''
   return `${asOf}${body}.`
 }
