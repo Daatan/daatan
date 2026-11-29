@@ -1,8 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { auth } from '@/auth'
 import { apiError, handleRouteError } from '@/lib/api-error'
 import { buildArticleDots } from '@/lib/article-dots'
-import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
+import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
 import { getArticleDotRows, getForecastVisibility } from '@/lib/services/context'
 
 /**
@@ -16,19 +15,8 @@ export async function GET(_request: NextRequest, { params }: { params: Promise<{
   try {
     const { id: idOrSlug } = await params
     const forecast = await getForecastVisibility(idOrSlug)
-    if (!forecast) return apiError('Prediction not found', 404)
-
-    const subject = { isPublic: forecast.isPublic, status: forecast.status, author: { id: forecast.authorId } }
-    if (!isForecastViewableByVisitor(subject, {})) {
-      let session = null
-      try {
-        session = await auth()
-      } catch {
-        // Ignore session errors: treated as anonymous.
-      }
-      if (!isForecastViewableByVisitor(subject, { userId: session?.user?.id, role: session?.user?.role })) {
-        return apiError('Prediction not found', 404)
-      }
+    if (!forecast || !(await isForecastViewableByCurrentVisitor(forecast))) {
+      return apiError('Prediction not found', 404)
     }
 
     const rows = await getArticleDotRows(forecast.id)

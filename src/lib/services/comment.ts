@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { ReactionType } from '@prisma/client'
+import { visibleForecastWhere, type VisitorContext } from '@/lib/forecast-visibility'
 
 const COMMENT_AUTHOR_SELECT = {
   id: true,
@@ -25,12 +26,16 @@ export interface ListCommentsQuery {
   parentId?: string
   page: number
   limit: number
+  /** Only comments on forecasts this visitor may view; omitted = no visibility filter. */
+  visibleTo?: VisitorContext
 }
 
 export async function listComments(query: ListCommentsQuery) {
   const where: Record<string, unknown> = { deletedAt: null }
   if (query.predictionId) where.predictionId = query.predictionId
   where.parentId = query.parentId ?? null
+  const visibleForecast = query.visibleTo && visibleForecastWhere(query.visibleTo)
+  if (visibleForecast) where.OR = [{ predictionId: null }, { prediction: visibleForecast }]
 
   const [comments, total] = await Promise.all([
     prisma.comment.findMany({

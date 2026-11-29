@@ -4,6 +4,8 @@ import { getPredictionWithTags, findSimilarForecasts, DUPLICATE_WARNING_MIN_SCOR
 import { getCachedClaimTranslations } from '@/lib/services/translation'
 import { aiFeaturesEnabled } from '@/lib/capabilities'
 import { locales } from '@/i18n/config'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
+import { getForecastVisitor } from '@/lib/forecast-visitor'
 
 
 // GET /api/forecasts/similar?id=<id>&limit=3&language=ru
@@ -35,9 +37,11 @@ export async function GET(request: NextRequest) {
       ? tagsParam.split(',').map(t => t.trim().slice(0, 50)).filter(Boolean).slice(0, 10)
       : []
 
+    const visitor = await getForecastVisitor()
+
     if (id) {
       const forecast = await getPredictionWithTags(id)
-      if (!forecast) return NextResponse.json({ similar: [] })
+      if (!forecast || !isForecastViewableByVisitor(forecast, visitor)) return NextResponse.json({ similar: [] })
       claimText = forecast.claimText
       tags = forecast.tags.map(t => t.name)
     }
@@ -52,6 +56,7 @@ export async function GET(request: NextRequest) {
       excludeId: id,
       limit,
       ...(isDuplicateCheck ? { minScore: DUPLICATE_WARNING_MIN_SCORE } : {}),
+      visibleTo: visitor,
     })
 
     // Cache-only translation overlay: a miss keeps the English claimText and

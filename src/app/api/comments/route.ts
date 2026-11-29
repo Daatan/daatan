@@ -14,6 +14,7 @@ import {
   findMentionedUsers,
 } from '@/lib/services/comment'
 import { getPredictionBasicInfo } from '@/lib/services/forecast'
+import { getForecastVisitor } from '@/lib/forecast-visitor'
 
 
 // GET /api/comments - List comments (public)
@@ -27,7 +28,7 @@ export async function GET(request: NextRequest) {
       limit: searchParams.get('limit') || 50,
     })
 
-    const { comments, total } = await listComments(query)
+    const { comments, total } = await listComments({ ...query, visibleTo: await getForecastVisitor() })
 
     return NextResponse.json({
       comments,

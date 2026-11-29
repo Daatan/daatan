@@ -1,6 +1,8 @@
 import { ImageResponse } from 'next/og'
 import { prisma } from '@/lib/prisma'
 import { getAppUrl } from '@/lib/branding'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
+import SiteImage from '@/app/opengraph-image'
 
 
 export const alt = 'DAATAN Forecast'
@@ -30,11 +32,15 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       status: true,
       resolveByDatetime: true,
       confidence: true,
+      isPublic: true,
+      authorId: true,
       _count: { select: { commitments: true } },
     },
   })
 
-  if (!prediction) return new Response('Not Found', { status: 404 })
+  // Link unfurlers fetch this without a session, so it shows only what an anonymous visitor
+  // may view; anything else gets the site card, the same as an unknown id.
+  if (!prediction || !isForecastViewableByVisitor(prediction, {})) return SiteImage()
 
   const status = statusLabel(prediction.status)
   const resolveDate = formatDate(prediction.resolveByDatetime.toISOString())

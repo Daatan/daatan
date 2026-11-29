@@ -115,6 +115,9 @@ describe('GET /api/forecasts/[id]/context', () => {
 
     mockPrisma.prediction.findFirst.mockResolvedValue({
       id: 'pred1',
+      isPublic: true,
+      status: 'ACTIVE',
+      authorId: 'author-1',
       detailsText: 'Latest update',
       contextUpdatedAt: new Date(),
     })
@@ -128,6 +131,46 @@ describe('GET /api/forecasts/[id]/context', () => {
     expect(data.currentContext).toBe('Latest update')
     expect(data.snapshots).toHaveLength(2)
     expect(data.contextUpdatedAt).toBeDefined()
+  })
+
+  describe('visibility rule', () => {
+    const sessions = {
+      anonymous: null,
+      'another user': { user: { id: 'other-1', role: 'USER' } },
+      owner: { user: { id: 'author-1', role: 'USER' } },
+      admin: { user: { id: 'admin-1', role: 'ADMIN' } },
+      approver: { user: { id: 'approver-1', role: 'APPROVER' } },
+    }
+    const row = { id: 'pred1', isPublic: true, status: 'ACTIVE', authorId: 'author-1', detailsText: 'Context', contextUpdatedAt: null }
+
+    describe.each([
+      ['a draft', { status: 'DRAFT' }],
+      ['a pending-approval forecast', { status: 'PENDING_APPROVAL' }],
+      ['an unlisted forecast', { isPublic: false }],
+    ])('%s', (_label, overrides) => {
+      beforeEach(() => mockPrisma.contextSnapshot.findMany.mockResolvedValue([]))
+
+      it.each(['anonymous', 'another user'] as const)('is a 404 for %s, the same as an unknown id', async (who) => {
+        mockAuth.mockResolvedValue(sessions[who])
+        mockPrisma.prediction.findFirst.mockResolvedValue(null)
+        const unknown = await GET(makeRequest('pred1'), routeParams('pred1'))
+        mockPrisma.prediction.findFirst.mockResolvedValue({ ...row, ...overrides })
+        const res = await GET(makeRequest('pred1'), routeParams('pred1'))
+
+        expect(res.status).toBe(404)
+        expect(await res.json()).toEqual(await unknown.json())
+        expect(mockPrisma.contextSnapshot.findMany).not.toHaveBeenCalled()
+      })
+
+      it.each(['owner', 'admin', 'approver'] as const)('is returned to the %s', async (who) => {
+        mockAuth.mockResolvedValue(sessions[who])
+        mockPrisma.prediction.findFirst.mockResolvedValue({ ...row, ...overrides })
+        const res = await GET(makeRequest('pred1'), routeParams('pred1'))
+
+        expect(res.status).toBe(200)
+        expect((await res.json()).currentContext).toBe('Context')
+      })
+    })
   })
 })
 

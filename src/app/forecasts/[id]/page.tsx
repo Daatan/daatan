@@ -15,6 +15,8 @@ import { JsonLd } from '@/components/JsonLd'
 import { getAppName, getAppUrl } from '@/lib/branding'
 import { authorJsonLd } from '@/lib/author-json-ld'
 import { ogLocale } from '@/lib/og-locale'
+import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
+import { unavailableForecastMetadata } from '@/lib/home-metadata'
 
 interface Props {
   params: Promise<{ id: string }>
@@ -36,6 +38,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       slug: true,
       isPublic: true,
       status: true,
+      authorId: true,
       resolveByDatetime: true,
       resolutionOutcome: true,
       resolvedAt: true,
@@ -44,11 +47,8 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     },
   })
 
-  if (!prediction) {
-    return {
-      title: 'Forecast Not Found',
-      robots: { index: false, follow: false },
-    }
+  if (!prediction || !(await isForecastViewableByCurrentVisitor(prediction))) {
+    return unavailableForecastMetadata()
   }
 
   const slug = prediction.slug || prediction.id

@@ -16,6 +16,7 @@ import { createLogger } from '@/lib/logger'
 import { auditResolveByDatetime, auditClaimDeadlineMismatch } from '@/lib/services/deadline-normalisation'
 import { notifySearchEngines } from '@/lib/services/indexnow'
 import { recordEstimate } from '@/lib/services/context'
+import { isPrivilegedVisitor, UNPUBLISHED_STATUSES, type VisitorContext } from '@/lib/forecast-visibility'
 import {
   normalizeForecastToEnglish,
   translatePredictionToAllLocales,
@@ -516,6 +517,7 @@ export async function findSimilarForecasts({
   excludeId,
   limit = 3,
   minScore = RELATED_MIN_SCORE,
+  visibleTo,
 }: {
   claimText: string
   tags: string[]
@@ -523,6 +525,8 @@ export async function findSimilarForecasts({
   limit?: number
   /** Minimum cosine similarity; defaults to the related-list bar (`RELATED_MIN_SCORE`). */
   minScore?: number
+  /** Only forecasts this visitor may view (`forecast-visibility.ts`); omitted = no visibility filter. */
+  visibleTo?: VisitorContext
 }): Promise<SimilarForecast[]> {
   const embedding = await embedText(claimText)
 
@@ -550,6 +554,15 @@ export async function findSimilarForecasts({
         )`
     : Prisma.empty
 
+  const published = Prisma.sql`p."isPublic" AND p.status::text NOT IN (${Prisma.join([...UNPUBLISHED_STATUSES])})`
+  const visibilityGate = !visibleTo || isPrivilegedVisitor(visibleTo)
+    ? Prisma.empty
+    : visibleTo.userId
+      ? Prisma.sql`
+        AND (p."authorId" = ${visibleTo.userId} OR (${published}))`
+      : Prisma.sql`
+        AND ${published}`
+
   const rows = await prisma.$queryRaw<SimilarRow[]>(
     Prisma.sql`
       SELECT
@@ -569,7 +582,7 @@ export async function findSimilarForecasts({
       WHERE p.status IN ('ACTIVE', 'PENDING_APPROVAL')
         AND p.embedding IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM retro_simulations r WHERE r.prediction_id = p.id)
-        AND p.id != ${excludeId ?? ''}${tagGate}
+        AND p.id != ${excludeId ?? ''}${tagGate}${visibilityGate}
       GROUP BY p.id, u.name, u.username, p.embedding
       HAVING (1 - (p.embedding <=> ${Prisma.raw(`'${vectorStr}'::vector`)})) >= ${minScore}
       ORDER BY p.embedding <=> ${Prisma.raw(`'${vectorStr}'::vector`)}
@@ -775,7 +788,7 @@ export async function getPredictionBasicInfo(id: string) {
 export async function getPredictionWithTags(id: string) {
   return prisma.prediction.findUnique({
     where: { id },
-    select: { claimText: true, tags: { select: { name: true } } },
+    select: { claimText: true, isPublic: true, status: true, authorId: true, tags: { select: { name: true } } },
   })
 }
 

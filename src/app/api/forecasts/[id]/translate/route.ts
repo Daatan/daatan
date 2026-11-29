@@ -5,6 +5,7 @@ import { parseJsonBody } from '@/lib/api-body'
 import { translateBodySchema } from '@/lib/validations/api-inputs'
 import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
 import { prisma } from '@/lib/prisma'
+import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
 
 
 const TRANSLATE_LIMIT = 20
@@ -23,12 +24,17 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const [prediction, cached] = await Promise.all([
       prisma.prediction.findUnique({
         where: { id },
-        select: { claimText: true, detailsText: true, resolutionRules: true, headline: true },
+        select: {
+          claimText: true, detailsText: true, resolutionRules: true, headline: true,
+          isPublic: true, status: true, authorId: true,
+        },
       }),
       getCachedPredictionTranslation(id, language),
     ])
 
-    if (!prediction) return apiError('Prediction not found', 404)
+    if (!prediction || !(await isForecastViewableByCurrentVisitor(prediction))) {
+      return apiError('Prediction not found', 404)
+    }
 
     const needed = DISPLAY_TRANSLATED_FIELDS.filter((f) => !!prediction[f])
     if (needed.length > 0 && needed.every((f) => f in cached)) {

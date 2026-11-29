@@ -78,6 +78,7 @@ describe('/api/forecasts', () => {
     beforeEach(() => {
         vi.clearAllMocks()
         resetRateLimitStore()
+        mockAuth.mockResolvedValue(null)
         // Ensure mockCheckContent always returns pass by default
         mockCheckContent.mockResolvedValue({ isOffensive: false, reason: '' })
     })
@@ -134,6 +135,77 @@ describe('/api/forecasts', () => {
             mockAuth.mockResolvedValue({ user: { id: 'clxauthor0000000000000000', role: 'USER' } } as any)
             await GET(new NextRequest('http://localhost/api/forecasts?authorId=clxauthor0000000000000000'))
             expect(vi.mocked(prisma.prediction.findMany).mock.calls[0][0]!.where).not.toHaveProperty('status')
+        })
+
+        describe('visibility rule on every listing', () => {
+            const AUTHOR = 'clxauthor0000000000000000'
+            const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
+            const viewers = {
+                anonymous: { session: null, clause: published },
+                'another user': {
+                    session: { user: { id: 'clxother00000000000000000', role: 'USER' } },
+                    clause: { OR: [{ authorId: 'clxother00000000000000000' }, published] },
+                },
+                owner: {
+                    session: { user: { id: AUTHOR, role: 'USER' } },
+                    clause: { OR: [{ authorId: AUTHOR }, published] },
+                },
+                admin: { session: { user: { id: 'clxadmin00000000000000000', role: 'ADMIN' } }, clause: undefined },
+                approver: { session: { user: { id: 'clxapprov00000000000000000', role: 'APPROVER' } }, clause: undefined },
+            }
+            const queries = [
+                '',
+                `?authorId=${AUTHOR}`,
+                `?authorId=${AUTHOR}&status=DRAFT`,
+                `?authorId=${AUTHOR}&status=PENDING_APPROVAL`,
+                `?authorId=${AUTHOR}&status=ACTIVE`,
+                `?authorId=${AUTHOR}&resolvedOnly=true`,
+                '?status=PENDING_APPROVAL',
+                '?status=PENDING&q=turkey',
+            ]
+
+            it.each(Object.entries(viewers).flatMap(([who, v]) => queries.map((q) => [who, q, v] as const)))(
+                '%s, GET /api/forecasts%s',
+                async (_who, q, { session, clause }) => {
+                    const { prisma } = await import('@/lib/prisma')
+                    vi.mocked(prisma.prediction.findMany).mockResolvedValue([])
+                    vi.mocked(prisma.prediction.count).mockResolvedValue(0)
+                    mockAuth.mockResolvedValue(session as any)
+
+                    await GET(new NextRequest(`http://localhost/api/forecasts${q}`))
+
+                    const where = vi.mocked(prisma.prediction.findMany).mock.calls[0][0]!.where as Record<string, unknown>
+                    const and = (where.AND ?? []) as unknown[]
+                    if (clause) expect(and).toContainEqual(clause)
+                    else expect(and).not.toContainEqual(expect.objectContaining({ isPublic: true }))
+                },
+            )
+
+            it('still lets the owner list their own drafts', async () => {
+                const { prisma } = await import('@/lib/prisma')
+                vi.mocked(prisma.prediction.findMany).mockResolvedValue([])
+                vi.mocked(prisma.prediction.count).mockResolvedValue(0)
+                mockAuth.mockResolvedValue({ user: { id: AUTHOR, role: 'USER' } } as any)
+
+                await GET(new NextRequest(`http://localhost/api/forecasts?authorId=${AUTHOR}`))
+
+                const where = vi.mocked(prisma.prediction.findMany).mock.calls[0][0]!.where as Record<string, unknown>
+                expect(where).not.toHaveProperty('status')
+                expect(where).not.toHaveProperty('isPublic')
+                expect(where.authorId).toBe(AUTHOR)
+            })
+
+            it('leaves the review queue unchanged for privileged users', async () => {
+                const { prisma } = await import('@/lib/prisma')
+                vi.mocked(prisma.prediction.findMany).mockResolvedValue([])
+                vi.mocked(prisma.prediction.count).mockResolvedValue(0)
+                mockAuth.mockResolvedValue({ user: { id: 'clxapprov00000000000000000', role: 'APPROVER' } } as any)
+
+                await GET(new NextRequest('http://localhost/api/forecasts?status=PENDING_APPROVAL'))
+
+                const where = vi.mocked(prisma.prediction.findMany).mock.calls[0][0]!.where as Record<string, unknown>
+                expect(where).toEqual({ status: 'PENDING_APPROVAL', isPublic: true })
+            })
         })
 
         it('passes tag filter to prisma where clause', async () => {
@@ -202,6 +274,7 @@ describe('/api/forecasts', () => {
                         { status: 'ACTIVE', awaitingAiResolution: true },
                     ],
                 },
+                { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } },
             ])
         })
 
@@ -229,6 +302,7 @@ describe('/api/forecasts', () => {
                         { translations: { some: { fieldName: 'claimText', translatedText: { contains: 'turkey', mode: 'insensitive' } } } },
                     ],
                 },
+                { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } },
             ])
         })
 
@@ -328,6 +402,7 @@ describe('/api/forecasts', () => {
                         { tags: { some: { name: { in: ['Politics'] } } } },
                     ],
                 },
+                { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } },
             ])
         })
 

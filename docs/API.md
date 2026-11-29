@@ -20,7 +20,7 @@ All endpoints are prefixed with `/api`. Unless noted, protected endpoints requir
 ## Forecasts
 
 ### `GET /api/forecasts`
-List predictions. Public; optional session for user-context fields.
+List predictions. Public; optional session for user-context fields. Every listing follows the forecast visibility rule (`src/lib/forecast-visibility.ts`): a private, `DRAFT` or `PENDING_APPROVAL` forecast is listed only for its author, an admin or an approver.
 
 **Query params**
 
@@ -57,7 +57,7 @@ Create a new prediction (status = DRAFT).
 ---
 
 ### `GET /api/forecasts/[id]`
-Get single forecast by id or slug. Public; returns `userCommitment` if authenticated.
+Get single forecast by id or slug. Public; returns `userCommitment` if authenticated. A private, `DRAFT` or `PENDING_APPROVAL` forecast is a 404, the same as an unknown id, unless the caller is its author, an admin or an approver (`isForecastViewableByVisitor`, `src/lib/forecast-visibility.ts`). The forecast pages apply the same rule; their metadata and OG image for such a forecast are the site's generic ones, the same as for an unknown id.
 
 ---
 
@@ -163,7 +163,7 @@ Preview expected RS outcomes before committing.
 ---
 
 ### `GET /api/forecasts/[id]/context`
-Return the public context timeline for a forecast (list of dated context snapshots with source articles and the AI probability estimate at that time). Public — no auth required.
+Return the public context timeline for a forecast (list of dated context snapshots with source articles and the AI probability estimate at that time). Public — no auth required. Same visibility as `GET /api/forecasts/[id]`.
 
 **Response** — `{ currentContext, contextUpdatedAt, snapshots: ContextSnapshot[] }`, each snapshot shaped as:
 
@@ -207,7 +207,7 @@ Snapshots are newest first. The response is a slim projection of the stored row 
 ---
 
 ### `GET /api/forecasts/[id]/estimate-series`
-The forecast's estimate over time — numbers only, oldest first (daatan#2162; Oracul 1.5 Phase 2 item 2.2, umbrella #1644). `[id]` is the forecast id or slug. Same visibility as `GET /api/forecasts/[id]`: a non-public forecast is a 404 unless the caller is its author or an admin.
+The forecast's estimate over time — numbers only, oldest first (daatan#2162; Oracul 1.5 Phase 2 item 2.2, umbrella #1644). `[id]` is the forecast id or slug. Same visibility as `GET /api/forecasts/[id]`: a private, `DRAFT` or `PENDING_APPROVAL` forecast is a 404 unless the caller is its author, an admin or an approver.
 
 Only `kind = 'evidence'` snapshots are returned — clock-tick rows (and any future kind) are excluded. Only scalar columns are read; the `oracleSnapshot`/`sources` blobs are never loaded, so the cost does not grow with source volume.
 
@@ -266,7 +266,7 @@ The app then dedupes by `canonicalKey`, so `www.` and tracking-param variants in
 ---
 
 ### `POST /api/forecasts/[id]/context` — Auth
-Refresh the AI context for a forecast: fetches web articles for the claim, asks an LLM to summarise them, computes an "AI %" probability, and appends a new snapshot to the context timeline. Author-only and rate-limited to once per 24h per forecast.
+Refresh the AI context for a forecast: fetches web articles for the claim, asks an LLM to summarise them, computes an "AI %" probability, and appends a new snapshot to the context timeline. Author-only and rate-limited to once per 24h per forecast. Same visibility as `GET /api/forecasts/[id]`.
 
 **Article search** goes through the Oracul `POST /search` with the last `CONTEXT_SEARCH_WINDOW_DAYS` (2) days as `date_from` (daatan#1754) and `min_results = CONTEXT_SEARCH_MIN_RESULTS` (= the 15-article budget, daatan#1757): when the Oracul's news-indexer alone serves fewer hits than that, it tops the set up from the paid providers (dedup by URL) so the update also sees sources the index does not hold. If that pass returns fewer than `CONTEXT_SEARCH_WIDEN_BELOW` (3) hits, one more search runs over the last `CONTEXT_SEARCH_WIDE_WINDOW_DAYS` (30) days and its new URLs are appended after the narrow-window ones (daatan#2210), so rarely covered topics (a monthly index) don't come back empty; a failed wide search keeps the narrow hits, and the 503 fires only when both are empty. All four constants live in `src/app/api/forecasts/[id]/context/route.ts`.
 
@@ -305,7 +305,7 @@ AI-assisted resolution research for resolvers. Searches for recent articles abou
 ---
 
 ### `GET /api/forecasts/similar`
-Find forecasts similar to a given forecast (by ID) or query text, using pgvector cosine similarity on Gemini `gemini-embedding-2` embeddings. Public — no auth required. Returns results from `ACTIVE` and `PENDING_APPROVAL` forecasts only, filtered to cosine similarity ≥ 0.85 (`RELATED_MIN_SCORE`; ≥ 0.87 with `purpose=duplicate`).
+Find forecasts similar to a given forecast (by ID) or query text, using pgvector cosine similarity on Gemini `gemini-embedding-2` embeddings. Public — no auth required. Returns results from `ACTIVE` and `PENDING_APPROVAL` forecasts only, filtered to cosine similarity ≥ 0.85 (`RELATED_MIN_SCORE`; ≥ 0.87 with `purpose=duplicate`). Results follow the same visibility rule as `GET /api/forecasts/[id]`, so a private or `PENDING_APPROVAL` forecast appears only for its author, an admin or an approver; with `id`, a forecast the caller may not view returns `{ similar: [] }`.
 
 **Query params**
 
@@ -346,7 +346,7 @@ Resolve a pasted Polymarket / Kalshi market URL into a forecast prefill for the 
 ---
 
 ### `POST /api/forecasts/[id]/translate`
-LLM-translate the forecast's claim/details/rules and card `headline` (daatan#1814). Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 20 requests/hour per IP (429 on exceed); cache hits don't count against the quota.
+LLM-translate the forecast's claim/details/rules and card `headline` (daatan#1814). Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 20 requests/hour per IP (429 on exceed); cache hits don't count against the quota. Same visibility as `GET /api/forecasts/[id]`.
 
 ---
 
@@ -411,7 +411,7 @@ Public feed of recent commitments. `?limit=` (default 20, max 50). Returns `{ ac
 ## Comments
 
 ### `GET /api/comments`
-List comments. Accepts `predictionId` query param.
+List comments. Accepts `predictionId` query param. With or without it, comments on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`) are left out.
 
 ### `POST /api/comments` — Auth
 Create a comment.

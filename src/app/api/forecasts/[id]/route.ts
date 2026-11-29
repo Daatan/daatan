@@ -13,6 +13,7 @@ import {
 } from '@/lib/services/forecast'
 import { getCachedPredictionTranslation } from '@/lib/services/translation'
 import { getRetroSimulation } from '@/lib/services/retro-simulation'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 
 
 const patchPredictionSchema = z.object({
@@ -47,10 +48,8 @@ export async function GET(
     }
 
     const userId = session?.user?.id
-    const isAdmin = session?.user?.role === 'ADMIN'
 
-    // Security: check visibility
-    if (!prediction.isPublic && prediction.authorId !== userId && !isAdmin) {
+    if (!isForecastViewableByVisitor(prediction, { userId, role: session?.user?.role })) {
       return apiError('Prediction not found', 404, undefined, { notify: true, pathname: request.nextUrl.pathname })
     }
 

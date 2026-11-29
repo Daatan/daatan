@@ -6,6 +6,7 @@ import { JsonLd } from '@/components/JsonLd'
 import { listForecasts, enrichPredictions } from '@/lib/services/forecast'
 import { getAppUrl } from '@/lib/branding'
 import { getOpenTopicCounts } from '@/lib/services/topic-counts'
+import { homeMetadata } from '@/lib/home-metadata'
 
 
 export async function generateMetadata({
@@ -17,16 +18,7 @@ export async function generateMetadata({
   const hasCustomParams = params.status || params.tags || params.sortBy
 
   return {
-    // Brand-neutral (no literal name) so the self-host edition inherits it; the
-    // title already carries the brand. Kept long enough for Bing's meta-length check.
-    description:
-      'Prove you were right — without shouting into the void. A reputation-based platform to forecast the news, stake your credibility, and track your accuracy with Brier scores.',
-    alternates: {
-      canonical: getAppUrl(),
-    },
-    openGraph: {
-      url: getAppUrl(),
-    },
+    ...homeMetadata(),
     // Filtered views skip SSR (see FeedPage below) and render client-side, so
     // Google sees an empty shell — don't let it index the query-param cross
     // product as separate pages. Mirrors the pattern in tags/[slug]/page.tsx.
