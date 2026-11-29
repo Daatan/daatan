@@ -18,6 +18,10 @@ import {
   expressFlowReducer, initExpressFlow, stepOf, unclearDefinedness, publishDisabled, editNeedsDefinednessRecheck,
   type GeneratedPrediction, type Step,
 } from './expressFlow'
+import {
+  streamExpressDraft, suggestMarket, recheckClaimDefinedness, logDefinednessOverride, guessChances,
+  createDraftForecast, publishForecast, type DraftStreamEvent, type PublishError,
+} from './expressApi'
 
 const log = createClientLogger('ExpressForecast')
 
@@ -143,6 +147,60 @@ export default function ExpressForecastClient({
     t('exampleOlympics'),
   ]
 
+  // One line of the generate stream. A throw here is logged by the stream reader, not shown.
+  const handleDraftEvent = (data: DraftStreamEvent) => {
+    if (data.stage === 'checking') {
+      dispatch({ type: 'streamProgress', stage: 'checking', message: data.data?.message || t('checkingMsg') })
+    } else if (data.stage === 'searching') {
+      dispatch({ type: 'streamProgress', stage: 'searching', message: data.data?.message || t('searchingMsg') })
+    } else if (data.stage === 'found_articles') {
+      dispatch({
+        type: 'streamProgress',
+        stage: 'found_articles',
+        count: data.data?.count || 0,
+        sources: data.data?.sources || '',
+        message: data.data?.message || t('foundSources', { count: data.data?.count ?? 0 }),
+      })
+    } else if (data.stage === 'analyzing') {
+      dispatch({ type: 'streamProgress', stage: 'analyzing', message: data.data?.message || t('analyzingMsg') })
+    } else if (data.stage === 'prediction_formed') {
+      dispatch({
+        type: 'streamProgress',
+        stage: 'prediction_formed',
+        message: data.data?.message || t('predictionFormed'),
+        preview: data.data?.preview || null,
+      })
+    } else if (data.stage === 'finalizing') {
+      dispatch({ type: 'streamProgress', stage: 'finalizing', message: data.data?.message || t('finalizingMsg') })
+    } else if (data.stage === 'complete') {
+      // Non-Latin input → show/edit the preview in the author's language; the
+      // English fields stay under the hood (createForecast re-derives them).
+      const loc = data.data.localized
+      const display = loc
+        ? { ...data.data, claimText: loc.claimText, detailsText: loc.detailsText, resolutionRules: loc.resolutionRules, options: loc.options }
+        : data.data
+      dispatch({ type: 'draftReady', generated: display, originalLang: loc?.language ?? null })
+      if (externalMarkets && !data.data.externalMarketId) {
+        // English claim, not the localized one — markets are matched in English.
+        void fetchMarketSuggestion(data.data.claimText, data.data.resolveByDatetime)
+      }
+    } else if (data.stage === 'error') {
+      let message: string
+      if (data.error === 'NO_ARTICLES_FOUND') {
+        message = data.message || t('noArticlesFound')
+      } else if (data.error === 'OFFENSIVE_INPUT') {
+        message = data.message
+      } else if (data.message?.startsWith('OFFENSIVE_INPUT:')) {
+        const aiReason = data.message.split('OFFENSIVE_INPUT:')[1].trim()
+        message = t('moderationPrefix', { reason: aiReason })
+      } else {
+        message = data.message || t('failedGenerate')
+      }
+      const noArticles = data.error === 'NO_ARTICLES_FOUND' && data.details ? data.details : undefined
+      dispatch({ type: 'generateFailed', message, noArticles })
+    }
+  }
+
   // Reads userInput and skipSources from the render it was created in.
   const handleGenerate = async (inputOverride?: string) => {
     const input = inputOverride ?? userInput
@@ -157,112 +215,22 @@ export default function ExpressForecastClient({
 
     dispatch({ type: 'generateStarted', message: t('checkingMsg') })
 
-    try {
-      const response = await fetch('/api/forecasts/express/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userInput: input, skipSources }),
-      })
-
-      if (!response.ok) {
-        throw new Error(t('failedGenerate'))
-      }
-
-      const reader = response.body?.getReader()
-      const decoder = new TextDecoder()
-
-      if (!reader) {
-        throw new Error(t('failedGenerate'))
-      }
-
-      while (true) {
-        const { done, value } = await reader.read()
-        if (done) break
-
-        const chunk = decoder.decode(value)
-        const lines = chunk.split('\n').filter(line => line.trim())
-
-        for (const line of lines) {
-          try {
-            const data = JSON.parse(line)
-
-            if (data.stage === 'checking') {
-              dispatch({ type: 'streamProgress', stage: 'checking', message: data.data?.message || t('checkingMsg') })
-            } else if (data.stage === 'searching') {
-              dispatch({ type: 'streamProgress', stage: 'searching', message: data.data?.message || t('searchingMsg') })
-            } else if (data.stage === 'found_articles') {
-              dispatch({
-                type: 'streamProgress',
-                stage: 'found_articles',
-                count: data.data?.count || 0,
-                sources: data.data?.sources || '',
-                message: data.data?.message || t('foundSources', { count: data.data?.count ?? 0 }),
-              })
-            } else if (data.stage === 'analyzing') {
-              dispatch({ type: 'streamProgress', stage: 'analyzing', message: data.data?.message || t('analyzingMsg') })
-            } else if (data.stage === 'prediction_formed') {
-              dispatch({
-                type: 'streamProgress',
-                stage: 'prediction_formed',
-                message: data.data?.message || t('predictionFormed'),
-                preview: data.data?.preview || null,
-              })
-            } else if (data.stage === 'finalizing') {
-              dispatch({ type: 'streamProgress', stage: 'finalizing', message: data.data?.message || t('finalizingMsg') })
-            } else if (data.stage === 'complete') {
-              // Non-Latin input → show/edit the preview in the author's language; the
-              // English fields stay under the hood (createForecast re-derives them).
-              const loc = data.data.localized
-              const display = loc
-                ? { ...data.data, claimText: loc.claimText, detailsText: loc.detailsText, resolutionRules: loc.resolutionRules, options: loc.options }
-                : data.data
-              dispatch({ type: 'draftReady', generated: display, originalLang: loc?.language ?? null })
-              if (externalMarkets && !data.data.externalMarketId) {
-                // English claim, not the localized one — markets are matched in English.
-                void fetchMarketSuggestion(data.data.claimText, data.data.resolveByDatetime)
-              }
-            } else if (data.stage === 'error') {
-              let message: string
-              if (data.error === 'NO_ARTICLES_FOUND') {
-                message = data.message || t('noArticlesFound')
-              } else if (data.error === 'OFFENSIVE_INPUT') {
-                message = data.message
-              } else if (data.message?.startsWith('OFFENSIVE_INPUT:')) {
-                const aiReason = data.message.split('OFFENSIVE_INPUT:')[1].trim()
-                message = t('moderationPrefix', { reason: aiReason })
-              } else {
-                message = data.message || t('failedGenerate')
-              }
-              const noArticles = data.error === 'NO_ARTICLES_FOUND' && data.details ? data.details : undefined
-              dispatch({ type: 'generateFailed', message, noArticles })
-            }
-          } catch (e) {
-            log.error({ err: e }, 'Failed to parse stream data')
-          }
-        }
-      }
-    } catch (err) {
-      dispatch({ type: 'generateFailed', message: err instanceof Error ? err.message : t('somethingWrong') })
+    const result = await streamExpressDraft({ userInput: input, skipSources }, handleDraftEvent)
+    if (!result.ok) {
+      const { error } = result
+      // A failed request shows its own message; a refused one, the generic one.
+      const message = error.kind === 'request'
+        ? (error.cause instanceof Error ? error.cause.message : t('somethingWrong'))
+        : t('failedGenerate')
+      dispatch({ type: 'generateFailed', message })
     }
   }
 
   const fetchMarketSuggestion = async (claimText: string, resolveBy: string | undefined) => {
     const requestId = ++suggestionRequest.current
-    try {
-      const deadline = resolveBy && !Number.isNaN(new Date(resolveBy).getTime())
-        ? new Date(resolveBy).toISOString()
-        : undefined
-      const res = await fetch('/api/forecasts/suggest-market', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ claimText, ...(deadline ? { deadline } : {}) }),
-      })
-      if (!res.ok) return
-      const data = await res.json()
-      if (data.match && requestId === suggestionRequest.current) dispatch({ type: 'marketSuggested', match: data.match })
-    } catch {
-      // best-effort — a missing suggestion never blocks creation
-    }
+    // Best-effort — a missing suggestion never blocks creation.
+    const result = await suggestMarket({ claimText, resolveBy })
+    if (result.ok && result.data && requestId === suggestionRequest.current) dispatch({ type: 'marketSuggested', match: result.data })
   }
 
   const linkSuggestedMarket = () => dispatch({ type: 'marketLinked' })
@@ -289,19 +257,9 @@ export default function ExpressForecastClient({
 
   const recheckDefinedness = async (draft: GeneratedPrediction) => {
     dispatch({ type: 'recheckStarted' })
-    let definedness: GeneratedPrediction['definedness'] = null
-    try {
-      const res = await fetch('/api/forecasts/express/definedness', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'recheck', userInput, claimText: draft.claimText, resolutionRules: draft.resolutionRules }),
-      })
-      const data = res.ok ? await res.json() : null
-      definedness = data?.definedness ?? null
-    } catch {
-      // Fails open, like the check itself.
-    }
-    dispatch({ type: 'recheckFinished', definedness })
+    const result = await recheckClaimDefinedness({ userInput, claimText: draft.claimText, resolutionRules: draft.resolutionRules })
+    // Fails open, like the check itself.
+    dispatch({ type: 'recheckFinished', definedness: result.ok ? result.data : null })
   }
 
   const definedness = unclearDefinedness(generated)
@@ -336,40 +294,26 @@ export default function ExpressForecastClient({
     guessAbort.current = controller
     dispatch({ type: 'guessStarted' })
 
-    try {
-      const articles = [
-        ...(generated.newsAnchor ? [{ title: generated.newsAnchor.title, source: generated.newsAnchor.source || 'News', snippet: generated.newsAnchor.snippet }] : []),
-        ...generated.additionalLinks.map(l => ({ title: l.title, source: 'Related', snippet: '' }))
-      ]
-
-      const response = await fetch('/api/forecasts/express/guess', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          claimText: generated.claimText,
-          detailsText: generated.detailsText,
-          articles,
-          marketProbability: generated.market?.probability ?? undefined,
-        }),
-        signal: controller.signal,
-      })
-
-      if (!response.ok) throw new Error(t('guessError'))
-      const result = await response.json()
-
+    const result = await guessChances(generated, controller.signal)
+    if (result.ok) {
       // Applied to the draft under review when it lands: the user may have edited fields while the guess ran.
-      dispatch({ type: 'guessSucceeded', probability: result.probability, reasoning: result.reasoning })
-    } catch (err) {
-      if (controller.signal.aborted) return
-      log.error({ err }, 'Guess chances error')
+      dispatch({ type: 'guessSucceeded', probability: result.data.probability, reasoning: result.data.reasoning })
+    } else if (!controller.signal.aborted) {
+      log.error({ err: result.error }, 'Guess chances error')
       dispatch({ type: 'errorShown', message: t('guessError') })
-    } finally {
-      if (guessAbort.current === controller) {
-        guessAbort.current = null
-        dispatch({ type: 'guessSettled' })
-      }
+    }
+    if (guessAbort.current === controller) {
+      guessAbort.current = null
+      dispatch({ type: 'guessSettled' })
     }
   }
+
+  // A refused create/publish shows the route's error in the author's language (#1787);
+  // a failed request rethrows what it threw, whose message is shown as is.
+  const publishFailure = (error: PublishError, fallbackKey: 'createFailed' | 'publishFailed') =>
+    error.kind === 'request'
+      ? error.cause
+      : new Error(localizedValidationError(error.body, t) ?? (error.body.error || t(fallbackKey)))
 
   const handleCreatePrediction = async () => {
     const finalData = isEditing ? editForm : generated
@@ -385,54 +329,18 @@ export default function ExpressForecastClient({
 
     if (definedness) {
       // Published over a claim the judge still calls unclear (#2166) — logged, never blocking.
-      void fetch('/api/forecasts/express/definedness', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'override', userInput, claimText: finalData.claimText, resolutionRules: finalData.resolutionRules, term: definedness.term }),
-      }).catch(() => {})
+      void logDefinednessOverride({ userInput, claimText: finalData.claimText, resolutionRules: finalData.resolutionRules, term: definedness.term })
     }
 
     try {
       // 1. Create the prediction (as draft)
-      const createResponse = await fetch('/api/forecasts', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          claimText: finalData.claimText,
-          detailsText: finalData.detailsText,
-          resolutionRules: finalData.resolutionRules,
-          resolveByDatetime: finalData.resolveByDatetime,
-          outcomeType: finalData.outcomeType,
-          outcomePayload: finalData.outcomeType === 'MULTIPLE_CHOICE' ? { options: finalData.options } : undefined,
-          tags: normalizeForecastTags(finalData.tags),
-          newsAnchorUrl: finalData.newsAnchor?.url || undefined,
-          newsAnchorTitle: finalData.newsAnchor?.title || undefined,
-          source: (finalData.newsAnchor || finalData.externalMarketId) ? undefined : 'manual',
-          externalMarketId: finalData.externalMarketId || undefined,
-          isPublic,
-          asDaatan: isAdmin && asDaatan ? true : undefined,
-          // A legitimate 0% suggestion is falsy but valid — only null/undefined
-          // (no suggestion, or the model abstained per #1657) means "no estimate".
-          confidence: finalData.probabilitySuggestion ?? undefined,
-        }),
-      })
-
-      if (!createResponse.ok) {
-        const errData = await createResponse.json()
-        throw new Error(localizedValidationError(errData, t) ?? (errData.error || t('createFailed')))
-      }
-
-      const prediction = await createResponse.json()
+      const created = await createDraftForecast(finalData, { isPublic, asDaatan: isAdmin && asDaatan })
+      if (!created.ok) throw publishFailure(created.error, 'createFailed')
+      const prediction = created.data
 
       // 2. Publish the prediction (DRAFT -> ACTIVE)
-      const publishResponse = await fetch(`/api/forecasts/${prediction.id}/publish`, {
-        method: 'POST',
-      })
-
-      if (!publishResponse.ok) {
-        const errData = await publishResponse.json()
-        throw new Error(localizedValidationError(errData, t) ?? (errData.error || t('publishFailed')))
-      }
+      const publishedResult = await publishForecast(prediction.id)
+      if (!publishedResult.ok) throw publishFailure(publishedResult.error, 'publishFailed')
 
       // Success: redirect to the new prediction page. The form resets the next time
       // this page is shown (see `published`), not now — resetting here would flash
