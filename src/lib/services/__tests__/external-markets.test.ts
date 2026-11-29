@@ -6,6 +6,7 @@ vi.mock('@/lib/prisma', () => ({
       upsert: vi.fn(),
       findMany: vi.fn().mockResolvedValue([]),
       update: vi.fn(),
+      updateMany: vi.fn().mockResolvedValue({ count: 1 }),
     },
     externalMarketPriceSnapshot: {
       create: vi.fn(),
@@ -27,7 +28,7 @@ vi.mock('@/lib/services/embedding', () => ({
   embedAndStoreExternalMarket: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('@/lib/services/context', () => ({ getLatestEvidenceEstimate: vi.fn() }))
-vi.mock('@/lib/services/telegram', () => ({ notifyMarketDivergence: vi.fn() }))
+vi.mock('@/lib/services/telegram', () => ({ notifyMarketDivergence: vi.fn(), notifyMarketClosedWhileOpen: vi.fn() }))
 
 import {
   normalizeGammaMarket,
@@ -52,7 +53,7 @@ import {
 import { prisma } from '@/lib/prisma'
 import { embedText, embedAndStoreExternalMarket } from '@/lib/services/embedding'
 import { getLatestEvidenceEstimate } from '@/lib/services/context'
-import { notifyMarketDivergence } from '@/lib/services/telegram'
+import { notifyMarketClosedWhileOpen, notifyMarketDivergence } from '@/lib/services/telegram'
 
 /** Build a minimal fetch Response stand-in. */
 function jsonResponse(data: unknown, ok = true, status = 200) {
@@ -655,6 +656,97 @@ describe('syncLinkedMarkets', () => {
 
     expect(prisma.externalMarketPriceSnapshot.create).toHaveBeenCalledWith({
       data: { marketId: 'm1', probability: 68 },
+    })
+  })
+
+  describe('market closed while its forecast is still open (daatan#2369)', () => {
+    const resolveBy = new Date('2026-12-31T23:59:59Z')
+    const linked = (status: string, overrides: Record<string, unknown> = {}) => ({
+      id: 'p1',
+      claimText: 'Will X happen?',
+      slug: 'will-x-happen',
+      externalMarketInverted: false,
+      marketDivergenceAlertAt: null,
+      status,
+      resolveByDatetime: resolveBy,
+      ...overrides,
+    })
+    const closedRow = () => gammaRow({ closed: true, outcomePrices: '["0", "1"]' })
+
+    it('claims the flip once and alerts for each open forecast', async () => {
+      vi.mocked(prisma.externalMarket.findMany).mockResolvedValue([
+        {
+          id: 'm1', slug: 'will-x-happen', externalId: '0xabc', provider: 'POLYMARKET', resolved: false,
+          predictions: [linked('ACTIVE'), linked('PENDING', { id: 'p2', externalMarketInverted: true }), linked('RESOLVED_WRONG', { id: 'p3' })],
+        },
+      ] as never)
+      global.fetch = gammaFetchMock([], [closedRow()])
+
+      const result = await syncLinkedMarkets()
+
+      expect(result).toEqual({ synced: 1, failed: 0 })
+      expect(prisma.externalMarket.updateMany).toHaveBeenCalledWith({
+        where: { id: 'm1', resolved: false },
+        data: { resolved: true },
+      })
+      expect(notifyMarketClosedWhileOpen).toHaveBeenCalledTimes(2)
+      expect(notifyMarketClosedWhileOpen).toHaveBeenCalledWith(
+        { id: 'p1', claimText: 'Will X happen?', slug: 'will-x-happen', status: 'ACTIVE', resolveByDatetime: resolveBy },
+        expect.objectContaining({ provider: 'POLYMARKET', resolvedOutcome: 'No', inverted: false }),
+      )
+      expect(notifyMarketClosedWhileOpen).toHaveBeenCalledWith(
+        expect.objectContaining({ id: 'p2', status: 'PENDING' }),
+        expect.objectContaining({ resolvedOutcome: 'No', inverted: true }),
+      )
+    })
+
+    it('does not alert when another run already claimed the flip', async () => {
+      vi.mocked(prisma.externalMarket.findMany).mockResolvedValue([
+        { id: 'm1', slug: 'will-x-happen', externalId: '0xabc', provider: 'POLYMARKET', resolved: false, predictions: [linked('ACTIVE')] },
+      ] as never)
+      global.fetch = gammaFetchMock([], [closedRow()])
+      vi.mocked(prisma.externalMarket.updateMany).mockResolvedValueOnce({ count: 0 } as never)
+
+      await syncLinkedMarkets()
+
+      expect(notifyMarketClosedWhileOpen).not.toHaveBeenCalled()
+    })
+
+    it('stays quiet for a market already recorded as resolved', async () => {
+      vi.mocked(prisma.externalMarket.findMany).mockResolvedValue([
+        { id: 'm1', slug: 'will-x-happen', externalId: '0xabc', provider: 'POLYMARKET', resolved: true, predictions: [linked('ACTIVE')] },
+      ] as never)
+      global.fetch = gammaFetchMock([], [closedRow()])
+
+      await syncLinkedMarkets()
+
+      expect(prisma.externalMarket.updateMany).not.toHaveBeenCalled()
+      expect(notifyMarketClosedWhileOpen).not.toHaveBeenCalled()
+    })
+
+    it('neither claims nor alerts when every linked forecast is already resolved', async () => {
+      vi.mocked(prisma.externalMarket.findMany).mockResolvedValue([
+        { id: 'm1', slug: 'will-x-happen', externalId: '0xabc', provider: 'POLYMARKET', resolved: false, predictions: [linked('RESOLVED_CORRECT')] },
+      ] as never)
+      global.fetch = gammaFetchMock([], [closedRow()])
+
+      await syncLinkedMarkets()
+
+      expect(prisma.externalMarket.updateMany).not.toHaveBeenCalled()
+      expect(notifyMarketClosedWhileOpen).not.toHaveBeenCalled()
+    })
+
+    it('does not alert while the market is still open', async () => {
+      vi.mocked(prisma.externalMarket.findMany).mockResolvedValue([
+        { id: 'm1', slug: 'will-x-happen', externalId: '0xabc', provider: 'POLYMARKET', resolved: false, predictions: [linked('ACTIVE')] },
+      ] as never)
+      global.fetch = gammaFetchMock([])
+      vi.mocked(getLatestEvidenceEstimate).mockResolvedValue(null as never)
+
+      await syncLinkedMarkets()
+
+      expect(prisma.externalMarket.updateMany).not.toHaveBeenCalled()
+      expect(notifyMarketClosedWhileOpen).not.toHaveBeenCalled()
     })
   })
 

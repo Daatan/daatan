@@ -2,7 +2,7 @@ import { createLogger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { embedText, embedAndStoreExternalMarket } from '@/lib/services/embedding'
 import { getLatestEvidenceEstimate } from '@/lib/services/context'
-import { notifyMarketDivergence } from '@/lib/services/telegram'
+import { notifyMarketClosedWhileOpen, notifyMarketDivergence } from '@/lib/services/telegram'
 import { marketDivergenceBound, marketDivergenceGap } from '@/lib/market-display'
 import type { ExternalMarket, MarketProvider as MarketProviderEnum } from '@prisma/client'
 import { Prisma } from '@prisma/client'
@@ -825,6 +825,7 @@ export async function syncLinkedMarkets(): Promise<{ synced: number; failed: num
       slug: true,
       externalId: true,
       provider: true,
+      resolved: true,
       predictions: {
         select: {
           id: true,
@@ -835,6 +836,8 @@ export async function syncLinkedMarkets(): Promise<{ synced: number; failed: num
           confidence: true,
           claimDeadline: true,
           claimDirection: true,
+          status: true,
+          resolveByDatetime: true,
         },
       },
     },
@@ -854,6 +857,9 @@ export async function syncLinkedMarkets(): Promise<{ synced: number; failed: num
         log.warn({ marketId: cached.id, provider: cached.provider, slug: cached.slug }, 'Linked market not found at its provider')
         failed++
         continue
+      }
+      if (latest.closed && !cached.resolved) {
+        await alertClosedWhileOpen(cached, latest)
       }
       // Heal markets linked before backfill existed: a series with ≤1 point has
       // no provider history yet, so fill everything older than its first point.
@@ -916,6 +922,45 @@ export async function syncLinkedMarkets(): Promise<{ synced: number; failed: num
 
   log.info({ total: markets.length, synced, failed }, 'External-market sync complete')
   return { synced, failed }
+}
+
+/** Forecast statuses that still await resolution: published, or past deadline. */
+const OPEN_FORECAST_STATUSES = new Set(['ACTIVE', 'PENDING'])
+
+/**
+ * The market has just settled (closed at the provider, not yet `resolved` here).
+ * If a linked forecast is still open, tell an admin once: until it is resolved,
+ * anyone can commit on an answer that is already known (daatan#2369).
+ *
+ * The false → true flip is claimed atomically, like the divergence alert, so an
+ * overlapping run can't double-fire. This runs before the sync's snapshot write,
+ * whose `update` then sets the same `resolved: true`: the alert's facts don't
+ * depend on that write, and a failed write must not swallow a one-shot alert.
+ */
+async function alertClosedWhileOpen(
+  cached: {
+    id: string
+    provider: string
+    predictions?: { id: string; claimText: string; slug: string | null; externalMarketInverted: boolean; status: string; resolveByDatetime: Date }[]
+  },
+  latest: NormalizedMarket,
+): Promise<void> {
+  const open = (cached.predictions ?? []).filter((p) => OPEN_FORECAST_STATUSES.has(p.status))
+  if (open.length === 0) return
+
+  const claimed = await prisma.externalMarket.updateMany({
+    where: { id: cached.id, resolved: false },
+    data: { resolved: true },
+  })
+  if (claimed.count === 0) return
+
+  log.info({ marketId: cached.id, forecasts: open.map((p) => p.id) }, 'Linked market closed while forecasts are still open')
+  for (const p of open) {
+    notifyMarketClosedWhileOpen(
+      { id: p.id, claimText: p.claimText, slug: p.slug, status: p.status, resolveByDatetime: p.resolveByDatetime },
+      { provider: cached.provider, url: latest.url, resolvedOutcome: latest.resolvedOutcome, inverted: p.externalMarketInverted },
+    )
+  }
 }
 
 type DivergenceCandidate = {
