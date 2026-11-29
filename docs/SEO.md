@@ -133,9 +133,15 @@ It returns an empty sitemap unless `APP_ENV=production`, so staging is never sub
   (`lastModified` = `resolvedAt` for resolved forecasts). `/he/…` and `/ru/…` variants are
   listed only when a translation of the forecast exists in that language.
 - Public profiles with public activity (`/profile/[username]`) — weekly
-- Tags with at least one public **ACTIVE** forecast (`/tags/[slug]`) — daily. Same filter as
-  the tag page itself (`VISIBLE_TAG_PREDICTION_WHERE` in `src/lib/services/tag.ts`, daatan#2028),
-  so no sitemap entry lands on an empty tag page.
+- Tags with at least **3** public **ACTIVE** forecasts (`/tags/[slug]`), daily. The filter is
+  `VISIBLE_TAG_PREDICTION_WHERE` plus `MIN_INDEXABLE_TAG_FORECASTS` in
+  `src/lib/services/tag.ts` (daatan#2028, daatan#2379).
+  - The tag page uses the same threshold: below 3 it sets `noindex`.
+    - It keeps `follow` while the page lists any forecast.
+    - With none it sets `nofollow`.
+  - So every submitted tag is indexable.
+  - On 11-29 Google was dropping one- and two-forecast tag pages as thin. Those tags had 0
+    clicks in November (#2379).
 - Source pages (`/sources/[name]`) for every outlet on the public sources board, i.e. at least
   `SOURCE_LEADERBOARD_MIN_PREDICTIONS` scored forecasts (`getBoardOutlets()` in
   `src/lib/services/leaderboard-cached.ts`, daatan#2337) — weekly. The same check decides the
