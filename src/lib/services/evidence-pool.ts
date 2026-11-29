@@ -7,6 +7,7 @@ import { percentToStance, toClaimsDetail, type EnrichedOracleSource } from '@/li
 import type { EvidenceDispute, EvidencePoolArticle, ClaimArchetype, ClaimDirection, PredictionStatus } from '@prisma/client'
 import { getOracleConfig, oracleFetch } from '@/lib/services/oracleClient'
 import { claimArchetypeParam, claimDirectionParam, TRANSPORT_NULL_REASONS } from '@/lib/services/oracle'
+import { parseIngestResolutionResponse, parsePoolAggregateResponse, parseRetractResponse } from '@/lib/services/upstream-schemas'
 import { createLogger } from '@/lib/logger'
 import { withQuestionQuantity } from './question-quantity'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
@@ -999,7 +1000,7 @@ export async function retireLegacyNullRows(apply: boolean): Promise<{ matched: n
   return { matched: count }
 }
 
-interface PoolAggregateApiResponse {
+export interface PoolAggregateApiResponse {
   mean: number
   std: number
   ci_low: number
@@ -1317,7 +1318,13 @@ export async function recomputeFromPool(
     return { kind: 'unavailable' }
   }
 
-  const agg: PoolAggregateApiResponse = await res.json()
+  const agg = parsePoolAggregateResponse(await res.json().catch(() => undefined))
+  if (!agg) {
+    // A 2xx body that isn't JSON, or lacks what the mapping below reads (field paths logged by
+    // the validator). Same transient bucket as a non-2xx: the caller keeps its single run.
+    log.warn({ predictionId, status: res.status, reason: 'invalid_response' }, 'event=pool_recompute_failed')
+    return { kind: 'unavailable' }
+  }
   return {
     mean: agg.mean,
     std: agg.std,
@@ -1338,7 +1345,7 @@ export async function recomputeFromPool(
   }
 }
 
-interface IngestResolutionApiResponse {
+export interface IngestResolutionApiResponse {
   accepted: boolean
   already_ingested: boolean
   sources_recorded: number
@@ -1437,7 +1444,8 @@ export async function retractCredibilityFeedback(predictionId: string): Promise<
     log.error({ predictionId, status: res.status }, 'event=credibility_feedback_retract_failed')
     return { status: 'failed' }
   }
-  const retro = ((await res.json().catch(() => ({}))) ?? {}) as Record<string, unknown>
+  // Retro already removed the entry; a body that isn't an object only loses the log detail.
+  const retro = parseRetractResponse((await res.json().catch(() => ({}))) ?? {}) ?? {}
   log.info({ predictionId, ...retro }, 'event=credibility_feedback_retracted')
   return { status: 'ok', retro }
 }
@@ -1621,7 +1629,8 @@ export async function pushCredibilityFeedback(
     return
   }
 
-  const body: IngestResolutionApiResponse = await res.json()
+  // Retro already recorded the push; a body it can't be read from only loses the counts below.
+  const body = parseIngestResolutionResponse(await res.json().catch(() => undefined))
   log.info(
     {
       predictionId,
@@ -1630,9 +1639,9 @@ export async function pushCredibilityFeedback(
       usableSize: usable.length,
       authorSignalsSize: authorSignals.length,
       settlementPinned: settlementSnapshot !== null,
-      alreadyIngested: body.already_ingested,
-      sourcesRecorded: body.sources_recorded,
-      authorSignalsRecorded: body.author_signals_recorded,
+      alreadyIngested: body?.already_ingested,
+      sourcesRecorded: body?.sources_recorded,
+      authorSignalsRecorded: body?.author_signals_recorded,
     },
     'event=credibility_feedback_ingest',
   )

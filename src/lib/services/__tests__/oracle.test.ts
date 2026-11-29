@@ -850,3 +850,66 @@ describe('checkOracleHealth', () => {
     expect(mockLogOracleCall).toHaveBeenCalledWith(expect.objectContaining({ callType: 'HEALTH', status: 'ERROR' }))
   })
 })
+
+describe('response shape check (daatan#2386)', () => {
+  const fetchMock = vi.fn()
+  const isShapeWarning = (call: unknown[]) => call[1] === 'event=upstream_shape_mismatch'
+
+  beforeEach(() => {
+    fetchMock.mockReset()
+    mockLogOracleCall.mockClear()
+    mockLog.warn.mockClear()
+    vi.stubGlobal('fetch', fetchMock)
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('hands a valid /forecast body back as the very object retro sent', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => fullPayload })
+    const { forecast, failureClass } = await getOraculForecast('Q?')
+    expect(forecast).toBe(fullPayload)
+    expect(failureClass).toBeUndefined()
+    expect(mockLog.warn.mock.calls.filter(isShapeWarning)).toHaveLength(0)
+  })
+
+  it('classes a 2xx /forecast body it cannot read as oracle_http, never throwing', async () => {
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ ...fullPayload, sources: [{ ...sampleSources[0], stance: '0.6' }] }),
+    })
+    await expect(getOraculForecast('Q?')).resolves.toMatchObject({ forecast: null, logId: 'log-1', failureClass: 'oracle_http' })
+    expect(mockLogOracleCall).toHaveBeenCalledWith(
+      expect.objectContaining({ callType: 'FORECAST', status: 'ERROR', httpStatus: 200, failureReason: 'invalid_response' }),
+    )
+    const [warn] = mockLog.warn.mock.calls.filter(isShapeWarning)
+    expect(warn[0]).toMatchObject({ endpoint: 'oracle /forecast', issues: [expect.objectContaining({ path: 'sources.0.stance' })] })
+  })
+
+  it('accepts an author row retro scored with no outlet (outlet_name: null)', async () => {
+    const payload = {
+      authors: [{ id: 'A', author: 'A', outlet_name: null, brier_score: 0.2, skill_mu: 25, skill_sigma: 8, skill_conservative: 1, predictions: 4, articles: 4 }],
+      count: 1,
+    }
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => payload })
+    expect(await getAuthorShadowLeaderboard()).toBe(payload)
+  })
+
+  it('returns null and logs ERROR for an author board it cannot read', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ authors: 'none', count: 0 }) })
+    expect(await getAuthorShadowLeaderboard()).toBeNull()
+    expect(mockLogOracleCall).toHaveBeenCalledWith(
+      expect.objectContaining({ callType: 'LEADERBOARD', status: 'ERROR', failureReason: 'invalid_response' }),
+    )
+  })
+
+  it('fails the health gate on a body it cannot read, as it did on a bad status', async () => {
+    fetchMock.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ status: 200, version: 1 }) })
+    expect(await checkOracleHealth()).toBe(false)
+    expect(mockLogOracleCall).toHaveBeenCalledWith(
+      expect.objectContaining({ callType: 'HEALTH', status: 'ERROR', failureReason: 'invalid_response' }),
+    )
+  })
+})

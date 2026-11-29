@@ -17,7 +17,7 @@ vi.mock('@/env', () => ({
   },
 }))
 
-import { notifyNewsIndexerResolution, notifyNewsIndexerUnresolve } from '../news-indexer'
+import { notifyNewsIndexerResolution, notifyNewsIndexerUnresolve, searchNewsBefore } from '../news-indexer'
 
 function lastBody(fetchMock: ReturnType<typeof vi.fn>) {
   const [, init] = fetchMock.mock.calls.at(-1)!
@@ -79,6 +79,42 @@ describe('notifyNewsIndexerUnresolve', () => {
   ])('%s does not throw', async (_name, impl) => {
     vi.stubGlobal('fetch', vi.fn(impl))
 
+    expect(() => notifyNewsIndexerUnresolve('fc-1')).not.toThrow()
+    await new Promise((r) => setTimeout(r))
+  })
+})
+
+describe('response shape check (daatan#2386)', () => {
+  afterEach(() => vi.unstubAllGlobals())
+
+  const params = { q: 'coalition', before: new Date('2026-06-02T00:00:00Z'), limit: 5, minSimilarity: 0.5 }
+  // As news-indexer's search_before.py builds a row: `indexed_at` and `language` may be null.
+  const row = {
+    title: 'Coalition talks stall',
+    url: 'https://example.com/a',
+    snippet: '',
+    source: 'example',
+    language: null,
+    published_date: '2026-06-01',
+    published_at: '2026-06-01T09:30:00+00:00',
+    published_at_source: 'page',
+    indexed_at: null,
+    similarity: 0.81,
+  }
+
+  it('returns the rows news-indexer sent, untouched', async () => {
+    const rows = [row]
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => rows }))
+    expect(await searchNewsBefore(params)).toBe(rows)
+  })
+
+  it('rejects a body it cannot read, as it already rejects a non-OK answer', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ results: [row] }) }))
+    await expect(searchNewsBefore(params)).rejects.toThrow('news-indexer /search/before returned an unexpected shape')
+  })
+
+  it('an /unresolve body without clampedSources does not throw', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ reverted: 1 }) }))
     expect(() => notifyNewsIndexerUnresolve('fc-1')).not.toThrow()
     await new Promise((r) => setTimeout(r))
   })
