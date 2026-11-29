@@ -310,7 +310,7 @@ export default function ForecastDetailClient({
 
   // UTC-stable so the resolved-on date renders in the SSR HTML (crawlable) with
   // no hydration mismatch — see formatDisplayDate.
-  const formatDate = (date: string | Date) => formatDisplayDate(date)
+  const formatDate = (date: string | Date) => formatDisplayDate(date, locale)
 
   const handleApproveAction = async (status: 'ACTIVE' | 'VOID') => {
     if (!prediction) return
@@ -442,7 +442,7 @@ export default function ForecastDetailClient({
           <div className="flex items-center gap-3">
             {prediction.status !== 'ACTIVE' && (
               <span className={`px-3 py-1 rounded-full text-sm font-medium ${getStatusBadge(prediction.status)}`}>
-                {prediction.status.replace('_', ' ')}
+                {t(`statusBadge.${prediction.status}`)}
               </span>
             )}
 

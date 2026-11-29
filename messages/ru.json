@@ -253,7 +253,20 @@
     "numbersMarketClosed": "Рынок закрыт, это его итоговая цена.",
     "numbersMarketStale": "Не обновлялась больше {hours} часов.",
     "marketNotIdentical": "Это похожий рынок, а не тот же вопрос, что в прогнозе: формулировка, срок или правила разрешения могут отличаться, поэтому его цена показана только для сравнения.",
-    "marketInvertedWord": "перевёрнут"
+    "marketInvertedWord": "перевёрнут",
+    "tagsLabel": "Теги",
+    "tagsNone": "Нет",
+    "resolvedOnDate": "{date}",
+    "statusBadge": {
+      "DRAFT": "Черновик",
+      "ACTIVE": "Активен",
+      "PENDING": "Ожидает разрешения",
+      "PENDING_APPROVAL": "Ожидает одобрения",
+      "RESOLVED_CORRECT": "Разрешён: верно",
+      "RESOLVED_WRONG": "Разрешён: неверно",
+      "VOID": "Аннулирован",
+      "UNRESOLVABLE": "Неразрешимый"
+    }
   },
   "Forecasts": {
     "title": "Редактировать прогноз",
@@ -593,7 +606,22 @@
     "previousUpdates": "{count, plural, one {# предыдущее обновление} other {# предыдущих обновления}}",
     "previousUpdatesPlural": "{count, plural, one {# предыдущее обновление} few {# предыдущих обновления} many {# предыдущих обновлений} other {# предыдущих обновлений}}",
     "seeMore": "Показать больше",
-    "seeLess": "Показать меньше"
+    "seeLess": "Показать меньше",
+    "basedOn": "На основе",
+    "evidenceEstimate": "Оценка по новостям",
+    "oracleBadgeHint": "TruthMachine Oracle — откалиброванная оценка по многим источникам с доверительным интервалом",
+    "llmBadgeHint": "Запасной вариант LLM — точечная оценка, когда у Oracul нет пригодных источников",
+    "llmBadge": "Оценка LLM",
+    "articlesUsed": "{count, plural, one {# статья} few {# статьи} many {# статей} other {# статьи}}",
+    "reasoning": {
+      "newsIndexerMatch": "TruthMachine Oracle (новая подходящая статья)",
+      "calibrated": "TruthMachine Oracle (откалиброванная оценка по многим источникам)",
+      "adminRepublish": "TruthMachine Oracle (повторная публикация из пула администратором)",
+      "activeBackfill": "TruthMachine Oracle (досчёт активного прогноза)",
+      "initialEstimate": "Первоначальная оценка при создании прогноза",
+      "insufficientEvidence": "Недостаточно данных — собранные материалы не относятся к этому утверждению",
+      "insufficientRecent": "Недостаточно данных — свежие материалы не относятся к этому утверждению"
+    }
   },
   "sources": {
     "title": "Источники оценки по новостям",

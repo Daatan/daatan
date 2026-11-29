@@ -3,6 +3,9 @@ import { ExternalLink } from 'lucide-react'
 import { useTranslations } from 'next-intl'
 import type { Prediction } from './types'
 
+// `forecast.<outcome>` keys; any other stored value renders as-is.
+const OUTCOME_KEYS = new Set(['correct', 'wrong', 'void', 'unresolvable'])
+
 interface Props {
   prediction: Prediction
   formatDate: (date: string | Date) => string
@@ -17,9 +20,11 @@ export function ResolutionInfo({ prediction, formatDate }: Props) {
       <p className="text-cobalt-light mb-2">
         {t('resolvedAs')}{' '}
         <strong className={prediction.resolutionOutcome === 'wrong' ? 'text-red-600' : undefined}>
-          {prediction.resolutionOutcome}
+          {prediction.resolutionOutcome && OUTCOME_KEYS.has(prediction.resolutionOutcome)
+            ? t(prediction.resolutionOutcome)
+            : prediction.resolutionOutcome}
         </strong>{' '}
-        on {formatDate(prediction.resolvedAt)}
+        {t('resolvedOnDate', { date: formatDate(prediction.resolvedAt) })}
       </p>
       {prediction.resolutionNote && (
         <p className="text-sm text-blue-600">{prediction.resolutionNote}</p>

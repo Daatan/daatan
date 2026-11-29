@@ -12,7 +12,18 @@ written until the user explicitly picks. URL-prefixed pages (`/he`, `/ru`, `/eo`
 override both: `src/proxy.ts` (Next 16's renamed middleware) sets `<html lang>` from the prefix, and since #1738
 `request.ts` honours next-intl's `requestLocale` first, so the page's messages are loaded
 for the URL locale too (previously `/he/terms` etc. served English body text to anyone
-without a Hebrew browser).
+without a Hebrew browser). Since #2371 the root layout passes that URL locale explicitly
+to `getMessages`/`getTranslations` and its `NextIntlClientProvider`, so the site chrome
+(sidebar, skip link, cookie banner) follows the URL as well. Before that, a crawler or an
+English browser got English navigation around a Hebrew page.
+
+Dates on the forecast page go through `formatDisplayDate(date, locale)` /
+`formatDisplayDateTime(date, locale)` (`src/lib/utils/date.ts`), which render in SSR and must
+hydrate to the same text. `he` and `ru` use their own Intl format (Node and Chrome agree on
+it), pinned to UTC; `en` and `eo` keep `en-US`, because browsers ship no `eo` date data and
+would fall back to English on the client. `externalReasoning` is stored
+as English provenance text. `ContextTimeline` translates the fixed markers the server
+writes (`context.reasoning.*`) and shows free-text LLM reasoning as stored.
 
 ## Translation cache
 

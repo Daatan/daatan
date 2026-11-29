@@ -88,6 +88,25 @@ describe('ForecastDetailClient Translation', () => {
     } as Response)
   })
 
+  it('renders the status badge from the page locale (daatan#2371)', async () => {
+    const resolved = { ...basePrediction, status: 'RESOLVED_WRONG' }
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => resolved } as Response)
+    await act(async () => {
+      renderWithIntl(<ForecastDetailClient initialData={resolved as any} />, 'he')
+    })
+    expect(screen.getByText(heMessages.forecast.statusBadge.RESOLVED_WRONG)).toBeInTheDocument()
+    expect(screen.queryByText('RESOLVED WRONG')).toBeNull()
+  })
+
+  it('keeps the English status badge text unchanged', async () => {
+    const resolved = { ...basePrediction, status: 'RESOLVED_WRONG' }
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => resolved } as Response)
+    await act(async () => {
+      renderWithIntl(<ForecastDetailClient initialData={resolved as any} />, 'en')
+    })
+    expect(screen.getAllByText('RESOLVED WRONG').length).toBeGreaterThan(0)
+  })
+
   it('shows original text by default in English locale', async () => {
     await act(async () => {
       renderWithIntl(<ForecastDetailClient initialData={basePrediction as any} />, 'en')

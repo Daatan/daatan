@@ -253,7 +253,20 @@
     "numbersMarketClosed": "The market has closed; this is its final price.",
     "numbersMarketStale": "Not updated for more than {hours} hours.",
     "marketNotIdentical": "It is a related market, not the same question as this forecast: its wording, deadline or resolution rules may differ, so its price is shown for comparison only.",
-    "marketInvertedWord": "inverted"
+    "marketInvertedWord": "inverted",
+    "tagsLabel": "Tags",
+    "tagsNone": "None",
+    "resolvedOnDate": "on {date}",
+    "statusBadge": {
+      "DRAFT": "DRAFT",
+      "ACTIVE": "ACTIVE",
+      "PENDING": "PENDING",
+      "PENDING_APPROVAL": "PENDING APPROVAL",
+      "RESOLVED_CORRECT": "RESOLVED CORRECT",
+      "RESOLVED_WRONG": "RESOLVED WRONG",
+      "VOID": "VOID",
+      "UNRESOLVABLE": "UNRESOLVABLE"
+    }
   },
   "Forecasts": {
     "title": "Edit Forecast",
@@ -593,7 +606,22 @@
     "previousUpdates": "{count} previous update",
     "previousUpdatesPlural": "{count} previous updates",
     "seeMore": "See more",
-    "seeLess": "See less"
+    "seeLess": "See less",
+    "basedOn": "Based on",
+    "evidenceEstimate": "Evidence estimate",
+    "oracleBadgeHint": "TruthMachine Oracle — calibrated multi-source estimate with confidence interval",
+    "llmBadgeHint": "LLM fallback — single point estimate, used when Oracul has no usable sources",
+    "llmBadge": "LLM estimate",
+    "articlesUsed": "{count, plural, one {# article} other {# articles}}",
+    "reasoning": {
+      "newsIndexerMatch": "TruthMachine Oracle (news-indexer match)",
+      "calibrated": "TruthMachine Oracle (calibrated multi-source estimate)",
+      "adminRepublish": "TruthMachine Oracle (admin re-publish from pool)",
+      "activeBackfill": "TruthMachine Oracle (active-forecast backfill)",
+      "initialEstimate": "Initial estimate at forecast creation",
+      "insufficientEvidence": "Insufficient evidence — the gathered coverage does not bear on this claim",
+      "insufficientRecent": "Insufficient evidence — recent coverage does not bear on this claim"
+    }
   },
   "sources": {
     "title": "Sources behind the evidence estimate",

@@ -3,12 +3,13 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { Newspaper, ExternalLink, ChevronDown, Gavel } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import type { ContributingSource } from '@/lib/services/forecast-sources'
 import { canonicalKey } from '@/lib/utils/canonical-url'
 import { sourcePagePath } from '@/lib/utils/source-page'
 import { Avatar } from '@/components/Avatar'
 import { getSide, stanceProbYes, type Side } from '@/lib/source-vote'
+import { formatDisplayDate } from '@/lib/utils/date'
 
 /** Outlet cards shown per column before "Show all" (#2169). Columns are sorted by
  *  article count, so the cut keeps the outlets that carry most of the pool. */
@@ -48,12 +49,9 @@ function authorHref(s: ContributingSource): string | null {
     : null
 }
 
-/** Deterministic date (fixed locale + UTC) so SSR and client markup agree. */
-function fmtDate(iso: string | null): string | null {
-  if (!iso) return null
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return null
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+/** Deterministic date (page locale + UTC) so SSR and client markup agree. */
+function fmtDate(iso: string | null, locale: string): string | null {
+  return formatDisplayDate(iso, locale) || null
 }
 
 /**
@@ -121,6 +119,7 @@ type OutletGroup = {
  */
 export function ContributingSources({ sources }: { sources: ContributingSource[] }) {
   const t = useTranslations('sources')
+  const locale = useLocale()
   const [expanded, setExpanded] = useState<Record<Side, boolean>>({ yes: false, no: false, neutral: false })
 
   // One voter per article — dedupe by canonical URL (same key the merge service uses).
@@ -237,7 +236,7 @@ export function ContributingSources({ sources }: { sources: ContributingSource[]
   const ArticleRow = ({ s }: { s: ContributingSource }) => {
     const side = getSide(s.stance)
     const title = s.title || outletLabel(s)
-    const hint = [s.title, [s.author, fmtDate(s.publishedAt), originText(s.origin)].filter(Boolean).join(' · ')]
+    const hint = [s.title, [s.author, fmtDate(s.publishedAt, locale), originText(s.origin)].filter(Boolean).join(' · ')]
       .filter(Boolean)
       .join('\n')
     const profile = authorHref(s)
@@ -304,7 +303,7 @@ export function ContributingSources({ sources }: { sources: ContributingSource[]
     // Single-article outlet → a plain link showing the headline inline (no expand).
     if (g.articles.length === 1) {
       const s = g.articles[0]
-      const hint = [s.title, [s.author, fmtDate(s.publishedAt), originText(s.origin)].filter(Boolean).join(' · ')]
+      const hint = [s.title, [s.author, fmtDate(s.publishedAt, locale), originText(s.origin)].filter(Boolean).join(' · ')]
       .filter(Boolean)
       .join('\n')
       const profile = authorHref(s)

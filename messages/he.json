@@ -253,7 +253,20 @@
     "numbersMarketClosed": "השוק נסגר; זה המחיר הסופי שלו.",
     "numbersMarketStale": "לא עודכן יותר מ-{hours} שעות.",
     "marketNotIdentical": "זהו שוק קשור, לא אותה שאלה כמו בתחזית הזו: הניסוח, המועד או כללי ההכרעה עשויים להיות שונים, ולכן המחיר שלו מוצג להשוואה בלבד.",
-    "marketInvertedWord": "הפוך"
+    "marketInvertedWord": "הפוך",
+    "tagsLabel": "תגיות",
+    "tagsNone": "אין",
+    "resolvedOnDate": "ב-{date}",
+    "statusBadge": {
+      "DRAFT": "טיוטה",
+      "ACTIVE": "פעיל",
+      "PENDING": "ממתין להכרעה",
+      "PENDING_APPROVAL": "ממתין לאישור",
+      "RESOLVED_CORRECT": "הוכרע: נכון",
+      "RESOLVED_WRONG": "הוכרע: שגוי",
+      "VOID": "בוטל",
+      "UNRESOLVABLE": "לא ניתן להכרעה"
+    }
   },
   "Forecasts": {
     "title": "עריכת תחזית",
@@ -593,7 +606,22 @@
     "previousUpdates": "עדכון קודם אחד",
     "previousUpdatesPlural": "{count} עדכונים קודמים",
     "seeMore": "הצג עוד",
-    "seeLess": "הצג פחות"
+    "seeLess": "הצג פחות",
+    "basedOn": "מבוסס על",
+    "evidenceEstimate": "הערכה לפי הכתבות",
+    "oracleBadgeHint": "TruthMachine Oracle — הערכה מכוילת ממקורות רבים עם רווח סמך",
+    "llmBadgeHint": "גיבוי LLM — הערכה נקודתית אחת, כשלאורקל אין מקורות שמישים",
+    "llmBadge": "הערכת LLM",
+    "articlesUsed": "{count, plural, one {כתבה אחת} other {# כתבות}}",
+    "reasoning": {
+      "newsIndexerMatch": "TruthMachine Oracle (התאמת כתבה חדשה)",
+      "calibrated": "TruthMachine Oracle (הערכה מכוילת ממקורות רבים)",
+      "adminRepublish": "TruthMachine Oracle (פרסום מחדש מהמאגר על ידי מנהל)",
+      "activeBackfill": "TruthMachine Oracle (השלמה לתחזית פעילה)",
+      "initialEstimate": "הערכה ראשונית ביצירת התחזית",
+      "insufficientEvidence": "אין מספיק ראיות — הסיקור שנאסף אינו נוגע לטענה הזו",
+      "insufficientRecent": "אין מספיק ראיות — הסיקור האחרון אינו נוגע לטענה הזו"
+    }
   },
   "sources": {
     "title": "המקורות שמאחורי ההערכה לפי הכתבות",

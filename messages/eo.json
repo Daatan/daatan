@@ -253,7 +253,20 @@
     "numbersMarketClosed": "La merkato fermiĝis; jen ĝia fina prezo.",
     "numbersMarketStale": "Ne ĝisdatigita dum pli ol {hours} horoj.",
     "marketNotIdentical": "Ĝi estas rilata merkato, ne la sama demando kiel ĉi tiu prognozo: ĝia vortumo, limdato aŭ solvaj reguloj povas malsami, do ĝia prezo estas montrata nur por komparo.",
-    "marketInvertedWord": "inversigita"
+    "marketInvertedWord": "inversigita",
+    "tagsLabel": "Etikedoj",
+    "tagsNone": "Neniu",
+    "resolvedOnDate": "je {date}",
+    "statusBadge": {
+      "DRAFT": "Malneto",
+      "ACTIVE": "Aktiva",
+      "PENDING": "Atendas solvon",
+      "PENDING_APPROVAL": "Atendas aprobon",
+      "RESOLVED_CORRECT": "Solvita: ĝusta",
+      "RESOLVED_WRONG": "Solvita: erara",
+      "VOID": "Nuligita",
+      "UNRESOLVABLE": "Nesolvebla"
+    }
   },
   "Forecasts": {
     "title": "Redakti Prognozon",
@@ -593,7 +606,22 @@
     "previousUpdates": "{count} antaŭa ĝisdatigo",
     "previousUpdatesPlural": "{count} antaŭaj ĝisdatigoj",
     "seeMore": "Vidi pli",
-    "seeLess": "Vidi malpli"
+    "seeLess": "Vidi malpli",
+    "basedOn": "Surbaze de",
+    "evidenceEstimate": "Takso laŭ la novaĵoj",
+    "oracleBadgeHint": "TruthMachine Oracle — kalibrita takso el multaj fontoj kun fidintervalo",
+    "llmBadgeHint": "LLM-rezervo — unuopa punkta takso, uzata kiam Oracul ne havas uzeblajn fontojn",
+    "llmBadge": "LLM-takso",
+    "articlesUsed": "{count, plural, one {# artikolo} other {# artikoloj}}",
+    "reasoning": {
+      "newsIndexerMatch": "TruthMachine Oracle (nova kongrua artikolo)",
+      "calibrated": "TruthMachine Oracle (kalibrita takso el multaj fontoj)",
+      "adminRepublish": "TruthMachine Oracle (reeldono el la aro fare de administranto)",
+      "activeBackfill": "TruthMachine Oracle (kompletigo de aktiva prognozo)",
+      "initialEstimate": "Komenca takso ĉe la kreo de la prognozo",
+      "insufficientEvidence": "Nesufiĉa indico — la kolektita raportado ne rilatas al ĉi tiu aserto",
+      "insufficientRecent": "Nesufiĉa indico — la lastatempa raportado ne rilatas al ĉi tiu aserto"
+    }
   },
   "sources": {
     "title": "Fontoj malantaŭ la takso laŭ la novaĵoj",

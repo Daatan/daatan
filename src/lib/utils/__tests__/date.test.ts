@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { deadlineEndsAt, isDeadlineToday, formatDdmmyyyy, normalizeResolveByDatetime, parseDdmmyyyy, parseTime24 } from '../date'
+import { deadlineEndsAt, isDeadlineToday, formatDdmmyyyy, formatDisplayDate, formatDisplayDateTime, normalizeResolveByDatetime, parseDdmmyyyy, parseTime24 } from '../date'
 
 describe('formatDdmmyyyy', () => {
   it('converts YYYY-MM-DD to DD/MM/YYYY', () => {
@@ -150,5 +150,19 @@ describe('isDeadlineToday', () => {
   it('handles an exact-time deadline by its Israeli date', () => {
     expect(isDeadlineToday('2026-11-03T14:30:00.000Z', at('2026-11-03T06:00:00.000Z'))).toBe(true)
     expect(isDeadlineToday('2026-11-03T14:30:00.000Z', at('2026-11-02T06:00:00.000Z'))).toBe(false)
+  })
+})
+
+describe('formatDisplayDate / formatDisplayDateTime locale (daatan#2371)', () => {
+  const iso = '2026-10-11T13:42:00.000Z'
+  it('formats he and ru in their own language, pinned to UTC', () => {
+    expect(formatDisplayDate(iso, 'he')).toBe('11 באוק׳ 2026')
+    expect(formatDisplayDate(iso, 'ru')).toBe('11 окт. 2026 г.')
+    expect(formatDisplayDateTime(iso, 'ru')).toBe('11 окт. 2026 г., 13:42 UTC')
+  })
+  it('keeps en-US for English, no locale, and eo (browsers ship no eo date data)', () => {
+    for (const locale of ['en', undefined, 'eo']) {
+      expect(formatDisplayDate(iso, locale)).toBe('Oct 11, 2026')
+    }
   })
 })
