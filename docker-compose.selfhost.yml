@@ -20,6 +20,12 @@ services:
       context: .
       dockerfile: Dockerfile
       target: migrations
+      # Same args as `app`, so both targets share one builder stage (one
+      # `next build`). With different args compose ran two builds in parallel
+      # on the same .next/cache mount and Turbopack failed to initialise it.
+      args:
+        - DATABASE_URL=postgresql://daatan:${POSTGRES_PASSWORD}@postgres:5432/daatan
+        - NEXTAUTH_URL=${NEXTAUTH_URL}
     image: daatan-selfhost-migrate:local
     environment:
       - DATABASE_URL=postgresql://daatan:${POSTGRES_PASSWORD}@postgres:5432/daatan

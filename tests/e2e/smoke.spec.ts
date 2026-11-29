@@ -1,5 +1,7 @@
 import { test, expect } from '@playwright/test'
 
+test.use({ storageState: { cookies: [], origins: [] } })
+
 /**
  * Smoke tests — verify public pages load without crashing.
  * These run against a live dev/staging server and do not require auth.
@@ -14,12 +16,12 @@ test('home page loads', async ({ page }) => {
 
 test('sign-in page renders the Google button', async ({ page }) => {
   await page.goto('/auth/signin')
-  await expect(page.getByRole('button', { name: /continue with google/i })).toBeVisible()
+  await expect(page.getByRole('button', { name: /google/i })).toBeVisible()
 })
 
 test('sign-in page shows title', async ({ page }) => {
   await page.goto('/auth/signin')
-  await expect(page.getByRole('heading', { name: /welcome to daatan/i })).toBeVisible()
+  await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible()
 })
 
 test('unknown route returns a not-found response (no 500)', async ({ page }) => {

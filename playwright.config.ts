@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
-import path from 'path';
+
+// Set to run against an already-running instance (the nightly self-host
+// workflow's container) instead of booting `npm run start`.
+const externalBaseURL = process.env.PLAYWRIGHT_BASE_URL;
 
 export default defineConfig({
   testDir: './tests/e2e',
@@ -9,7 +12,7 @@ export default defineConfig({
   workers: process.env.CI ? 1 : undefined,
   reporter: process.env.CI ? 'github' : 'list',
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: externalBaseURL || 'http://localhost:3000',
     trace: 'on-first-retry',
   },
   projects: [
@@ -27,7 +30,7 @@ export default defineConfig({
       dependencies: ['setup'],
     },
   ],
-  webServer: {
+  webServer: externalBaseURL ? undefined : {
     command: 'npm run start',
     url: 'http://localhost:3000',
     reuseExistingServer: !process.env.CI,

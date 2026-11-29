@@ -24,8 +24,8 @@ test.describe('Express Forecast Flow — Routing', () => {
       // Expected for unauthenticated visitors — the redirect itself is correct
       expect(url).toContain('callbackUrl')
     } else {
-      // Authenticated — verify the create page renders
-      await expect(page.locator('h1')).toContainText('Create Forecast')
+      // Authenticated — verify the Express input renders
+      await expect(page.getByPlaceholder(/Describe your event OR paste/)).toBeVisible()
       // daatan#2067: Manual mode removed — no Express/Manual toggle
       await expect(page.getByRole('button', { name: 'Manual' })).toHaveCount(0)
     }
@@ -41,11 +41,9 @@ test.describe('Express Forecast Flow — Routing', () => {
       expect(url).toContain('callbackUrl')
     } else {
       // Authenticated — the wizard should be visible, NOT the express input
-      await expect(page.locator('h1')).toContainText('Create Forecast')
-
       // The ForecastWizard shows step indicators (Prediction, Outcome, Publish)
       // and should NOT show the mode toggle (Express/Manual buttons)
-      await expect(page.getByText('Prediction')).toBeVisible({ timeout: 5000 })
+      await expect(page.getByRole('button', { name: /^Prediction/ })).toBeVisible({ timeout: 5000 })
 
       // The express input textarea should NOT be visible
       await expect(
@@ -103,11 +101,8 @@ test.describe('Express Forecast Flow — localStorage Handoff', () => {
 
     // The wizard should show the pre-filled claim text from localStorage
     // (StepPrediction is step 2, shown first in express flow)
-    const claimInput = page.locator('#claimText, textarea[id="claimText"]')
-    if (await claimInput.isVisible()) {
-      const value = await claimInput.inputValue()
-      expect(value).toContain('E2E Test: Bitcoin will reach $100k')
-    }
+    // Retrying assertion: the import runs in an effect after hydration.
+    await expect(page.locator('#claimText')).toHaveValue(/E2E Test: Bitcoin will reach \$100k/)
 
     // localStorage should be cleared after loading
     const remaining = await page.evaluate(() =>

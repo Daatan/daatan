@@ -10,9 +10,9 @@ test.describe('authenticated flows', () => {
 
   test('user can navigate to create forecast', async ({ page }) => {
     await page.goto('/create');
-    // Wizard starts at Step 1 (News Anchor); claim input is on Step 2
-    await expect(page.getByRole('heading', { name: /news anchor/i })).toBeVisible();
-    await expect(page.getByRole('button', { name: /next/i })).toBeEnabled();
+    // /create is the Express input since #2068 removed the manual mode
+    await expect(page.getByPlaceholder(/describe your event or paste/i)).toBeVisible();
+    await expect(page.getByRole('button', { name: /generate forecast/i })).toBeVisible();
   });
 
   test('user can see notifications', async ({ page }) => {
@@ -22,6 +22,6 @@ test.describe('authenticated flows', () => {
 
   test('user can see their commitments', async ({ page }) => {
     await page.goto('/commitments');
-    await expect(page.getByRole('heading', { name: /my commitments/i })).toBeVisible();
+    await expect(page.getByRole('heading', { name: /commitment history/i })).toBeVisible();
   });
 });

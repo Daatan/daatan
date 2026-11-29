@@ -43,6 +43,8 @@ docker compose -f docker-compose.selfhost.yml up -d --build
 
 **Pass criteria:** `selfhost-smoke.sh` exits 0 — `/api/health` and `/api/health/auth` are green, migrations ran (no pending), the homepage returns 200.
 
+Runs nightly in CI: `.github/workflows/nightly-selfhost.yml` does this build → boot → smoke with a generated `.env`, then the Layer 2 automated slice against the same container (`PLAYWRIGHT_BASE_URL`), then `tests/e2e` with the app restarted as the SaaS edition.
+
 ---
 
 ## Layer 2 — Edition behavior (local, the core)

@@ -9,9 +9,13 @@ import { defineConfig, devices } from '@playwright/test'
  * the domain gate is exercised against Keycloak (Layer 3), not this spec.
  *
  *   npm run test:e2e:selfhost
+ *
+ * PLAYWRIGHT_BASE_URL points it at an already-running self-host instance
+ * instead (the nightly workflow's container) and skips the webServer.
  */
 const PORT = 3100
-const BASE = `http://localhost:${PORT}`
+const EXTERNAL_BASE = process.env.PLAYWRIGHT_BASE_URL
+const BASE = EXTERNAL_BASE || `http://localhost:${PORT}`
 
 export default defineConfig({
   testDir: './tests/e2e-selfhost',
@@ -32,7 +36,7 @@ export default defineConfig({
       dependencies: ['setup'],
     },
   ],
-  webServer: {
+  webServer: EXTERNAL_BASE ? undefined : {
     command: `npm run start -- -p ${PORT}`,
     url: BASE,
     // Always boot a fresh self-host server — never reuse a possibly-SaaS one.
