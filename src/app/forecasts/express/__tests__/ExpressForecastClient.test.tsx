@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { Activity } from 'react'
 import { render, screen, fireEvent, act } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
@@ -25,6 +25,16 @@ const renderWithIntl = (ui: React.ReactElement, caps = NO_MARKETS) =>
       <NextIntlClientProvider locale="en" messages={messages}>{ui}</NextIntlClientProvider>
     </CapabilitiesProvider>,
   )
+
+// The fixtures resolve on fixed dates (2026-12-31 and later), and Publish refuses a
+// date in the past, so the clock is pinned rather than real. Only Date is faked:
+// timers stay real, and the pinned clock still advances.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], shouldAdvanceTime: true, now: new Date('2026-11-29T12:00:00Z') })
+})
+afterEach(() => {
+  vi.useRealTimers()
+})
 
 describe('ExpressForecastClient', () => {
   beforeEach(() => {

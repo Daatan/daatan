@@ -161,7 +161,9 @@ const VALID_FORECAST_JSON = JSON.stringify({
   claimText: '🤖 Bitcoin will exceed $100k by end of Q3',
   detailsText: 'Based on recent trends.',
   outcomeType: 'BINARY',
-  resolveByDatetime: new Date(Date.now() + 60 * 24 * 60 * 60 * 1000).toISOString(),
+  // 60 days after the clock the tests pin (2026-02-20T12:00Z), not the real one: a
+  // real-clock date drifts out of the 365-day MAX_RESOLVE_DAYS window from 2026-12-22.
+  resolveByDatetime: new Date(Date.parse('2026-02-20T12:00:00Z') + 60 * 24 * 60 * 60 * 1000).toISOString(),
   resolutionRules: 'Check CMC price on resolution date.',
   tags: ['crypto', 'bitcoin'],
 })
