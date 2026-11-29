@@ -5,13 +5,16 @@ const m = vi.hoisted(() => ({
   findManyTranslations: vi.fn(),
   auth: vi.fn(),
   getCachedPredictionTranslation: vi.fn(),
+  getLocale: vi.fn(),
+  selfHosted: false,
 }))
 
 vi.mock('next/navigation', () => ({
   notFound: () => { throw new Error('NEXT_NOT_FOUND') },
   permanentRedirect: (url: string) => { throw new Error(`REDIRECT ${url}`) },
 }))
-vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key }))
+vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key, getLocale: m.getLocale }))
+vi.mock('@/lib/edition', () => ({ isSelfHosted: () => m.selfHosted }))
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     prediction: { findFirst: m.findFirst },
@@ -35,6 +38,7 @@ vi.mock('../ForecastDetailClient', () => ({ default: () => null }))
 import { generateMetadata as canonicalMetadata } from '../page'
 import { generateMetadata as localeMetadata } from '../../../[locale]/forecasts/[id]/page'
 import { homeMetadata, localeHomeMetadata, siteDefaultTitle } from '@/lib/home-metadata'
+import { homeV5Metadata } from '@/components/home-v5/meta'
 
 const CLAIM = 'Will the bridge open by June?'
 const SLUG = 'will-the-bridge-open-by-june'
@@ -80,12 +84,32 @@ describe('forecast page metadata — visibility rule', () => {
     vi.clearAllMocks()
     m.findManyTranslations.mockResolvedValue([])
     m.getCachedPredictionTranslation.mockResolvedValue({})
+    m.getLocale.mockResolvedValue('en')
+    m.selfHosted = false
   })
 
-  it('an unknown forecast gets the homepage metadata, noindexed', async () => {
+  const noindex = { index: false, follow: false }
+
+  it('an unknown forecast gets the landing-page metadata a first-time visitor sees at the root, noindexed', async () => {
     m.auth.mockResolvedValue(null)
     m.findFirst.mockResolvedValue(null)
-    const noindex = { index: false, follow: false }
+
+    expect(await routes[0][1]()).toEqual({ ...(await homeV5Metadata('en')), robots: noindex })
+    expect(await routes[1][1]()).toEqual({ ...(await homeV5Metadata('he')), robots: noindex })
+  })
+
+  it('the English route uses the negotiated locale, as the root does', async () => {
+    m.auth.mockResolvedValue(null)
+    m.findFirst.mockResolvedValue(null)
+    m.getLocale.mockResolvedValue('ru')
+
+    expect(await routes[0][1]()).toEqual({ ...(await homeV5Metadata('ru')), robots: noindex })
+  })
+
+  it('a self-hosted install keeps the feed homepage metadata, since its root is the feed', async () => {
+    m.selfHosted = true
+    m.auth.mockResolvedValue(null)
+    m.findFirst.mockResolvedValue(null)
 
     expect(await routes[0][1]()).toEqual({ ...homeMetadata(), title: { absolute: siteDefaultTitle() }, robots: noindex })
     expect(await routes[1][1]()).toEqual({ ...localeHomeMetadata('he'), robots: noindex })
