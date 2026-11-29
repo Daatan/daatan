@@ -1395,6 +1395,38 @@ export function notifyMarketDivergence(
   sendChannelNotification(msg, 'noisy')
 }
 
+/**
+ * A linked market just settled while its forecast is still open (daatan#2369).
+ * Until an admin resolves the forecast, anyone can commit on an answer that is
+ * already known. A hint, never an auto-resolve: the market's question or deadline
+ * can differ from the claim (daatan#2141).
+ */
+export function notifyMarketClosedWhileOpen(
+  prediction: { id: string; claimText: string; slug?: string | null; status: string; resolveByDatetime: Date },
+  market: { provider: string; url: string; resolvedOutcome: string | null; inverted: boolean },
+): void {
+  if (isDevEnv()) return
+
+  const venue = market.provider === 'KALSHI' ? 'Kalshi' : 'Polymarket'
+  const outcome = market.resolvedOutcome?.trim()
+  const side = /^yes$/i.test(outcome ?? '') ? 'YES' : /^no$/i.test(outcome ?? '') ? 'NO' : null
+  const claimSide = side && market.inverted ? (side === 'YES' ? 'NO' : 'YES') : side
+  const outcomeLine = !outcome
+    ? `${venue} closed the market without reporting an outcome.`
+    : claimSide
+      ? `${venue} settled <b>${escapeHtml(outcome)}</b>, which points to the claim's <b>${claimSide}</b>${market.inverted ? ' (inverted link)' : ''}.`
+      : `${venue} settled <b>${escapeHtml(outcome)}</b>.`
+  const msg = [
+    `🏁 <b>Linked market closed, forecast still open</b>`,
+    `"${truncate(prediction.claimText, 120)}"`,
+    outcomeLine,
+    `Forecast is ${prediction.status}, resolves by ${prediction.resolveByDatetime.toISOString().slice(0, 10)}. The market's question or deadline may differ from the claim, so check before resolving.`,
+    `<a href="${escapeHtml(market.url)}">Market →</a> · <a href="${forecastUrl(prediction)}">View forecast →</a>`,
+  ].join('\n')
+
+  sendChannelNotification(msg, 'noisy')
+}
+
 /** Daily fleet digest for the requote cron — only sent when something moved. */
 export function notifyRequoteSummary(s: {
   glided: number
