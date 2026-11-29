@@ -166,6 +166,9 @@ export interface LocalizedForecast {
   detailsText: string
   resolutionRules: string
   options: string[]
+  // #1885: the rules-strength hint, added by the express draft when the judge flags the
+  // rules. Null when its translation failed.
+  rulesStrength?: { yesTrigger: string; fixedRules: string } | null
 }
 
 /**
