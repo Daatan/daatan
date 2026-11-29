@@ -73,19 +73,29 @@ export function isDeadlineToday(deadline: string | Date, nowMs: number): boolean
   return israelDay(new Date(endsAt.getTime() - 1)) === israelDay(new Date(nowMs))
 }
 
-export function formatDisplayDate(date: string | Date | null | undefined): string {
+/**
+ * Site locale → Intl locale for the dates rendered in SSR and hydrated in the browser.
+ * Only locales whose data Node and Chrome agree on: Chrome ships no `eo` date data and falls
+ * back to en-US, so formatting `eo` on the server would mismatch on hydration. English keeps
+ * the `en-US` month-first format.
+ */
+export function intlLocale(locale: string | undefined): string {
+  return locale === 'he' || locale === 'ru' ? locale : 'en-US'
+}
+
+export function formatDisplayDate(date: string | Date | null | undefined, locale?: string): string {
   if (!date) return ''
   const d = typeof date === 'string' ? new Date(date) : date
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
+  return d.toLocaleDateString(intlLocale(locale), { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' })
 }
 
 /** Like {@link formatDisplayDate} but with the time of day; renders an explicit "UTC" suffix. */
-export function formatDisplayDateTime(date: string | Date | null | undefined): string {
+export function formatDisplayDateTime(date: string | Date | null | undefined, locale?: string): string {
   if (!date) return ''
   const d = typeof date === 'string' ? new Date(date) : date
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString('en-US', {
+  return d.toLocaleString(intlLocale(locale), {
     month: 'short',
     day: 'numeric',
     year: 'numeric',

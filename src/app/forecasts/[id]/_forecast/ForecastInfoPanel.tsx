@@ -1,7 +1,7 @@
 'use client'
 import Link from 'next/link'
 import { Calendar, Target, User } from 'lucide-react'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { UserLink } from '@/components/UserLink'
 import { RoleBadge } from '@/components/RoleBadge'
 import { formatDisplayDate, formatDisplayDateTime } from '@/lib/utils/date'
@@ -18,6 +18,7 @@ interface Props {
 
 export function ForecastInfoPanel({ prediction, variant = 'desktop', section = 'all' }: Props) {
   const t = useTranslations('forecast')
+  const locale = useLocale()
   const showDates = section !== 'tags'
   const showTags = section !== 'dates'
   // Mobile shows the two date cards side by side; below sm the half-width card
@@ -26,11 +27,11 @@ export function ForecastInfoPanel({ prediction, variant = 'desktop', section = '
   const dateCell = (date: string) =>
     variant === 'mobile' ? (
       <>
-        <span className="sm:hidden">{formatDisplayDate(date)}</span>
-        <span className="hidden sm:inline">{formatDisplayDateTime(date)}</span>
+        <span className="sm:hidden">{formatDisplayDate(date, locale)}</span>
+        <span className="hidden sm:inline">{formatDisplayDateTime(date, locale)}</span>
       </>
     ) : (
-      formatDisplayDateTime(date)
+      formatDisplayDateTime(date, locale)
     )
   const dateLabel = (shortKey: string, fullKey: string) =>
     variant === 'mobile' ? (
@@ -105,7 +106,7 @@ export function ForecastInfoPanel({ prediction, variant = 'desktop', section = '
           <div className={`${cardPadding} border border-navy-600 rounded-xl bg-navy-700 shadow-xs ${variant === 'mobile' ? 'col-span-2 sm:col-span-1' : ''}`}>
             <div className={`flex items-center gap-2 text-xs font-medium uppercase tracking-wide text-gray-400 ${labelMargin}`}>
               <Target className="w-3.5 h-3.5" />
-              Tags
+              {t('tagsLabel')}
             </div>
             <div className="flex flex-wrap gap-1">
               {prediction.tags && prediction.tags.length > 0 ? (
@@ -120,7 +121,7 @@ export function ForecastInfoPanel({ prediction, variant = 'desktop', section = '
                   </Link>
                 ))
               ) : (
-                <span className="text-gray-400 italic text-xs">None</span>
+                <span className="text-gray-400 italic text-xs">{t('tagsNone')}</span>
               )}
             </div>
           </div>

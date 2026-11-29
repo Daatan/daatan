@@ -4,7 +4,7 @@ import { useEffect, useState, useRef } from 'react'
 import Link from 'next/link'
 import { FileText, RefreshCw, Loader2, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react'
 import { toast } from 'react-hot-toast'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { createClientLogger } from '@/lib/client-logger'
 import { toError } from '@/lib/utils/error'
 import { formatDisplayDateTime } from '@/lib/utils/date'
@@ -14,6 +14,23 @@ import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks
 import { sourcePagePath } from '@/lib/utils/source-page'
 
 const log = createClientLogger('ContextTimeline')
+
+// externalReasoning is stored as English provenance text. The fixed markers the server
+// writes get a `context.reasoning.*` translation; free-text LLM reasoning renders as stored.
+const REASONING_KEYS: Record<string, string> = {
+  'TruthMachine Oracle (news-indexer match)': 'newsIndexerMatch',
+  'TruthMachine Oracle (calibrated multi-source estimate)': 'calibrated',
+  'TruthMachine Oracle (admin re-publish from pool)': 'adminRepublish',
+  'TruthMachine Oracle (active-forecast backfill)': 'activeBackfill',
+  'Initial estimate at forecast creation': 'initialEstimate',
+  'Insufficient evidence — the gathered coverage does not bear on this claim': 'insufficientEvidence',
+  'Insufficient evidence — recent coverage does not bear on this claim': 'insufficientRecent',
+}
+
+function reasoningLabel(reasoning: string, t: (key: string) => string): string {
+  const key = REASONING_KEYS[reasoning]
+  return key ? t(`reasoning.${key}`) : reasoning
+}
 
 // Mobile's default preview aims for roughly one sentence — just enough for a
 // quick read before "See more" — so the forecasting/commitment area is
@@ -176,6 +193,7 @@ export default function ContextTimeline({
   const [hasFetched, setHasFetched] = useState(hasInitialSnapshots)
   const { aiResearch } = useCapabilities()
   const t = useTranslations('context')
+  const locale = useLocale()
 
   const TIMING_KEY = 'daatan:context-timings'
   const TIMING_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -318,7 +336,7 @@ export default function ContextTimeline({
 
   // UTC-stable so snapshot timestamps render in the SSR HTML without a hydration
   // mismatch (the timeline is prefetched for SEO).
-  const formatDate = (dateStr: string) => formatDisplayDateTime(dateStr)
+  const formatDate = (dateStr: string) => formatDisplayDateTime(dateStr, locale)
 
   const previousSnapshots = snapshots.slice(1)
 
@@ -413,7 +431,7 @@ export default function ContextTimeline({
             {/* News anchor */}
             {newsAnchor && (
               <div className="mt-3 pt-3 border-t border-navy-600">
-                <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">Based on</p>
+                <p className="text-xs font-medium text-gray-400 uppercase tracking-wide mb-1">{t('basedOn')}</p>
                 <a
                   href={newsAnchor.url}
                   target="_blank"
@@ -439,7 +457,7 @@ export default function ContextTimeline({
               return (
                 <div className="mt-3 pt-3 border-t border-navy-600">
                   <div className="flex items-center gap-2 mb-1">
-                    <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">Evidence estimate</p>
+                    <p className="text-xs font-medium text-gray-400 uppercase tracking-wide">{t('evidenceEstimate')}</p>
                     <span
                       className={
                         isOracle
@@ -447,12 +465,10 @@ export default function ContextTimeline({
                           : 'text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-sm bg-gray-500/15 text-gray-400 border border-gray-500/30'
                       }
                       title={
-                        isOracle
-                          ? 'TruthMachine Oracle — calibrated multi-source estimate with confidence interval'
-                          : 'LLM fallback — single point estimate, used when Oracul has no usable sources'
+                        isOracle ? t('oracleBadgeHint') : t('llmBadgeHint')
                       }
                     >
-                      {isOracle ? 'Oracul' : 'LLM estimate'}
+                      {isOracle ? 'Oracul' : t('llmBadge')}
                     </span>
                     {oracle?.settled && (
                       <span
@@ -488,8 +504,8 @@ export default function ContextTimeline({
                   })()}
                   {latest.externalReasoning && (
                     <p className="text-xs text-gray-400 mt-1 leading-relaxed">
-                      {latest.externalReasoning}
-                      {oracle && ` · ${oracle.articlesUsed} article${oracle.articlesUsed === 1 ? '' : 's'}`}
+                      {reasoningLabel(latest.externalReasoning, t)}
+                      {oracle && ` · ${t('articlesUsed', { count: oracle.articlesUsed })}`}
                     </p>
                   )}
                 </div>

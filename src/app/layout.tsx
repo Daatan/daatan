@@ -124,10 +124,12 @@ export default async function RootLayout({
   // see the correct <html lang> on /he and /ru pages.
   const headersList = await headers()
   const urlLocale = localeFromPathname(headersList.get('x-pathname'))
-  const cookieLocale = (await getLocale()) as Locale
-  const locale: Locale = urlLocale ?? cookieLocale
-  const messages = await getMessages()
-  const t = await getTranslations('common')
+  const locale: Locale = urlLocale ?? ((await getLocale()) as Locale)
+  // The chrome (sidebar, skip link, cookie banner) must follow the URL too: without an
+  // explicit locale these resolve through the cookie / Accept-Language, so a crawler or an
+  // English browser on /he got English navigation around a Hebrew page (daatan#2371).
+  const messages = await getMessages({ locale })
+  const t = await getTranslations({ locale, namespace: 'common' })
   // APP_ENV, not NEXT_PUBLIC_ENV: staging runs the same promoted Docker image
   // as production, so this must read the runtime instance var — see src/env.ts.
   const isStaging = env.APP_ENV === 'staging'
@@ -143,7 +145,7 @@ export default async function RootLayout({
           {t('skipToContent')}
         </a>
         <GoogleAnalytics measurementId={gaMeasurementId} isStaging={isStaging} />
-        <NextIntlClientProvider messages={messages}>
+        <NextIntlClientProvider locale={locale} messages={messages}>
           <CapabilitiesProvider value={getCapabilities()}>
           <BrandingProvider value={getBranding()}>
           <SessionWrapper>
