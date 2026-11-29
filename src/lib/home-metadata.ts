@@ -1,4 +1,7 @@
 import type { Metadata } from 'next'
+import { getLocale } from 'next-intl/server'
+import { homeV5Metadata } from '@/components/home-v5/meta'
+import { isSelfHosted } from '@/lib/edition'
 import { getAppName, getAppUrl } from '@/lib/branding'
 import { ogLocale } from '@/lib/og-locale'
 import { globalKeywords } from '@/lib/forecast-seo'
@@ -75,11 +78,18 @@ export function localeHomeMetadata(locale: string): Metadata {
 }
 
 /**
- * A forecast page the visitor may not view, or one that doesn't exist: the homepage's
- * metadata, noindex, so the two cases look the same. `/forecasts/[id]` also overrides the
- * title its `forecasts/layout.tsx` would otherwise set.
+ * A forecast page the visitor may not view, or one that doesn't exist: noindex, with the
+ * metadata the site root shows a first-time visitor, so the two cases look the same and a
+ * shared link previews like the site's landing page (daatan#2218). That is the home-v5 page,
+ * in the route's locale (the English route negotiates one, as `/home` does). A self-hosted
+ * install never serves home-v5 at the root (`src/lib/first-visit.ts`), and its copy carries
+ * Daatan's brand, so there it stays the feed's. Every title here is absolute, overriding the
+ * one `forecasts/layout.tsx` would set.
  */
-export function unavailableForecastMetadata(locale?: string): Metadata {
-  if (locale) return { ...localeHomeMetadata(locale), robots: NOINDEX }
-  return { ...homeMetadata(), title: { absolute: siteDefaultTitle() }, robots: NOINDEX }
+export async function unavailableForecastMetadata(locale?: string): Promise<Metadata> {
+  if (isSelfHosted()) {
+    if (locale) return { ...localeHomeMetadata(locale), robots: NOINDEX }
+    return { ...homeMetadata(), title: { absolute: siteDefaultTitle() }, robots: NOINDEX }
+  }
+  return { ...(await homeV5Metadata(locale ?? (await getLocale()))), robots: NOINDEX }
 }

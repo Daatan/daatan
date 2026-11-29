@@ -25,9 +25,10 @@ DAATAN", daatan#2060); `og:title` / `twitter:title` add the brand explicitly. Pr
 daatan#2194).
 
 A forecast the visitor may not view (`isForecastViewableByVisitor`, `src/lib/forecast-visibility.ts`)
-gets the same metadata as an unknown id: the feed homepage's title, description and canonical
-(`unavailableForecastMetadata`, `src/lib/home-metadata.ts`; the locale route uses `/<locale>`'s),
-plus `noindex`. Its `opengraph-image` checks as an anonymous visitor, since unfurlers send no
+gets the same metadata as an unknown id: the site root's landing-page (home-v5) title,
+description and canonical in the route's locale, as a first-time visitor sees them, plus `noindex`
+(`unavailableForecastMetadata`, `src/lib/home-metadata.ts`). A self-hosted install, whose root is
+the feed, gets the feed's instead. Its `opengraph-image` checks as an anonymous visitor, since unfurlers send no
 session, and renders the site card for anything that is not publicly viewable.
 
 **Metadata placement (`htmlLimitedBots`, daatan#2055).** Routes with a `loading.tsx`
