@@ -1,7 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { render as rtlRender, screen } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
 import ProbabilityChart, { AiDot, tsWindowToIndices, buildMarketSeries, buildPanelSeries, panelKey } from '../ProbabilityChart'
 import { communityProbability } from '@/lib/forecast-math'
+import enMessages from '../../../../messages/en.json'
+
+const IntlWrapper = ({ children }: { children: React.ReactNode }) => (
+  <NextIntlClientProvider locale="en" messages={enMessages}>
+    {children}
+  </NextIntlClientProvider>
+)
+const render = (ui: React.ReactElement) => rtlRender(ui, { wrapper: IntlWrapper })
 
 // Captures the `data` array reference handed to recharts' LineChart on each render,
 // so tests can assert referential stability without poking at recharts' internal
@@ -413,5 +422,28 @@ describe('chart data referential stability (recharts Brush reset regression)', (
     expect(capturedDataRefs).toHaveLength(2)
     expect(capturedDataRefs[1]).not.toBe(capturedDataRefs[0])
     expect((capturedDataRefs[1] as unknown[]).length).toBeGreaterThan((capturedDataRefs[0] as unknown[]).length)
+  })
+})
+
+describe('ProbabilityChart locale (daatan#2371)', () => {
+  it('renders its heading and legend in the page language', async () => {
+    const heMessages = (await import('../../../../messages/he.json')).default
+    rtlRender(
+      <NextIntlClientProvider locale="he" messages={heMessages}>
+        <ProbabilityChart
+          commitments={[
+            commitment('2026-06-01', true),
+            commitment('2026-06-02', false),
+            commitment('2026-06-03', true),
+          ]}
+          snapshots={[]}
+          outcomeType="BINARY"
+          options={[]}
+        />
+      </NextIntlClientProvider>,
+    )
+    expect(screen.getByText(heMessages.forecast.probabilityOverTime)).toBeInTheDocument()
+    expect(screen.queryByText(HEADING)).toBeNull()
+    expect(screen.queryByText('Community')).toBeNull()
   })
 })

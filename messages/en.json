@@ -267,7 +267,9 @@
       "VOID": "VOID",
       "UNRESOLVABLE": "UNRESOLVABLE"
     },
-    "shareForecast": "Share forecast"
+    "shareForecast": "Share forecast",
+    "probabilityOverTime": "Probability over time",
+    "legendAiOracul": "AI (Oracul)"
   },
   "Forecasts": {
     "title": "Edit Forecast",
