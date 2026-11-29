@@ -41,15 +41,17 @@ export function isForecastViewableByVisitor(
   return true
 }
 
+/** `visibleForecastWhere` for an anonymous visitor, for pages that render the same for everyone. */
+export function publishedForecastWhere(): Prisma.PredictionWhereInput {
+  return { isPublic: true, status: { notIn: [...UNPUBLISHED_STATUSES] } }
+}
+
 /**
  * The same rule as `isForecastViewableByVisitor`, as a Prisma filter for list queries.
  * `undefined` for privileged visitors: they see every forecast.
  */
 export function visibleForecastWhere(visitor: VisitorContext): Prisma.PredictionWhereInput | undefined {
   if (isPrivilegedVisitor(visitor)) return undefined
-  const published: Prisma.PredictionWhereInput = {
-    isPublic: true,
-    status: { notIn: [...UNPUBLISHED_STATUSES] },
-  }
+  const published = publishedForecastWhere()
   return visitor.userId ? { OR: [{ authorId: visitor.userId }, published] } : published
 }

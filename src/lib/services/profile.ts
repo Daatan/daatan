@@ -3,6 +3,7 @@ import { ensureTagRatingsSeeded } from '@/lib/services/tag-ratings'
 import { withDisplayHeadlines } from '@/lib/services/headline-revisions'
 import type { Prediction } from '@/components/forecasts/ForecastCard'
 import { ORACUL_SOURCE } from '@/lib/services/ai-source'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
 const DECAY = 0.95
 export const PAGE_SIZE = 20
@@ -313,11 +314,9 @@ export async function loadProfileTab({
   tab: ProfileTab
   page: number
 }): Promise<ProfileTabResult> {
-  // A public profile lists only published forecasts: a draft is flagged isPublic by default but
-  // its page 404s for everyone but its author and admins (forecast-visibility.ts), #2301.
-  const publicFilter = isPublic
-    ? { isPublic: true as const, status: { notIn: ['DRAFT' as const, 'PENDING_APPROVAL' as const] } }
-    : {}
+  // Someone else's profile lists what an anonymous visitor may view, whoever is looking (#2301).
+  // Your own profile is unfiltered: it lists all your commitments, whatever their forecast's state.
+  const publicFilter = isPublic ? publishedForecastWhere() : {}
   const predTagFilter = selectedTag ? { tags: { some: { slug: selectedTag } } } : {}
   const skip = (Math.max(1, page) - 1) * PAGE_SIZE
 

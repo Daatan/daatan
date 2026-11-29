@@ -414,6 +414,32 @@ describe('loadProfileTab', () => {
     expect(mockPredictionFindMany.mock.calls[0][0].where).not.toHaveProperty('status')
   })
 
+  // Someone else's profile lists what an anonymous visitor may view, whoever is looking;
+  // your own profile applies no visibility filter (#2218).
+  describe('visibility filter', () => {
+    const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
+    const tags = { tags: { some: { slug: 'politics' } } }
+
+    beforeEach(() => {
+      mockCount.mockResolvedValue(0)
+      mockPredictionFindMany.mockResolvedValue([])
+      mockCommitmentFindMany.mockResolvedValue([])
+    })
+
+    it.each([
+      ["someone else's profile", true, published],
+      ['your own profile', false, {}],
+    ] as const)('%s', async (_label, isPublic, filter) => {
+      await loadProfileTab({ userId: 'u1', isPublic, selectedTag: 'politics', tab: 'created', page: 1 })
+      expect(mockCount.mock.calls[0][0].where).toEqual({ authorId: 'u1', ...filter, ...tags })
+      expect(mockCount.mock.calls[1][0].where).toEqual({ userId: 'u1', prediction: { ...filter, ...tags } })
+      expect(mockPredictionFindMany.mock.calls[0][0].where).toEqual({ authorId: 'u1', ...filter, ...tags })
+
+      await loadProfileTab({ userId: 'u1', isPublic, selectedTag: 'politics', tab: 'participated', page: 1 })
+      expect(mockCommitmentFindMany.mock.calls[0][0].where).toEqual({ userId: 'u1', prediction: { ...filter, ...tags } })
+    })
+  })
+
   it('returns participated items on participated tab', async () => {
     mockCount.mockResolvedValue(5)
     const fakeCommitment = {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isForecastViewableByVisitor, visibleForecastWhere } from '../forecast-visibility'
+import { isForecastViewableByVisitor, publishedForecastWhere, visibleForecastWhere } from '../forecast-visibility'
 
 const baseForecast = {
   isPublic: true,
@@ -66,6 +66,7 @@ describe('visibleForecastWhere', () => {
 
   it('limits an anonymous visitor to public, published forecasts', () => {
     expect(visibleForecastWhere({})).toEqual(published)
+    expect(publishedForecastWhere()).toEqual(published)
   })
 
   it('adds the signed-in user\'s own forecasts', () => {

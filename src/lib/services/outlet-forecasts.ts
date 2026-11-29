@@ -4,11 +4,11 @@ import { CURRENT_VERSION_ONLY } from '@/lib/services/evidence-pool'
 import { approvedCutoffs, isScorableReading } from '@/lib/services/outcome-cutoff'
 import { stanceToPercent } from '@/lib/services/oracle-snapshot'
 import { getCachedClaimTranslations } from '@/lib/services/translation'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 import { articleDay, forecastState, runningTrend, type OutletForecastRow } from '@/lib/utils/outlet-forecasts'
 
 const log = createLogger('outlet-forecasts')
 
-const HIDDEN_STATUSES = ['DRAFT', 'PENDING_APPROVAL'] as const
 const RESOLVED_STATUSES: ReadonlySet<string> = new Set(['RESOLVED_CORRECT', 'RESOLVED_WRONG'])
 
 /** Mean lean of the articles that may count as calls before `cutoff`: published before it, by
@@ -38,7 +38,7 @@ export async function getPublicForecastLinks(ids: string[], locale: string): Pro
   if (unique.length === 0) return new Map()
   const [forecasts, translated] = await Promise.all([
     prisma.prediction.findMany({
-      where: { id: { in: unique }, isPublic: true, status: { notIn: [...HIDDEN_STATUSES] } },
+      where: { id: { in: unique }, ...publishedForecastWhere() },
       select: { id: true, slug: true, claimText: true, status: true },
     }),
     getCachedClaimTranslations(unique, locale),
@@ -69,7 +69,7 @@ export async function getOutletForecastRows(name: string, domains: string[], loc
         status: 'COMPLETE',
         stance: { not: null },
         OR: [{ source: { in: domains } }, { outletName: name }],
-        prediction: { isPublic: true, status: { notIn: [...HIDDEN_STATUSES] } },
+        prediction: publishedForecastWhere(),
       },
       select: { predictionId: true, stance: true, publishedDate: true, settled: true, addedAt: true },
     })

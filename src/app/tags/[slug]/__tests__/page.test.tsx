@@ -99,5 +99,6 @@ describe('tags/[slug] page', () => {
 
     await expect(TagPage({ params, searchParams })).resolves.toBeTruthy()
     expect(mockNotFound).not.toHaveBeenCalled()
+    expect(mockListForecasts.mock.calls[0][0].where).toEqual({ status: 'ACTIVE', isPublic: true, tags: { some: { id: 't1' } } })
   })
 })

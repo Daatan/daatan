@@ -7,6 +7,7 @@ import { aiSourceFromSnapshot, type AiSource } from '@/lib/services/ai-source'
 import { createLogger } from '@/lib/logger'
 import type { ServiceResult } from '@/lib/types/service'
 import { marketDisplayProbability } from '@/lib/market-display'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
 const log = createLogger('commitment-service')
 
@@ -469,7 +470,7 @@ export async function getRecentActivity(limit: number) {
   return prisma.commitment.findMany({
     where: {
       user: { isPublic: true },
-      prediction: { isPublic: true },
+      prediction: publishedForecastWhere(),
     },
     include: {
       user: { select: { id: true, name: true, username: true, image: true, rs: true, eloRating: true } },

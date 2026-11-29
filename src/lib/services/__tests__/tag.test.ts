@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
-import { getTagBySlug, getVisibleTagPredictionCount } from '@/lib/services/tag'
+import { getTagBySlug, getVisibleTagPredictionCount, VISIBLE_TAG_PREDICTION_WHERE } from '@/lib/services/tag'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 
 const { mockFindUnique, mockCount } = vi.hoisted(() => ({
   mockFindUnique: vi.fn(),
@@ -54,5 +55,23 @@ describe('getVisibleTagPredictionCount', () => {
     expect(mockCount).toHaveBeenCalledWith({
       where: { status: 'ACTIVE', isPublic: true, tags: { some: { id: 'tag1' } } },
     })
+  })
+})
+
+// Narrower than the shared rule on purpose (ACTIVE only): everything a tag page lists is
+// viewable by an anonymous visitor (#2218).
+describe('VISIBLE_TAG_PREDICTION_WHERE', () => {
+  it('matches only forecasts an anonymous visitor may view', () => {
+    const statuses = ['DRAFT', 'PENDING_APPROVAL', 'ACTIVE', 'PENDING', 'RESOLVED_CORRECT', 'RESOLVED_WRONG', 'VOID', 'UNRESOLVABLE']
+    const matched: string[] = []
+    for (const status of statuses) {
+      for (const isPublic of [true, false]) {
+        const f = { status, isPublic, authorId: 'author-1' }
+        if (f.status !== VISIBLE_TAG_PREDICTION_WHERE.status || f.isPublic !== VISIBLE_TAG_PREDICTION_WHERE.isPublic) continue
+        matched.push(status)
+        expect(isForecastViewableByVisitor(f, {})).toBe(true)
+      }
+    }
+    expect(matched).toEqual(['ACTIVE'])
   })
 })

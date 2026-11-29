@@ -9,6 +9,7 @@ import type { ProfileTab } from '@/lib/services/profile'
 import { JsonLd } from '@/components/JsonLd'
 import { getAppUrl } from '@/lib/branding'
 import { isDaatanAccount } from '@/lib/daatan-account'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
 
 const VALID_TABS: ProfileTab[] = ['created', 'participated', 'resolved']
@@ -35,8 +36,8 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
       isPublic: true,
       _count: {
         select: {
-          predictions: { where: { isPublic: true } },
-          commitments: { where: { prediction: { isPublic: true } } },
+          predictions: { where: publishedForecastWhere() },
+          commitments: { where: { prediction: publishedForecastWhere() } },
         },
       },
     },
@@ -134,20 +135,13 @@ async function loadPublicProfile({ id, selectedTag, tab, page }: { id: string; s
       notFound()
     }
 
+    const committed = { ...publishedForecastWhere(), commitments: { some: { userId: user.id } } }
     const userTagsRaw = await prisma.tag.findMany({
-      where: {
-        predictions: {
-          some: { commitments: { some: { userId: user.id } } },
-        },
-      },
+      where: { predictions: { some: committed } },
       select: {
         name: true,
         slug: true,
-        _count: {
-          select: {
-            predictions: { where: { commitments: { some: { userId: user.id } } } },
-          },
-        },
+        _count: { select: { predictions: { where: committed } } },
       },
     })
     const userTags = userTagsRaw
