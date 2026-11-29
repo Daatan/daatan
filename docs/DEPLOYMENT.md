@@ -276,7 +276,16 @@ nginx pairs this with a `page_limit` zone on `location /` of daatan.com and
 elections.daatan.com (`infra/nginx/nginx-prod-ssl.conf`: 120 r/m, burst 200, 429 on
 excess; `/_next/static/` is outside the budget). A backup-file scanner sent 4 078
 requests in 3 min on 2026-09-04, each a full root-layout render of a 404, and that was
-the burst behind one of the kills.
+the burst behind one of the kills. Credentials sign-in
+(`location = /api/auth/callback/credentials`) has its own `signin_limit` zone: 10 r/m
+per IP, burst 5, 429 on excess.
+
+nginx config changes go live with the next deploy of that environment (staging: merge
+to `main`, which wakes the box; prod: a `v*` tag). `deploy.yml` downloads the env's
+`infra/nginx/*-ssl.conf` at the deployed commit over the bind-mounted file and runs
+`nginx -t && nginx -s reload || true`, so a config that fails `nginx -t` is skipped
+silently and the old one keeps serving. Run `nginx -t` on a changed config before
+merging (`scripts/verify-nginx-config.sh` covers `nginx-ssl.conf` only).
 
 **Swap (proposal 2)**: `terraform/ec2.tf`'s prod `user_data` now provisions a 2 GiB
 swapfile on first boot — a shock absorber, not a leak fix, so `prod-ec2-swap-high`

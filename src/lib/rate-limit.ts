@@ -4,18 +4,20 @@ import type { NextRequest } from 'next/server'
 interface Entry {
   count: number
   windowStart: number
+  windowMs: number
 }
 
 const store = new Map<string, Entry>()
 
-// Evict stale entries every 10 minutes to prevent unbounded growth
+// Every 10 minutes, evict entries older than twice their own window to prevent
+// unbounded growth (callers use windows from one minute to one hour).
 let lastEvict = Date.now()
-function maybeEvict(windowMs: number) {
+function maybeEvict() {
   const now = Date.now()
   if (now - lastEvict < 10 * 60_000) return
   lastEvict = now
   for (const [key, entry] of store.entries()) {
-    if (now - entry.windowStart > windowMs * 2) store.delete(key)
+    if (now - entry.windowStart > entry.windowMs * 2) store.delete(key)
   }
 }
 
@@ -25,11 +27,11 @@ export function checkRateLimit(
   windowMs: number,
 ): { allowed: boolean; remaining: number; resetAt: number } {
   const now = Date.now()
-  maybeEvict(windowMs)
+  maybeEvict()
 
   const entry = store.get(key)
   if (!entry || now - entry.windowStart >= windowMs) {
-    store.set(key, { count: 1, windowStart: now })
+    store.set(key, { count: 1, windowStart: now, windowMs })
     return { allowed: true, remaining: maxRequests - 1, resetAt: now + windowMs }
   }
 
@@ -62,6 +64,11 @@ export function clientIp(request: NextRequest): string {
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     'unknown'
   )
+}
+
+/** Forget one key's count, e.g. once the guarded action has succeeded. */
+export function clearRateLimit(key: string): void {
+  store.delete(key)
 }
 
 /** Clear all rate-limit state. For use in tests only. */
