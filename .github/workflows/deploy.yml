@@ -662,30 +662,25 @@ jobs:
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      - name: Checkout the downgrade check
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/refuse-downgrade.sh
+          sparse-checkout-cone-mode: false
+
       - name: Refuse a tag older than the live production version
         if: startsWith(github.ref, 'refs/tags/v')
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
           # daatan#2188: a second session tagged v1.67.10 after v1.67.11 was live;
-          # the pipeline shipped it green and silently downgraded prod. A tag lower
-          # than the live version is refused here. An equal version passes, because
-          # re-running the live tag is how an accidental downgrade gets restored.
-          # Deliberate downgrades go through the Rollback workflow (docs/ROLLBACK.md)
-          # or a manual production dispatch, which this step does not gate.
-          # Fails open if the live version can't be read: an unreachable prod must
-          # not block the deploy that may be fixing it.
+          # the pipeline shipped it green and silently downgraded prod. The same
+          # check runs again in deploy-production (daatan#2304), because a tag can
+          # wait there behind another one for the concurrency slot. Rules, including
+          # fail-open and why an equal version passes: scripts/refuse-downgrade.sh.
           LIVE=$(curl -s --max-time 15 https://daatan.com/api/health | jq -r '.version // empty' 2>/dev/null || true)
-          if [[ ! "$LIVE" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::warning::Could not read the live production version (got '${LIVE}'); skipping the downgrade check."
-            exit 0
-          fi
-          LOWEST=$(printf '%s\n%s\n' "$VERSION" "$LIVE" | sort -V | head -1)
-          if [[ "$VERSION" != "$LIVE" && "$LOWEST" == "$VERSION" ]]; then
-            echo "::error::v${VERSION} < live ${LIVE} — refusing a downgrade. Tag the current main HEAD with a version above ${LIVE}, or use the Rollback workflow (docs/ROLLBACK.md) for a deliberate rollback."
-            exit 1
-          fi
-          echo "✅ v${VERSION} >= live ${LIVE}."
+          bash scripts/refuse-downgrade.sh "$VERSION" "$LIVE"
 
       - name: Wait for this commit's staging deploy
         if: startsWith(github.ref, 'refs/tags/v')
@@ -743,6 +738,19 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
+
+      - name: Refuse a downgrade now that this run holds the deploy slot
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          # daatan#2304: resolve-release checked the live version before this job
+          # queued for the deploy-production slot. On 2026-11-24 v1.84.0 waited
+          # behind v1.85.0, got the slot after v1.85.0 was live, and downgraded
+          # prod. Read the live version again now. blue-green-deploy.sh checks a
+          # third time on the box, against the running container, before the swap.
+          LIVE=$(curl -s --max-time 15 https://daatan.com/api/health | jq -r '.version // empty' 2>/dev/null || true)
+          bash scripts/refuse-downgrade.sh "$VERSION" "$LIVE"
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
@@ -804,6 +812,9 @@ jobs:
       - name: Deploy to Production (SSM)
         env:
           VERSION: ${{ needs.resolve-release.outputs.version }}
+          # Tag runs only: a manual production dispatch is how a deliberate
+          # downgrade is done, so it must not be refused on the box either.
+          REFUSE_DOWNGRADE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
           APP_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ steps.digests.outputs.app }}
           MIGRATIONS_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ steps.digests.outputs.migrations }}
         run: |
@@ -817,7 +828,7 @@ jobs:
           RAW_BASE="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}"
           # backup-db.sh / verify-backup.sh are run from ~/app/scripts by the
           # EventBridge backup schedule (terraform/backup_schedule.tf, #1957).
-          DEPLOY_FILES="scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh scripts/backup-db.sh scripts/verify-backup.sh docker-compose.prod.yml infra/nginx/nginx-prod-ssl.conf"
+          DEPLOY_FILES="scripts/blue-green-deploy.sh scripts/refuse-downgrade.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh scripts/backup-db.sh scripts/verify-backup.sh docker-compose.prod.yml infra/nginx/nginx-prod-ssl.conf"
 
           echo "🚀 Sending SSM Command..."
           COMMAND_ID=$(aws ssm send-command \
@@ -859,6 +870,7 @@ jobs:
               "echo \"🚀 Executing blue-green deployment...\"",
               "export GIT_COMMIT='"${{ github.sha }}"'",
               "export EXPECTED_VERSION='"$VERSION"'",
+              "export REFUSE_DOWNGRADE='"$REFUSE_DOWNGRADE"'",
               "export SKIP_BUILD=true",
               "./scripts/blue-green-deploy.sh production"
             ]' \

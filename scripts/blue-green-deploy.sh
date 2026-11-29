@@ -432,6 +432,28 @@ for i in {1..50}; do
     sleep 3
 done
 
+# ─── Phase 4a: Refuse a downgrade against the running container (#2304) ─────────
+# deploy.yml exports REFUSE_DOWNGRADE=1 on tag runs only. It has already checked
+# daatan.com twice; this third check reads the container that is serving right now,
+# just before anything is dumped, migrated or swapped. A manual production dispatch
+# and rollback.yml leave it unset, since they are how a deliberate downgrade is done.
+if [ "$REFUSE_DOWNGRADE" = "1" ] && [ -n "$EXPECTED_VERSION" ]; then
+    LIVE_HEALTH=$(docker exec $CONTAINER wget -qO- http://127.0.0.1:3000/api/health 2>/dev/null || true)
+    LIVE_VERSION=$(echo "$LIVE_HEALTH" | grep -oE '"version"\s*:\s*"[^"]*"' | head -1 | sed 's/.*"\([^"]*\)"$/\1/' || true)
+    echo "   Running container reports version '${LIVE_VERSION:-<none>}'"
+    REFUSE_RC=0
+    bash "$(dirname "$0")/refuse-downgrade.sh" "$EXPECTED_VERSION" "$LIVE_VERSION" || REFUSE_RC=$?
+    if [ "$REFUSE_RC" = "1" ]; then
+        docker rm -f $CONTAINER_NEW 2>/dev/null || true
+        echo "🔄 Old container still serving traffic — no downtime occurred"
+        exit 1
+    elif [ "$REFUSE_RC" != "0" ]; then
+        # Only exit 1 means "downgrade". Anything else (helper missing, exit 127) fails open,
+        # like an unreadable live version: deploy.yml has already checked twice.
+        echo "⚠️  refuse-downgrade.sh exited $REFUSE_RC; continuing without the on-box check"
+    fi
+fi
+
 if [ "$ENVIRONMENT" = "staging" ] || [ "$ENVIRONMENT" = "next" ]; then
     MIGRATIONS_IMAGE="daatan-migrations:staging-latest"
     DB_NAME="daatan_staging"
