@@ -56,6 +56,7 @@ describe('GET /api/forecasts - Status Filters', () => {
                 { status: 'ACTIVE', awaitingAiResolution: true },
               ],
             },
+            { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } },
           ],
         }),
       })

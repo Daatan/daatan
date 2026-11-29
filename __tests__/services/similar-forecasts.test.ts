@@ -165,3 +165,41 @@ describe('findSimilarForecasts — vector search', () => {
     expect(results).toHaveLength(0)
   })
 })
+
+describe('findSimilarForecasts — visibility', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  async function sqlFor(visibleTo?: { userId?: string; role?: string }) {
+    const { embedText } = await import('@/lib/services/embedding')
+    const { prisma } = await import('@/lib/prisma')
+    const { findSimilarForecasts } = await import('@/lib/services/forecast')
+    vi.mocked(embedText).mockResolvedValue(FAKE_EMBEDDING)
+    vi.mocked(prisma.$queryRaw).mockResolvedValue([])
+    await findSimilarForecasts({ claimText: 'Bitcoin 100k', tags: [], visibleTo })
+    return vi.mocked(prisma.$queryRaw).mock.calls[0][0] as unknown as { sql: string; values: unknown[] }
+  }
+
+  it('limits an anonymous visitor to public, published forecasts', async () => {
+    const q = await sqlFor({})
+    expect(q.sql).toMatch(/AND p\."isPublic" AND p\.status::text NOT IN \(\?,\s*\?\)/)
+    expect(q.values).toEqual(expect.arrayContaining(['DRAFT', 'PENDING_APPROVAL']))
+    expect(q.sql).not.toContain('"authorId" =')
+  })
+
+  it("also lets a signed-in user's own forecasts through", async () => {
+    const q = await sqlFor({ userId: 'user-1', role: 'USER' })
+    expect(q.sql).toMatch(/AND \(p\."authorId" = \? OR \(p\."isPublic" AND/)
+    expect(q.values).toContain('user-1')
+  })
+
+  it.each(['ADMIN', 'APPROVER'])('applies no visibility filter for %s', async (role) => {
+    const q = await sqlFor({ userId: 'staff-1', role })
+    expect(q.sql).not.toContain('"isPublic"')
+    expect(q.values).not.toContain('staff-1')
+  })
+
+  it('applies no visibility filter when the caller passes no visitor', async () => {
+    const q = await sqlFor(undefined)
+    expect(q.sql).not.toContain('"isPublic"')
+  })
+})

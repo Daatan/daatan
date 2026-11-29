@@ -29,6 +29,7 @@ import type { Locale } from '@/i18n/config'
 import { env } from '@/env'
 import { getAppName, getAppUrl, getVerificationTokens, shouldIndex, getBranding } from '@/lib/branding'
 import { globalKeywords } from '@/lib/forecast-seo'
+import { siteDefaultTitle } from '@/lib/home-metadata'
 
 export async function generateMetadata(): Promise<Metadata> {
   // SaaS keeps the literal DAATAN identity (these resolve byte-identically when
@@ -37,7 +38,7 @@ export async function generateMetadata(): Promise<Metadata> {
   const baseUrl = getAppUrl()
   const indexable = shouldIndex()
   const tokens = getVerificationTokens()
-  const defaultTitle = `${appName} — Measurable Forecasts`
+  const defaultTitle = siteDefaultTitle()
   const description =
     'Turn opinions into measurable forecasts. Track accuracy over time and build a public track record.'
 

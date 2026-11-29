@@ -55,6 +55,20 @@ describe('GET /api/forecasts/[id]/estimate-series', () => {
     expect((await call('p1')).status).toBe(200)
   })
 
+  it.each(['DRAFT', 'PENDING_APPROVAL'])('404s a %s forecast for anonymous and stranger callers, serves its author and an approver', async (status) => {
+    findFirst.mockResolvedValue({ id: 'p1', isPublic: true, status, authorId: 'author' })
+    findMany.mockResolvedValue([])
+    authMock.mockResolvedValue(null)
+    expect((await call('p1')).status).toBe(404)
+    authMock.mockResolvedValue({ user: { id: 'someone-else', role: 'USER' } })
+    expect((await call('p1')).status).toBe(404)
+    expect(findMany).not.toHaveBeenCalled()
+    authMock.mockResolvedValue({ user: { id: 'author', role: 'USER' } })
+    expect((await call('p1')).status).toBe(200)
+    authMock.mockResolvedValue({ user: { id: 'x', role: 'APPROVER' } })
+    expect((await call('p1')).status).toBe(200)
+  })
+
   it('reads evidence snapshots only, oldest first, scalars only', async () => {
     findFirst.mockResolvedValue({ id: 'p1', isPublic: true, authorId: 'a' })
     findMany.mockResolvedValue([row('s1', 40), row('s2', null)])

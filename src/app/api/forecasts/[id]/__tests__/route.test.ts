@@ -151,6 +151,46 @@ describe('GET /api/forecasts/[id]', () => {
       expect(res.status).toBe(200)
     })
   })
+
+  describe('visibility rule', () => {
+    const sessions = {
+      anonymous: null,
+      'another user': { user: { id: 'other-user', role: 'USER' } },
+      owner: { user: { id: 'user-1', role: 'USER' } },
+      admin: { user: { id: 'admin-user', role: 'ADMIN' } },
+      approver: { user: { id: 'approver-user', role: 'APPROVER' } },
+    }
+    const hidden = [
+      ['a draft', { status: 'DRAFT' }],
+      ['a pending-approval forecast', { status: 'PENDING_APPROVAL' }],
+      ['an unlisted forecast', { isPublic: false }],
+    ] as const
+
+    describe.each(hidden)('%s', (_label, overrides) => {
+      it.each(['anonymous', 'another user'] as const)('is a 404 for %s, the same as an unknown id', async (who) => {
+        const { prisma } = await import('@/lib/prisma')
+        mockAuth.mockResolvedValue(sessions[who])
+
+        vi.mocked(prisma.prediction.findFirst).mockResolvedValue(null)
+        const unknown = await GET(makeRequest(), routeCtx())
+        vi.mocked(prisma.prediction.findFirst).mockResolvedValue({ ...BASE_PREDICTION, ...overrides } as any)
+        const res = await GET(makeRequest(), routeCtx())
+
+        expect(res.status).toBe(404)
+        expect(await res.json()).toEqual(await unknown.json())
+      })
+
+      it.each(['owner', 'admin', 'approver'] as const)('is returned to the %s', async (who) => {
+        const { prisma } = await import('@/lib/prisma')
+        mockAuth.mockResolvedValue(sessions[who])
+        vi.mocked(prisma.prediction.findFirst).mockResolvedValue({ ...BASE_PREDICTION, ...overrides } as any)
+
+        const res = await GET(makeRequest(), routeCtx())
+        expect(res.status).toBe(200)
+        expect((await res.json()).id).toBe('pred-1')
+      })
+    })
+  })
 })
 
 // ─── PATCH ────────────────────────────────────────────────────────────────────

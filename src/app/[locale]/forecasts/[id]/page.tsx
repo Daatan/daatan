@@ -10,6 +10,8 @@ import { getCanonicalSlugForAlias } from '@/lib/services/forecast'
 import { buildForecastDescription, buildForecastKeywords, publicDetailsText } from '@/lib/forecast-seo'
 import { ogLocale } from '@/lib/og-locale'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
+import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
+import { unavailableForecastMetadata } from '@/lib/home-metadata'
 import { JsonLd } from '@/components/JsonLd'
 import { getAppName, getAppUrl } from '@/lib/branding'
 import { authorJsonLd } from '@/lib/author-json-ld'
@@ -40,13 +42,16 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       slug: true,
       isPublic: true,
       status: true,
+      authorId: true,
       resolveByDatetime: true,
       tags: { select: { name: true } },
       _count: { select: { commitments: true } },
     },
   })
 
-  if (!prediction) return { title: 'Forecast Not Found', robots: { index: false, follow: false } }
+  if (!prediction || !(await isForecastViewableByCurrentVisitor(prediction))) {
+    return unavailableForecastMetadata(locale)
+  }
 
   const slug = prediction.slug || prediction.id
   const noIndexStatuses = ['DRAFT', 'PENDING_APPROVAL', 'VOID', 'UNRESOLVABLE']

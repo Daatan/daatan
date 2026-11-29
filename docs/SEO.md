@@ -24,6 +24,12 @@ DAATAN", daatan#2060); `og:title` / `twitter:title` add the brand explicitly. Pr
 `HomeV5.metaDescription` in `messages/*.json` (en: "Daatan — Forecasting Platform & Expert Ratings",
 daatan#2194).
 
+A forecast the visitor may not view (`isForecastViewableByVisitor`, `src/lib/forecast-visibility.ts`)
+gets the same metadata as an unknown id: the feed homepage's title, description and canonical
+(`unavailableForecastMetadata`, `src/lib/home-metadata.ts`; the locale route uses `/<locale>`'s),
+plus `noindex`. Its `opengraph-image` checks as an anonymous visitor, since unfurlers send no
+session, and renders the site card for anything that is not publicly viewable.
+
 **Metadata placement (`htmlLimitedBots`, daatan#2055).** Routes with a `loading.tsx`
 (`/forecasts/[id]`, `/tags/[slug]`, `/profile/[id]`, `/sources/[name]`, …) stream: Next.js emits
 `<title>`, description, canonical, hreflang and `robots` inside `<body>` for any UA not matched by

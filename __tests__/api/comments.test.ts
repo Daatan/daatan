@@ -124,6 +124,35 @@ describe('Comments API', () => {
     })
   })
 
+  describe('GET /api/comments — visibility rule', () => {
+    const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
+    const viewers = [
+      ['anonymous', null, [{ predictionId: null }, { prediction: published }]],
+      ['another user', { user: { id: 'other-1', role: 'USER' } },
+        [{ predictionId: null }, { prediction: { OR: [{ authorId: 'other-1' }, published] } }]],
+      ['an owner', { user: { id: 'author-1', role: 'USER' } },
+        [{ predictionId: null }, { prediction: { OR: [{ authorId: 'author-1' }, published] } }]],
+      ['an admin', { user: { id: 'admin-1', role: 'ADMIN' } }, undefined],
+      ['an approver', { user: { id: 'approver-1', role: 'APPROVER' } }, undefined],
+    ] as const
+
+    describe.each(['', '?predictionId=pred1'])('GET /api/comments%s', (qs) => {
+      it.each(viewers)('limits %s to comments on forecasts they may view', async (_who, session, or) => {
+        const { prisma } = await import('@/lib/prisma')
+        vi.mocked(prisma.comment.findMany).mockResolvedValue([])
+        vi.mocked(prisma.comment.count).mockResolvedValue(0)
+        mockAuth.mockResolvedValue(session)
+
+        const res = await getComments(new NextRequest(`http://localhost/api/comments${qs}`))
+        expect(res.status).toBe(200)
+
+        const { where } = vi.mocked(prisma.comment.findMany).mock.calls[0][0]!
+        expect(where?.OR).toEqual(or)
+        expect(vi.mocked(prisma.comment.count).mock.calls[0][0]!.where).toEqual(where)
+      })
+    })
+  })
+
   describe('POST /api/comments', () => {
     it('creates a comment when authenticated', async () => {
       const { prisma } = await import('@/lib/prisma')

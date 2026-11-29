@@ -21,7 +21,10 @@ import {
   countUserContextUpdates,
   saveContextUpdate,
   listContextSnapshots,
+  getForecastVisibility,
 } from '@/lib/services/context'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
+import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
 import { forStage } from '@/lib/llm/stageModels'
 import { slimTimelineRows } from '@/lib/slim-context-snapshots'
 
@@ -62,7 +65,11 @@ type RawRouteContext = {
 export async function GET(request: NextRequest, { params }: RawRouteContext) {
     try {
         const { id } = await params
-        const prediction = await getContextTimeline(id)
+        const forecast = await getForecastVisibility(id)
+        if (!forecast || !(await isForecastViewableByCurrentVisitor(forecast))) {
+            return apiError('Prediction not found', 404)
+        }
+        const prediction = await getContextTimeline(forecast.id)
 
         if (!prediction) {
             return apiError('Prediction not found', 404)
@@ -90,7 +97,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
         const { id } = params
         const prediction = await getForecastForContextUpdate(id)
 
-        if (!prediction) {
+        if (!prediction || !isForecastViewableByVisitor(prediction, { userId: user.id, role: user.role })) {
             return apiError('Prediction not found', 404)
         }
 

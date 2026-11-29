@@ -97,6 +97,8 @@ LEFT JOIN tags t ON t.id = pt."B"
 WHERE p.status IN ('ACTIVE', 'PENDING_APPROVAL')
   AND p.embedding IS NOT NULL
   AND p.id != $excludeId
+  -- for a non-privileged visitor (GET /api/forecasts/similar): only forecasts they may view
+  AND (p."authorId" = $userId OR (p."isPublic" AND p.status::text NOT IN ('DRAFT', 'PENDING_APPROVAL')))
   -- only when the source forecast has tags: candidate must share at least one
   AND EXISTS (SELECT 1 FROM "_PredictionToTag" pt2 JOIN tags t2 ON t2.id = pt2."B"
               WHERE pt2."A" = p.id AND lower(t2.name) = ANY($tags))

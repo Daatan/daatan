@@ -17,6 +17,7 @@ import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
 import { formatDisplayDate } from '@/lib/utils/date'
 import { tagSlug } from '@/lib/utils/tag-slug'
 import { getOrCreateDaatanUser } from '@/lib/services/daatan-author'
+import { isPrivilegedVisitor, visibleForecastWhere } from '@/lib/forecast-visibility'
 
 const log = createLogger('api-forecasts')
 
@@ -33,7 +34,8 @@ export async function GET(request: NextRequest) {
     } catch {
       // Treat as unauthenticated if session retrieval fails
     }
-    const isAdminOrApprover = session?.user?.role === 'ADMIN' || session?.user?.role === 'APPROVER'
+    const visitor = { userId: session?.user?.id, role: session?.user?.role }
+    const isAdminOrApprover = isPrivilegedVisitor(visitor)
 
     const queryData = {
       status: searchParams.get('status') || undefined,
@@ -108,6 +110,9 @@ export async function GET(request: NextRequest) {
         ],
       })
     }
+
+    const visibility = visibleForecastWhere(visitor)
+    if (visibility) andConditions.push(visibility)
 
     if (andConditions.length > 0) where.AND = andConditions
 
