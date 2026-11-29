@@ -16,6 +16,7 @@ import { createLogger } from '@/lib/logger'
 import { auditResolveByDatetime, auditClaimDeadlineMismatch } from '@/lib/services/deadline-normalisation'
 import { notifySearchEngines } from '@/lib/services/indexnow'
 import { recordEstimate } from '@/lib/services/context'
+import { findForecastView } from '@/lib/services/forecast-view'
 import { isPrivilegedVisitor, UNPUBLISHED_STATUSES, type VisitorContext } from '@/lib/forecast-visibility'
 import {
   normalizeForecastToEnglish,
@@ -718,57 +719,9 @@ export async function canonicalizeForecastToEnglish(predictionId: string): Promi
   return 'canonicalized'
 }
 
+/** The forecast detail row; the query lives in `forecast-view.ts`, shared with the forecast pages. */
 export async function getForecastById(idOrSlug: string) {
-  return prisma.prediction.findFirst({
-    where: { OR: [{ id: idOrSlug }, { slug: idOrSlug }] },
-    include: {
-      author: { select: { id: true, name: true, username: true, image: true, rs: true, eloRating: true, role: true, isBot: true } },
-      newsAnchor: true,
-      tags: { select: { id: true, name: true, slug: true } },
-      options: { orderBy: { displayOrder: 'asc' } },
-      // `select`, not `include` — Commitment carries a dozen scoring-only scalars
-      // (rsSnapshot, probability, brierScore, peerScore, aiScore, eloChange, the
-      // AI-panel FK, ...) that `include` would otherwise pull for every commitment
-      // on every page load. Nothing on the detail page reads them. Keep this list in
-      // sync with actual readers: ProbabilityChart.tsx (createdAt/cuCommitted/
-      // binaryChoice/option.id), ForecastDetailClient.tsx (option.id for the MC
-      // distribution, user.id for the author-already-voted check) and
-      // CommitmentsHistory.tsx (id as React key, cuCommitted, binaryChoice, rsChange,
-      // full user for the voter row, option.text for the MC direction label).
-      commitments: {
-        orderBy: { createdAt: 'desc' },
-        select: {
-          id: true,
-          createdAt: true,
-          cuCommitted: true,
-          binaryChoice: true,
-          rsChange: true,
-          user: { select: { id: true, name: true, username: true, image: true } },
-          option: { select: { id: true, text: true } },
-        },
-      },
-      // The detail page refetches /api/forecasts/[id] on mount and overwrites the
-      // SSR prediction, so this must carry externalMarket too — otherwise the linked
-      // market (and its chart line) is wiped after first paint. Shape mirrors the
-      // SSR loader in app/forecasts/[id]/page.tsx; `embedding` is deliberately excluded.
-      externalMarket: {
-        select: {
-          provider: true,
-          slug: true,
-          url: true,
-          question: true,
-          outcomes: true,
-          resolved: true,
-          endDate: true,
-          snapshots: {
-            orderBy: { createdAt: 'asc' },
-            select: { createdAt: true, probability: true },
-          },
-        },
-      },
-      _count: { select: { commitments: true } },
-    },
-  })
+  return findForecastView(idOrSlug)
 }
 
 export async function getPredictionOwnershipInfo(id: string) {
