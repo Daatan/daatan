@@ -1,0 +1,407 @@
+// State machine for the Express create flow (daatan#2388): input → generating →
+// review (or error), with Start over, Regenerate, Rewrite with AI, edit, guess,
+// definedness re-check and publish as transitions. Pure — every fetch, abort and
+// navigation stays in ExpressForecastClient.
+import type { MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
+import type { DateBasis, GroundedDateOutcome } from '@/lib/llm/expressPrediction'
+import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
+
+export interface GeneratedPrediction {
+  claimText: string
+  resolveByDatetime: string
+  detailsText: string
+  tags: string[]
+  resolutionRules: string
+  outcomeType: 'BINARY' | 'MULTIPLE_CHOICE'
+  options: string[]
+  probabilitySuggestion: number | null
+  probabilityReasoning: string
+  newsAnchor: {
+    url: string
+    title: string
+    snippet: string
+    source?: string
+  } | null
+  additionalLinks: Array<{
+    url: string
+    title: string
+  }>
+  externalMarketId?: string | null
+  market?: {
+    provider: string
+    providerLabel: string
+    question: string
+    url: string
+    probability: number | null
+  } | null
+  ungroundedYears?: string[]
+  dateBasis?: DateBasis
+  // Whether resolveByDatetime is the server's own rule 3/3a default (end-of-year
+  // or +5-year horizon), computed server-side in expressPrediction.ts — the
+  // +5-year calendar math is timezone-sensitive, so it must not be recomputed here.
+  isDefaultHorizonDate?: boolean
+  // #1706 option 2: set when the resolution date came from the web-grounded event-date
+  // lookup. The lookup names the event it dated, and that is what the author has to
+  // check — it can date a real event that isn't the one this forecast hinges on.
+  groundedDate?: GroundedDateOutcome
+  // #1706 proposal 5: ISO date extracted from claimText that disagrees with
+  // resolveByDatetime (POST /api/forecasts' #1404 cross-check, run here too so
+  // it surfaces on the review screen instead of only at publish time). Null when
+  // the claim has no explicit date phrase or it agrees with resolveByDatetime.
+  claimDeadlineMismatch?: string | null
+  // #1813: 'inverted' when the server could not make the rules resolve YES on the
+  // claim being true. Inverted rules it could fix arrive already fixed.
+  rulesDirection?: { direction: string } | null
+  // #2166: 'unclear' when a deciding term has two common readings or the rules contradict
+  // the claim. The author picks a corrected claim (re-drafted from it) or edits by hand
+  // (re-checked once). `enforced` = publishing stays blocked until then.
+  definedness?: {
+    verdict: 'ok' | 'unclear' | 'error'
+    enforced: boolean
+    term: string
+    question: string
+    options: string[]
+  } | null
+  localized?: {
+    language: string
+    claimText: string
+    detailsText: string
+    resolutionRules: string
+    options: string[]
+  } | null
+}
+
+export type GeneratingStage = 'checking' | 'searching' | 'analyzing' | 'generating'
+export type Step = 'input' | GeneratingStage | 'review' | 'error'
+
+export interface NoArticlesDetails {
+  searchedFor: string
+  isUrl: boolean
+  isNonLatin: boolean
+}
+
+export interface PredictionPreview {
+  claim: string
+  resolveBy: string
+}
+
+export type FlowPhase =
+  | { kind: 'input' }
+  | {
+      kind: 'generating'
+      stage: GeneratingStage
+      // 1..5 honest progress row for the stepper: 1 check · 2 search · 3 found ·
+      // 4 analyze+draft · 5 finalize. Moves on its own: found_articles is stage
+      // 'analyzing' at row 3, and finalizing sets row 5 without changing the stage.
+      progress: number
+      message: string
+      articlesFound: number
+      sourcesSummary: string
+      preview: PredictionPreview | null
+    }
+  | { kind: 'error'; noArticles: NoArticlesDetails | null }
+  | {
+      kind: 'review'
+      generated: GeneratedPrediction
+      // The draft being edited — a copy of `generated` taken when editing starts.
+      // Null when not editing.
+      editForm: GeneratedPrediction | null
+      // Non-null when the user typed in a non-English language: the preview/edit is shown in
+      // that language; the English canonical is re-derived on create (createForecast).
+      originalLang: string | null
+    }
+
+export interface ExpressFlowState {
+  userInput: string
+  skipSources: boolean
+  phase: FlowPhase
+  // Shown on the input, error and review steps (not on the stepper).
+  error: string
+  // daatan#2069: a high-similarity market offered on the review screen when the
+  // input didn't already link one. Outlives Regenerate; Start over clears it.
+  marketSuggestion: MarketMatch | null
+  // #2166: the one re-check the author gets — a picked option or a hand edit. After it, a
+  // claim that is still unclear can be published anyway (the override is logged).
+  definednessRechecked: boolean
+  // Requests in flight. They are not tied to a phase: a guess or re-check lands on
+  // whichever draft is under review when it returns, and blocks Publish until then.
+  isGuessing: boolean
+  isRechecking: boolean
+  isPublishing: boolean
+}
+
+export type StreamProgress =
+  | { stage: 'checking' | 'searching' | 'analyzing' | 'finalizing'; message: string }
+  | { stage: 'found_articles'; message: string; count: number; sources: string }
+  | { stage: 'prediction_formed'; message: string; preview: PredictionPreview | null }
+
+export type ExpressFlowAction =
+  | { type: 'inputChanged'; value: string }
+  | { type: 'skipSourcesChanged'; value: boolean }
+  | { type: 'errorShown'; message: string }
+  | { type: 'generateStarted'; message: string }
+  | ({ type: 'streamProgress' } & StreamProgress)
+  | { type: 'draftReady'; generated: GeneratedPrediction; originalLang: string | null }
+  | { type: 'generateFailed'; message: string; noArticles?: NoArticlesDetails }
+  | { type: 'startedOver' }
+  | { type: 'publishedPageShown' }
+  | { type: 'skipSourcesRetry' }
+  | { type: 'rewriteRequested'; claimText: string }
+  | { type: 'definednessRecheckReset' }
+  | { type: 'definednessOptionPicked' }
+  | { type: 'editStarted' }
+  | { type: 'editChanged'; patch: Partial<GeneratedPrediction> }
+  | { type: 'editCancelled' }
+  | { type: 'editSaved' }
+  | { type: 'recheckStarted' }
+  | { type: 'recheckFinished'; definedness: GeneratedPrediction['definedness'] }
+  | { type: 'guessStarted' }
+  | { type: 'guessSucceeded'; probability: number | null; reasoning: string }
+  | { type: 'guessSettled' }
+  | { type: 'publishStarted' }
+  | { type: 'publishFailed'; message: string }
+  | { type: 'marketSuggested'; match: MarketMatch }
+  | { type: 'marketLinked' }
+  | { type: 'marketDismissed' }
+
+export function initExpressFlow(userInput: string): ExpressFlowState {
+  return {
+    userInput,
+    skipSources: false,
+    phase: { kind: 'input' },
+    error: '',
+    marketSuggestion: null,
+    definednessRechecked: false,
+    isGuessing: false,
+    isRechecking: false,
+    isPublishing: false,
+  }
+}
+
+export function stepOf(phase: FlowPhase): Step {
+  return phase.kind === 'generating' ? phase.stage : phase.kind
+}
+
+export function reviewDraft(state: ExpressFlowState): GeneratedPrediction | null {
+  return state.phase.kind === 'review' ? state.phase.generated : null
+}
+
+export function unclearDefinedness(generated: GeneratedPrediction | null) {
+  return generated?.definedness?.verdict === 'unclear' ? generated.definedness : null
+}
+
+export function publishDisabled(state: ExpressFlowState): boolean {
+  const definedness = unclearDefinedness(reviewDraft(state))
+  const definednessBlocksPublish = !!definedness?.enforced && !state.definednessRechecked
+  // daatan#2195: publishing mid-guess left the phone stuck on this screen.
+  return state.isGuessing || definednessBlocksPublish || state.isRechecking
+}
+
+// The generated draft with the author's edits applied: flags computed for the
+// generated claim are carried, recomputed or dropped depending on what changed.
+export function applyEdit(generated: GeneratedPrediction, editForm: GeneratedPrediction): GeneratedPrediction {
+  // A flagged year stays suspect until it's gone from both the claim and the
+  // date — an edit that leaves it in place hasn't fixed it. Any year the
+  // author types themselves is grounded by definition, so filtering the
+  // original flags is enough.
+  const ungroundedYears = (generated.ungroundedYears ?? []).filter(
+    y => editForm.claimText.includes(y) || editForm.resolveByDatetime.startsWith(y),
+  )
+  // A date the author sets by hand is explicit by definition, same reasoning
+  // as the ungroundedYears filter above.
+  const dateBasis: DateBasis = editForm.resolveByDatetime !== generated.resolveByDatetime
+    ? 'explicit_in_claim'
+    : (generated.dateBasis ?? 'assumed')
+  // Recomputed fresh rather than filtered like ungroundedYears above: an edit
+  // to either the claim text or the date can newly introduce OR resolve a
+  // mismatch, so the flag from generation is stale either way.
+  const claimDeadlineMismatch = editForm.resolveByDatetime
+    ? findClaimTextDeadlineMismatch(editForm.claimText, new Date(editForm.resolveByDatetime))?.toISOString() ?? null
+    : null
+  // Once the author moves the date it is no longer the looked-up one.
+  const groundedDate = editForm.resolveByDatetime !== generated.resolveByDatetime
+    ? undefined
+    : generated.groundedDate
+  // The suggestion was estimated for the generated claim; once the claim
+  // changes it answers a different question (#1784). Null = "no estimate":
+  // the author can re-guess, or the server-side creation estimate fills it.
+  const claimChanged = editForm.claimText !== generated.claimText
+  const probabilitySuggestion = claimChanged ? null : editForm.probabilitySuggestion
+  const probabilityReasoning = claimChanged ? '' : editForm.probabilityReasoning
+  // The direction verdict was for the generated claim and rules; once the author
+  // rewrites either, it no longer applies.
+  const rulesDirection = claimChanged || editForm.resolutionRules !== generated.resolutionRules
+    ? null
+    : generated.rulesDirection
+  return { ...editForm, ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, probabilitySuggestion, probabilityReasoning, rulesDirection }
+}
+
+// #2166 escape hatch: an unclear claim the author rewrote is checked once more.
+export function editNeedsDefinednessRecheck(state: ExpressFlowState): boolean {
+  if (state.phase.kind !== 'review' || !state.phase.editForm) return false
+  const { generated, editForm } = state.phase
+  return !!unclearDefinedness(generated)
+    && !state.definednessRechecked
+    && (editForm.claimText !== generated.claimText || editForm.resolutionRules !== generated.resolutionRules)
+}
+
+const NO_PROGRESS = {
+  kind: 'generating', stage: 'checking', progress: 0, message: '', articlesFound: 0, sourcesSummary: '', preview: null,
+} as const satisfies FlowPhase
+
+function onReviewDraft(
+  state: ExpressFlowState,
+  update: (review: Extract<FlowPhase, { kind: 'review' }>) => Partial<Extract<FlowPhase, { kind: 'review' }>>,
+): ExpressFlowState {
+  if (state.phase.kind !== 'review') return state
+  return { ...state, phase: { ...state.phase, ...update(state.phase) } }
+}
+
+export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowAction): ExpressFlowState {
+  switch (action.type) {
+    case 'inputChanged':
+      return { ...state, userInput: action.value }
+    case 'skipSourcesChanged':
+      return { ...state, skipSources: action.value }
+    case 'errorShown':
+      return { ...state, error: action.message }
+
+    case 'generateStarted':
+      return { ...state, error: '', phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
+    case 'streamProgress': {
+      const current = state.phase.kind === 'generating' ? state.phase : null
+      // finalizing only moves the stepper row; outside a run there's nothing to move.
+      if (action.stage === 'finalizing') {
+        return current ? { ...state, phase: { ...current, progress: 5, message: action.message } } : state
+      }
+      const phase = { ...(current ?? NO_PROGRESS), message: action.message }
+      switch (action.stage) {
+        case 'checking':
+          return { ...state, phase: { ...phase, stage: 'checking', progress: 1 } }
+        case 'searching':
+          return { ...state, phase: { ...phase, stage: 'searching', progress: 2 } }
+        case 'found_articles':
+          return {
+            ...state,
+            phase: { ...phase, stage: 'analyzing', progress: 3, articlesFound: action.count, sourcesSummary: action.sources },
+          }
+        case 'analyzing':
+          return { ...state, phase: { ...phase, stage: 'analyzing', progress: 4 } }
+        case 'prediction_formed':
+          return {
+            ...state,
+            phase: { ...phase, stage: 'generating', progress: 5, preview: action.preview ?? phase.preview },
+          }
+      }
+      return state
+    }
+    case 'draftReady':
+      return { ...state, phase: { kind: 'review', generated: action.generated, editForm: null, originalLang: action.originalLang } }
+    case 'generateFailed':
+      return {
+        ...state,
+        error: action.message,
+        phase: {
+          kind: 'error',
+          noArticles: action.noArticles ?? (state.phase.kind === 'error' ? state.phase.noArticles : null),
+        },
+      }
+
+    // Start over keeps what the author typed and their skip-sources choice; a
+    // re-check or publish in flight keeps its flag until it returns.
+    case 'startedOver':
+      return {
+        ...state,
+        phase: { kind: 'input' },
+        error: '',
+        marketSuggestion: null,
+        definednessRechecked: false,
+        isGuessing: false,
+      }
+    // daatan#2195: back on /create after a publish (the hidden <Activity> page is
+    // shown again) — start over from an empty input.
+    case 'publishedPageShown':
+      return { ...expressFlowReducer(state, { type: 'startedOver' }), userInput: '', isPublishing: false }
+    case 'skipSourcesRetry':
+      return {
+        ...state,
+        skipSources: true,
+        error: '',
+        phase: state.phase.kind === 'error' ? { ...state.phase, noArticles: null } : state.phase,
+      }
+    case 'rewriteRequested':
+      return { ...state, userInput: action.claimText, phase: { kind: 'input' } }
+
+    case 'definednessRecheckReset':
+      return { ...state, definednessRechecked: false }
+    // #2166: a picked reading is re-drafted through the whole pipeline. It uses up
+    // the author's one re-check.
+    case 'definednessOptionPicked':
+      return { ...state, definednessRechecked: true, marketSuggestion: null }
+
+    case 'editStarted':
+      return onReviewDraft(state, review => ({ editForm: review.generated }))
+    case 'editChanged':
+      return onReviewDraft(state, review => ({ editForm: review.editForm && { ...review.editForm, ...action.patch } }))
+    case 'editCancelled':
+      return onReviewDraft(state, () => ({ editForm: null }))
+    case 'editSaved': {
+      if (state.phase.kind !== 'review' || !state.phase.editForm) return state
+      const recheck = editNeedsDefinednessRecheck(state)
+      return {
+        ...state,
+        definednessRechecked: state.definednessRechecked || recheck,
+        phase: { ...state.phase, generated: applyEdit(state.phase.generated, state.phase.editForm), editForm: null },
+      }
+    }
+
+    case 'recheckStarted':
+      return { ...state, isRechecking: true }
+    case 'recheckFinished':
+      return {
+        ...onReviewDraft(state, review => ({ generated: { ...review.generated, definedness: action.definedness } })),
+        isRechecking: false,
+      }
+
+    case 'guessStarted':
+      return { ...state, isGuessing: true, error: '' }
+    // Lands on the draft under review now; an open edit keeps its own copy.
+    case 'guessSucceeded':
+      return onReviewDraft(state, review => ({
+        generated: { ...review.generated, probabilitySuggestion: action.probability, probabilityReasoning: action.reasoning },
+      }))
+    case 'guessSettled':
+      return { ...state, isGuessing: false }
+
+    case 'publishStarted':
+      return { ...state, isPublishing: true, error: '' }
+    case 'publishFailed':
+      return { ...state, isPublishing: false, error: action.message }
+
+    case 'marketSuggested':
+      return { ...state, marketSuggestion: action.match }
+    case 'marketLinked': {
+      const suggestion = state.marketSuggestion
+      if (!suggestion) return state
+      const linked = {
+        externalMarketId: suggestion.externalMarketId,
+        market: {
+          provider: suggestion.provider,
+          providerLabel: suggestion.providerLabel,
+          question: suggestion.question,
+          url: suggestion.url,
+          probability: suggestion.yesProbability,
+        },
+      }
+      return {
+        ...onReviewDraft(state, review => ({
+          generated: { ...review.generated, ...linked },
+          editForm: review.editForm && { ...review.editForm, ...linked },
+        })),
+        marketSuggestion: null,
+      }
+    }
+    case 'marketDismissed':
+      return { ...state, marketSuggestion: null }
+  }
+}

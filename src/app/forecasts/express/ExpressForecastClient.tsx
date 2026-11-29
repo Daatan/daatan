@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useEffect, useRef, useMemo } from 'react'
+import { useState, useEffect, useReducer, useRef, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Sparkles, Search, FileText, Loader2, AlertCircle, Edit2, RotateCcw, ArrowLeft, X, Plus, List, Trash2, Eye, EyeOff, ShieldCheck, Newspaper, ExternalLink, Info, type LucideIcon } from 'lucide-react'
 import { useTranslations, useLocale } from 'next-intl'
@@ -8,14 +8,16 @@ import { Button } from '@/components/ui/Button'
 import { DateTimeField } from '@/components/ui/DateTimeField'
 import { SimilarForecastsWarning } from '@/components/forecasts/SimilarForecastsWarning'
 import { WarningBanner } from '@/components/ui/WarningBanner'
-import { MarketSuggestionCard, type MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
+import { MarketSuggestionCard } from '@/components/forecasts/MarketSuggestionCard'
 import { useCapabilities } from '@/components/CapabilitiesProvider'
 import { createClientLogger } from '@/lib/client-logger'
 import { toLocalDatetimeInput, formatDisplayDate, intlLocale } from '@/lib/utils/date'
-import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
 import { MAX_FORECAST_TAGS, normalizeForecastTags } from '@/lib/forecast-tags'
-import type { DateBasis, GroundedDateOutcome } from '@/lib/llm/expressPrediction'
 import { PublishAsDaatanToggle } from '@/components/forecasts/PublishAsDaatanToggle'
+import {
+  expressFlowReducer, initExpressFlow, stepOf, unclearDefinedness, publishDisabled, editNeedsDefinednessRecheck,
+  type GeneratedPrediction, type Step,
+} from './expressFlow'
 
 const log = createClientLogger('ExpressForecast')
 
@@ -27,72 +29,7 @@ interface ExpressForecastClientProps {
   onInputChange?: (val: string) => void
 }
 
-export interface GeneratedPrediction {
-  claimText: string
-  resolveByDatetime: string
-  detailsText: string
-  tags: string[]
-  resolutionRules: string
-  outcomeType: 'BINARY' | 'MULTIPLE_CHOICE'
-  options: string[]
-  probabilitySuggestion: number | null
-  probabilityReasoning: string
-  newsAnchor: {
-    url: string
-    title: string
-    snippet: string
-    source?: string
-  } | null
-  additionalLinks: Array<{
-    url: string
-    title: string
-  }>
-  externalMarketId?: string | null
-  market?: {
-    provider: string
-    providerLabel: string
-    question: string
-    url: string
-    probability: number | null
-  } | null
-  ungroundedYears?: string[]
-  dateBasis?: DateBasis
-  // Whether resolveByDatetime is the server's own rule 3/3a default (end-of-year
-  // or +5-year horizon), computed server-side in expressPrediction.ts — the
-  // +5-year calendar math is timezone-sensitive, so it must not be recomputed here.
-  isDefaultHorizonDate?: boolean
-  // #1706 option 2: set when the resolution date came from the web-grounded event-date
-  // lookup. The lookup names the event it dated, and that is what the author has to
-  // check — it can date a real event that isn't the one this forecast hinges on.
-  groundedDate?: GroundedDateOutcome
-  // #1706 proposal 5: ISO date extracted from claimText that disagrees with
-  // resolveByDatetime (POST /api/forecasts' #1404 cross-check, run here too so
-  // it surfaces on the review screen instead of only at publish time). Null when
-  // the claim has no explicit date phrase or it agrees with resolveByDatetime.
-  claimDeadlineMismatch?: string | null
-  // #1813: 'inverted' when the server could not make the rules resolve YES on the
-  // claim being true. Inverted rules it could fix arrive already fixed.
-  rulesDirection?: { direction: string } | null
-  // #2166: 'unclear' when a deciding term has two common readings or the rules contradict
-  // the claim. The author picks a corrected claim (re-drafted from it) or edits by hand
-  // (re-checked once). `enforced` = publishing stays blocked until then.
-  definedness?: {
-    verdict: 'ok' | 'unclear' | 'error'
-    enforced: boolean
-    term: string
-    question: string
-    options: string[]
-  } | null
-  localized?: {
-    language: string
-    claimText: string
-    detailsText: string
-    resolutionRules: string
-    options: string[]
-  } | null
-}
-
-type Step = 'input' | 'checking' | 'searching' | 'analyzing' | 'generating' | 'review' | 'error'
+export type { GeneratedPrediction } from './expressFlow'
 
 // Field-level ZodError details from handleRouteError → a message in the author's
 // language, instead of the raw English "Validation failed: tags (…)" (#1787).
@@ -134,25 +71,33 @@ export default function ExpressForecastClient({
     t('analyzingEstimating'),
     t('analyzingAlmostThere'),
   ], [t])
-  const [userInput, setUserInput] = useState(initialInput)
+  const [state, dispatch] = useReducer(expressFlowReducer, initialInput, initExpressFlow)
+  const { userInput, skipSources, error, marketSuggestion, definednessRechecked, isGuessing, isRechecking, isPublishing } = state
+  const step: Step = stepOf(state.phase)
+  const progress = state.phase.kind === 'generating' ? state.phase : null
+  const review = state.phase.kind === 'review' ? state.phase : null
+  const generated = review?.generated ?? null
+  const editForm = review?.editForm ?? null
+  const isEditing = editForm !== null
+  const originalLang = review?.originalLang ?? null
+  const noArticlesDetails = state.phase.kind === 'error' ? state.phase.noArticles : null
+  // 1..5 honest progress phase for the stepper (0 = idle):
+  // 1 check · 2 search · 3 found · 4 analyze+draft · 5 finalize
+  const phase = progress?.progress ?? 0
+  const progressMessage = progress?.message ?? ''
+  const articlesFound = progress?.articlesFound ?? 0
+  const sourcesSummary = progress?.sourcesSummary ?? ''
+  const predictionPreview = progress?.preview ?? null
+
   const [analyzingMsgIdx, setAnalyzingMsgIdx] = useState(0)
   const [elapsedSeconds, setElapsedSeconds] = useState(0)
   const startTimeRef = useRef<number | null>(null)
 
   const handleUserInputChange = (val: string) => {
-    setUserInput(val)
+    dispatch({ type: 'inputChanged', value: val })
     onInputChange?.(val)
   }
-  const [step, setStep] = useState<Step>('input')
-  // 1..5 honest progress phase for the stepper (0 = idle):
-  // 1 check · 2 search · 3 found · 4 analyze+draft · 5 finalize
-  const [phase, setPhase] = useState(0)
-  const [error, setError] = useState('')
-  const [generated, setGenerated] = useState<GeneratedPrediction | null>(null)
-  // daatan#2069: a high-similarity market offered on the review screen when the
-  // input didn't already link one (a pasted market URL links it directly).
   const { externalMarkets } = useCapabilities()
-  const [marketSuggestion, setMarketSuggestion] = useState<MarketMatch | null>(null)
   const suggestionRequest = useRef(0)
   // daatan#2195: the guess call takes ~25 s; keep a handle so "Start over" and
   // leaving the page cancel it instead of leaving a request dangling.
@@ -165,30 +110,9 @@ export default function ExpressForecastClient({
   // cleared it (daatan#2195, Andrey 2026-11-15). Effects re-run when the hidden
   // page is shown again, so the reset lives in the mount effect below.
   const published = useRef(false)
-  const [progressMessage, setProgressMessage] = useState('')
-  const [articlesFound, setArticlesFound] = useState(0)
-  const [sourcesSummary, setSourcesSummary] = useState('')
-  const [predictionPreview, setPredictionPreview] = useState<{ claim: string; resolveBy: string } | null>(null)
 
-  const [skipSources, setSkipSources] = useState(false)
-  const [noArticlesDetails, setNoArticlesDetails] = useState<{
-    searchedFor: string
-    isUrl: boolean
-    isNonLatin: boolean
-  } | null>(null)
-  const [isEditing, setIsEditing] = useState(false)
-  // Non-null when the user typed in a non-English language: the preview/edit is shown in
-  // that language; the English canonical is re-derived on create (createForecast).
-  const [originalLang, setOriginalLang] = useState<string | null>(null)
-  const [isPublishing, setIsPublishing] = useState(false)
-  // #2166: the one re-check the author gets — a picked option or a hand edit. After it, a
-  // claim that is still unclear can be published anyway (the override is logged).
-  const [definednessRechecked, setDefinednessRechecked] = useState(false)
-  const [isRechecking, setIsRechecking] = useState(false)
-  const [isGuessing, setIsGuessing] = useState(false)
   const [isPublic, setIsPublic] = useState(true)
   const [asDaatan, setAsDaatan] = useState(false)
-  const [editForm, setEditForm] = useState<GeneratedPrediction | null>(null)
   const [newTag, setNewTag] = useState('')
 
   // Rotate analyzing sub-messages every 4s, run elapsed timer during long steps
@@ -219,10 +143,11 @@ export default function ExpressForecastClient({
     t('exampleOlympics'),
   ]
 
+  // Reads userInput and skipSources from the render it was created in.
   const handleGenerate = async (inputOverride?: string) => {
     const input = inputOverride ?? userInput
     if (!input.trim() || input.length < 5) {
-      setError(t('minCharError'))
+      dispatch({ type: 'errorShown', message: t('minCharError') })
       return
     }
 
@@ -230,13 +155,7 @@ export default function ExpressForecastClient({
     // text) is honored as the news anchor server-side, so flag it here too.
     const isUrl = /https?:\/\/[^\s]+/i.test(input)
 
-    setError('')
-    setStep('checking')
-    setPhase(1)
-    setProgressMessage(t('checkingMsg'))
-    setArticlesFound(0)
-    setSourcesSummary('')
-    setPredictionPreview(null)
+    dispatch({ type: 'generateStarted', message: t('checkingMsg') })
 
     try {
       const response = await fetch('/api/forecasts/express/generate', {
@@ -268,33 +187,28 @@ export default function ExpressForecastClient({
             const data = JSON.parse(line)
 
             if (data.stage === 'checking') {
-              setStep('checking')
-              setPhase(1)
-              setProgressMessage(data.data?.message || t('checkingMsg'))
+              dispatch({ type: 'streamProgress', stage: 'checking', message: data.data?.message || t('checkingMsg') })
             } else if (data.stage === 'searching') {
-              setStep('searching')
-              setPhase(2)
-              setProgressMessage(data.data?.message || t('searchingMsg'))
+              dispatch({ type: 'streamProgress', stage: 'searching', message: data.data?.message || t('searchingMsg') })
             } else if (data.stage === 'found_articles') {
-              setArticlesFound(data.data?.count || 0)
-              setSourcesSummary(data.data?.sources || '')
-              setProgressMessage(data.data?.message || t('foundSources', { count: data.data?.count ?? 0 }))
-              setStep('analyzing')
-              setPhase(3)
+              dispatch({
+                type: 'streamProgress',
+                stage: 'found_articles',
+                count: data.data?.count || 0,
+                sources: data.data?.sources || '',
+                message: data.data?.message || t('foundSources', { count: data.data?.count ?? 0 }),
+              })
             } else if (data.stage === 'analyzing') {
-              setStep('analyzing')
-              setPhase(4)
-              setProgressMessage(data.data?.message || t('analyzingMsg'))
+              dispatch({ type: 'streamProgress', stage: 'analyzing', message: data.data?.message || t('analyzingMsg') })
             } else if (data.stage === 'prediction_formed') {
-              setStep('generating')
-              setPhase(5)
-              setProgressMessage(data.data?.message || t('predictionFormed'))
-              if (data.data?.preview) {
-                setPredictionPreview(data.data.preview)
-              }
+              dispatch({
+                type: 'streamProgress',
+                stage: 'prediction_formed',
+                message: data.data?.message || t('predictionFormed'),
+                preview: data.data?.preview || null,
+              })
             } else if (data.stage === 'finalizing') {
-              setPhase(5)
-              setProgressMessage(data.data?.message || t('finalizingMsg'))
+              dispatch({ type: 'streamProgress', stage: 'finalizing', message: data.data?.message || t('finalizingMsg') })
             } else if (data.stage === 'complete') {
               // Non-Latin input → show/edit the preview in the author's language; the
               // English fields stay under the hood (createForecast re-derives them).
@@ -302,27 +216,25 @@ export default function ExpressForecastClient({
               const display = loc
                 ? { ...data.data, claimText: loc.claimText, detailsText: loc.detailsText, resolutionRules: loc.resolutionRules, options: loc.options }
                 : data.data
-              setOriginalLang(loc?.language ?? null)
-              setGenerated(display)
-              setEditForm(display) // Initialize edit form
-              setStep('review')
+              dispatch({ type: 'draftReady', generated: display, originalLang: loc?.language ?? null })
               if (externalMarkets && !data.data.externalMarketId) {
                 // English claim, not the localized one — markets are matched in English.
                 void fetchMarketSuggestion(data.data.claimText, data.data.resolveByDatetime)
               }
             } else if (data.stage === 'error') {
+              let message: string
               if (data.error === 'NO_ARTICLES_FOUND') {
-                setError(data.message || t('noArticlesFound'))
-                if (data.details) setNoArticlesDetails(data.details)
+                message = data.message || t('noArticlesFound')
               } else if (data.error === 'OFFENSIVE_INPUT') {
-                setError(data.message)
+                message = data.message
               } else if (data.message?.startsWith('OFFENSIVE_INPUT:')) {
                 const aiReason = data.message.split('OFFENSIVE_INPUT:')[1].trim()
-                setError(t('moderationPrefix', { reason: aiReason }))
+                message = t('moderationPrefix', { reason: aiReason })
               } else {
-                setError(data.message || t('failedGenerate'))
+                message = data.message || t('failedGenerate')
               }
-              setStep('error')
+              const noArticles = data.error === 'NO_ARTICLES_FOUND' && data.details ? data.details : undefined
+              dispatch({ type: 'generateFailed', message, noArticles })
             }
           } catch (e) {
             log.error({ err: e }, 'Failed to parse stream data')
@@ -330,8 +242,7 @@ export default function ExpressForecastClient({
         }
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('somethingWrong'))
-      setStep('error')
+      dispatch({ type: 'generateFailed', message: err instanceof Error ? err.message : t('somethingWrong') })
     }
   }
 
@@ -348,61 +259,37 @@ export default function ExpressForecastClient({
       })
       if (!res.ok) return
       const data = await res.json()
-      if (data.match && requestId === suggestionRequest.current) setMarketSuggestion(data.match)
+      if (data.match && requestId === suggestionRequest.current) dispatch({ type: 'marketSuggested', match: data.match })
     } catch {
       // best-effort — a missing suggestion never blocks creation
     }
   }
 
-  const linkSuggestedMarket = () => {
-    if (!marketSuggestion) return
-    const linked = {
-      externalMarketId: marketSuggestion.externalMarketId,
-      market: {
-        provider: marketSuggestion.provider,
-        providerLabel: marketSuggestion.providerLabel,
-        question: marketSuggestion.question,
-        url: marketSuggestion.url,
-        probability: marketSuggestion.yesProbability,
-      },
-    }
-    setGenerated(g => (g ? { ...g, ...linked } : g))
-    setEditForm(f => (f ? { ...f, ...linked } : f))
-    setMarketSuggestion(null)
-  }
+  const linkSuggestedMarket = () => dispatch({ type: 'marketLinked' })
 
-  const handleTryAgain = () => {
+  // Drops in-flight market and guess requests; the caller resets the flow.
+  const cancelPendingRequests = () => {
     suggestionRequest.current++
     guessAbort.current?.abort()
     guessAbort.current = null
-    setIsGuessing(false)
-    setMarketSuggestion(null)
-    setStep('input')
-    setPhase(0)
-    setError('')
-    setGenerated(null)
-    setEditForm(null)
-    setIsEditing(false)
-    setOriginalLang(null)
-    setProgressMessage('')
-    setArticlesFound(0)
-    setSourcesSummary('')
-    setPredictionPreview(null)
-    setNoArticlesDetails(null)
-    setDefinednessRechecked(false)
+  }
+
+  const handleTryAgain = () => {
+    cancelPendingRequests()
+    dispatch({ type: 'startedOver' })
   }
 
   // #2166: a picked reading is re-drafted through the whole pipeline, so the deadline, rules,
   // estimate and checks all follow it. It uses up the author's one re-check.
   const handlePickDefinednessOption = (option: string) => {
     handleUserInputChange(option)
-    setDefinednessRechecked(true)
-    setMarketSuggestion(null)
+    dispatch({ type: 'definednessOptionPicked' })
     void handleGenerate(option)
   }
 
   const recheckDefinedness = async (draft: GeneratedPrediction) => {
-    setIsRechecking(true)
+    dispatch({ type: 'recheckStarted' })
+    let definedness: GeneratedPrediction['definedness'] = null
     try {
       const res = await fetch('/api/forecasts/express/definedness', {
         method: 'POST',
@@ -410,39 +297,31 @@ export default function ExpressForecastClient({
         body: JSON.stringify({ kind: 'recheck', userInput, claimText: draft.claimText, resolutionRules: draft.resolutionRules }),
       })
       const data = res.ok ? await res.json() : null
-      setGenerated(g => (g ? { ...g, definedness: data?.definedness ?? null } : g))
+      definedness = data?.definedness ?? null
     } catch {
       // Fails open, like the check itself.
-      setGenerated(g => (g ? { ...g, definedness: null } : g))
-    } finally {
-      setIsRechecking(false)
     }
+    dispatch({ type: 'recheckFinished', definedness })
   }
 
-  const definedness = generated?.definedness?.verdict === 'unclear' ? generated.definedness : null
-  const definednessBlocksPublish = !!definedness?.enforced && !definednessRechecked
+  const definedness = unclearDefinedness(generated)
 
   useEffect(() => {
     if (!published.current) return
     published.current = false
-    handleTryAgain()
-    setUserInput('')
-    setIsPublishing(false)
+    cancelPendingRequests()
+    dispatch({ type: 'publishedPageShown' })
     // Mount/reveal only.
   }, [])
 
   const handleSkipSourcesAndRetry = () => {
-    setSkipSources(true)
-    setNoArticlesDetails(null)
-    setError('')
+    dispatch({ type: 'skipSourcesRetry' })
     handleGenerate()
   }
 
   const handleRegenerateFromEdit = () => {
     if (editForm?.claimText) {
-      setUserInput(editForm.claimText)
-      setStep('input')
-      setIsEditing(false)
+      dispatch({ type: 'rewriteRequested', claimText: editForm.claimText })
       // Delay to ensure state update before triggering
       setTimeout(() => {
         handleGenerate()
@@ -455,8 +334,7 @@ export default function ExpressForecastClient({
     guessAbort.current?.abort()
     const controller = new AbortController()
     guessAbort.current = controller
-    setIsGuessing(true)
-    setError('')
+    dispatch({ type: 'guessStarted' })
 
     try {
       const articles = [
@@ -479,20 +357,16 @@ export default function ExpressForecastClient({
       if (!response.ok) throw new Error(t('guessError'))
       const result = await response.json()
 
-      // Functional update: the user may have edited fields while the guess ran.
-      setGenerated(g => (g ? {
-        ...g,
-        probabilitySuggestion: result.probability,
-        probabilityReasoning: result.reasoning,
-      } : g))
+      // Applied to the draft under review when it lands: the user may have edited fields while the guess ran.
+      dispatch({ type: 'guessSucceeded', probability: result.probability, reasoning: result.reasoning })
     } catch (err) {
       if (controller.signal.aborted) return
       log.error({ err }, 'Guess chances error')
-      setError(t('guessError'))
+      dispatch({ type: 'errorShown', message: t('guessError') })
     } finally {
       if (guessAbort.current === controller) {
         guessAbort.current = null
-        setIsGuessing(false)
+        dispatch({ type: 'guessSettled' })
       }
     }
   }
@@ -503,12 +377,11 @@ export default function ExpressForecastClient({
 
     const resolveBy = new Date(finalData.resolveByDatetime)
     if (isNaN(resolveBy.getTime()) || resolveBy <= new Date()) {
-      setError(t('resolutionDateFutureError'))
+      dispatch({ type: 'errorShown', message: t('resolutionDateFutureError') })
       return
     }
 
-    setIsPublishing(true)
-    setError('')
+    dispatch({ type: 'publishStarted' })
 
     if (definedness) {
       // Published over a claim the judge still calls unclear (#2166) — logged, never blocking.
@@ -567,54 +440,17 @@ export default function ExpressForecastClient({
       published.current = true
       router.push(`/forecasts/${prediction.id}?newly_created=true`)
     } catch (err) {
-      setError(err instanceof Error ? err.message : t('publishError'))
-      setIsPublishing(false)
+      dispatch({ type: 'publishFailed', message: err instanceof Error ? err.message : t('publishError') })
     }
   }
 
   const handleSaveEdit = () => {
     if (editForm) {
-      // A flagged year stays suspect until it's gone from both the claim and the
-      // date — an edit that leaves it in place hasn't fixed it. Any year the
-      // author types themselves is grounded by definition, so filtering the
-      // original flags is enough.
-      const ungroundedYears = (generated?.ungroundedYears ?? []).filter(
-        y => editForm.claimText.includes(y) || editForm.resolveByDatetime.startsWith(y),
-      )
-      // A date the author sets by hand is explicit by definition, same reasoning
-      // as the ungroundedYears filter above.
-      const dateBasis: DateBasis = editForm.resolveByDatetime !== generated?.resolveByDatetime
-        ? 'explicit_in_claim'
-        : (generated?.dateBasis ?? 'assumed')
-      // Recomputed fresh rather than filtered like ungroundedYears above: an edit
-      // to either the claim text or the date can newly introduce OR resolve a
-      // mismatch, so the flag from generation is stale either way.
-      const claimDeadlineMismatch = editForm.resolveByDatetime
-        ? findClaimTextDeadlineMismatch(editForm.claimText, new Date(editForm.resolveByDatetime))?.toISOString() ?? null
-        : null
-      // Once the author moves the date it is no longer the looked-up one.
-      const groundedDate = editForm.resolveByDatetime !== generated?.resolveByDatetime
-        ? undefined
-        : generated?.groundedDate
-      // The suggestion was estimated for the generated claim; once the claim
-      // changes it answers a different question (#1784). Null = "no estimate":
-      // the author can re-guess, or the server-side creation estimate fills it.
-      const claimChanged = editForm.claimText !== generated?.claimText
-      const probabilitySuggestion = claimChanged ? null : editForm.probabilitySuggestion
-      const probabilityReasoning = claimChanged ? '' : editForm.probabilityReasoning
-      // The direction verdict was for the generated claim and rules; once the author
-      // rewrites either, it no longer applies.
-      const rulesDirection = claimChanged || editForm.resolutionRules !== generated?.resolutionRules
-        ? null
-        : generated?.rulesDirection
-      const edited = { ...editForm, ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, probabilitySuggestion, probabilityReasoning, rulesDirection }
-      setGenerated(edited)
-      setIsEditing(false)
-      // #2166 escape hatch: an unclear claim the author rewrote is checked once more.
-      if (definedness && !definednessRechecked && (claimChanged || editForm.resolutionRules !== generated?.resolutionRules)) {
-        setDefinednessRechecked(true)
-        void recheckDefinedness(edited)
-      }
+      // #2166: decided on the state before the save, which uses up the re-check.
+      const recheck = editNeedsDefinednessRecheck(state)
+      dispatch({ type: 'editSaved' })
+      // The re-check sends only the claim and rules, which the save keeps as edited.
+      if (recheck) void recheckDefinedness(editForm)
     }
   }
 
@@ -629,19 +465,13 @@ export default function ExpressForecastClient({
   const tagLimitReached = (editForm?.tags?.length ?? 0) >= MAX_FORECAST_TAGS
   const addTag = () => {
     if (!editForm || !newTag.trim() || tagLimitReached) return
-    setEditForm({
-      ...editForm,
-      tags: normalizeForecastTags([...(editForm.tags || []), newTag]),
-    })
+    dispatch({ type: 'editChanged', patch: { tags: normalizeForecastTags([...(editForm.tags || []), newTag]) } })
     setNewTag('')
   }
 
   const removeTag = (tag: string) => {
     if (editForm) {
-      setEditForm({
-        ...editForm,
-        tags: (editForm.tags || []).filter(t => t !== tag)
-      })
+      dispatch({ type: 'editChanged', patch: { tags: (editForm.tags || []).filter(t => t !== tag) } })
     }
   }
 
@@ -650,20 +480,20 @@ export default function ExpressForecastClient({
     if (!editForm) return
     const newOptions = [...(editForm.options || [])]
     newOptions[index] = value
-    setEditForm({ ...editForm, options: newOptions })
+    dispatch({ type: 'editChanged', patch: { options: newOptions } })
   }
 
   const addOption = () => {
     if (!editForm) return
     if ((editForm.options || []).length < 10) {
-      setEditForm({ ...editForm, options: [...(editForm.options || []), ''] })
+      dispatch({ type: 'editChanged', patch: { options: [...(editForm.options || []), ''] } })
     }
   }
 
   const removeOption = (index: number) => {
     if (!editForm) return
     const newOptions = (editForm.options || []).filter((_, i) => i !== index)
-    setEditForm({ ...editForm, options: newOptions })
+    dispatch({ type: 'editChanged', patch: { options: newOptions } })
   }
 
   // Five honest progress rows. The search + found rows drop out for the
@@ -714,7 +544,7 @@ export default function ExpressForecastClient({
             <input
               type="checkbox"
               checked={skipSources}
-              onChange={(e) => setSkipSources(e.target.checked)}
+              onChange={(e) => dispatch({ type: 'skipSourcesChanged', value: e.target.checked })}
               className="w-4 h-4 rounded-sm border-navy-500 bg-navy-800 accent-cobalt"
             />
             <span className="text-sm text-text-secondary">
@@ -731,7 +561,7 @@ export default function ExpressForecastClient({
           )}
 
           <Button
-            onClick={() => { setDefinednessRechecked(false); void handleGenerate() }}
+            onClick={() => { dispatch({ type: 'definednessRecheckReset' }); void handleGenerate() }}
             disabled={!userInput.trim() || userInput.length < 5}
             fullWidth
             size="xl"
@@ -747,7 +577,7 @@ export default function ExpressForecastClient({
               {examples.map((example, i) => (
                 <button
                   key={i}
-                  onClick={() => setUserInput(example)}
+                  onClick={() => dispatch({ type: 'inputChanged', value: example })}
                   className="block w-full text-left px-4 py-2 text-sm text-gray-400 hover:bg-navy-800 rounded-lg transition-colors truncate"
                 >
                   • {example}
@@ -893,14 +723,14 @@ export default function ExpressForecastClient({
               ) : (
                 <>
                   <button
-                    onClick={() => { setDefinednessRechecked(false); void handleGenerate() }}
+                    onClick={() => { dispatch({ type: 'definednessRecheckReset' }); void handleGenerate() }}
                     className="p-2 text-gray-500 hover:text-blue-600 hover:bg-cobalt/10 rounded-lg transition-colors"
                     title={t('regenerate')}
                   >
                     <RotateCcw className="w-5 h-5" />
                   </button>
                   <button
-                    onClick={() => { setIsEditing(true); setEditForm(generated) }}
+                    onClick={() => dispatch({ type: 'editStarted' })}
                     className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-600 bg-cobalt/10 rounded-lg hover:bg-blue-100 transition-colors"
                   >
                     <Edit2 className="w-4 h-4" />
@@ -931,7 +761,7 @@ export default function ExpressForecastClient({
                   dir="auto"
                   aria-label="Claim text"
                   value={editForm?.claimText}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditForm(prev => prev ? ({ ...prev, claimText: e.target.value }) : null)}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => dispatch({ type: 'editChanged', patch: { claimText: e.target.value } })}
                   className="w-full p-3 rounded-lg border border-navy-600 bg-navy-800 text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   rows={3}
                 />
@@ -966,7 +796,7 @@ export default function ExpressForecastClient({
                         </div>
                         <button
                           type="button"
-                          onClick={() => { setIsEditing(true); setEditForm(generated) }}
+                          onClick={() => dispatch({ type: 'editStarted' })}
                           className="text-xs text-blue-500 hover:underline"
                         >
                           {t('definednessEditMyself')}
@@ -1029,7 +859,7 @@ export default function ExpressForecastClient({
                 <DateTimeField
                   value={resolveByInputValue}
                   onChange={(value) => {
-                    setEditForm(prev => prev ? ({ ...prev, resolveByDatetime: value ? new Date(value).toISOString() : '' }) : null)
+                    dispatch({ type: 'editChanged', patch: { resolveByDatetime: value ? new Date(value).toISOString() : '' } })
                   }}
                   defaultTime="23:59"
                   min={toLocalDatetimeInput(new Date()).slice(0, 10)}
@@ -1161,7 +991,7 @@ export default function ExpressForecastClient({
                   dir="auto"
                   aria-label="Context"
                   value={editForm?.detailsText}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditForm(prev => prev ? ({ ...prev, detailsText: e.target.value }) : null)}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => dispatch({ type: 'editChanged', patch: { detailsText: e.target.value } })}
                   className="w-full p-3 rounded-lg border border-navy-600 bg-navy-800 text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   rows={4}
                 />
@@ -1183,7 +1013,7 @@ export default function ExpressForecastClient({
                   dir="auto"
                   aria-label="Resolution rules"
                   value={editForm?.resolutionRules}
-                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => setEditForm(prev => prev ? ({ ...prev, resolutionRules: e.target.value }) : null)}
+                  onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) => dispatch({ type: 'editChanged', patch: { resolutionRules: e.target.value } })}
                   className="w-full p-3 rounded-lg border border-navy-600 bg-navy-800 text-white focus:outline-hidden focus:ring-2 focus:ring-blue-500"
                   rows={2}
                 />
@@ -1254,7 +1084,7 @@ export default function ExpressForecastClient({
               <MarketSuggestionCard
                 match={marketSuggestion}
                 onLink={linkSuggestedMarket}
-                onDismiss={() => setMarketSuggestion(null)}
+                onDismiss={() => dispatch({ type: 'marketDismissed' })}
               />
             )}
 
@@ -1358,7 +1188,7 @@ export default function ExpressForecastClient({
                     {t('saveChanges')}
                   </Button>
                   <Button
-                    onClick={() => { setIsEditing(false); setEditForm(null) }}
+                    onClick={() => dispatch({ type: 'editCancelled' })}
                     variant="outline"
                     size="xl"
                   >
@@ -1370,8 +1200,7 @@ export default function ExpressForecastClient({
                   <Button
                     onClick={handleCreatePrediction}
                     loading={isPublishing}
-                    // daatan#2195: publishing mid-guess left the phone stuck on this screen.
-                    disabled={isGuessing || definednessBlocksPublish || isRechecking}
+                    disabled={publishDisabled(state)}
                     fullWidth
                     size="xl"
                     leftIcon={<Sparkles className="w-5 h-5" />}
