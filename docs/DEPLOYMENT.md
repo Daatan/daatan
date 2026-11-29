@@ -165,7 +165,9 @@ always names an image whose tests passed.
    (daatan#2188: a stale `v1.67.10` tag pushed after `v1.67.11` silently downgraded prod). An
    equal version passes, so re-running the live tag still restores it. Deliberate downgrades
    use the Rollback workflow or a manual production dispatch, which are not gated. Fails open
-   (warning only) if the live version can't be read.
+   (warning only) if the live version can't be read. The rules live in
+   `scripts/refuse-downgrade.sh`, and the check runs twice more later on (see `deploy-production`
+   below), because this one runs before the job queues for the deploy slot (daatan#2304).
 3. **Tag only:** wait (up to 30 min) for this commit's `main` run to finish `Deploy to Staging`
    successfully. Fails if it failed, was cancelled or superseded by a newer merge — tag the
    current `main` HEAD instead. Does not touch staging itself, so releases work while staging
@@ -173,16 +175,21 @@ always names an image whose tests passed.
 
 ### `deploy-production` job (`environment: production`)
 
-1. Configure AWS credentials (the OIDC role trusts only `main` and this environment; the
+1. **Tag only:** read the live version again and refuse a downgrade (`scripts/refuse-downgrade.sh`).
+   The job waits for the `deploy-production` concurrency slot. On 2026-11-24 `v1.84.0` waited behind
+   `v1.85.0`, ran after it and downgraded prod, because the only check had passed before the wait
+   (daatan#2304). Cancelling the queued run did not stop it.
+2. Configure AWS credentials (the OIDC role trusts only `main` and this environment; the
    `production` environment itself accepts deployments only from `main` and `v*` tags)
-2. Look up the ECR digests of `X.Y.Z` and `X.Y.Z-migrations`; on a tag, require they equal
+3. Look up the ECR digests of `X.Y.Z` and `X.Y.Z-migrations`; on a tag, require they equal
    `sha-<commit>` / `sha-<commit>-migrations` (i.e. the images built from this very commit)
-3. Check EC2 SSM health (`Environment=prod` instance)
-4. SSM command:
+4. Check EC2 SSM health (`Environment=prod` instance)
+5. SSM command:
    - Pull the app and migrations images by those digests
-   - Run `blue-green-deploy.sh production` with `EXPECTED_VERSION` set
-5. Poll + verify (via `.github/actions/ssm-deploy`)
-6. Send Telegram notification (to `TELEGRAM_CLEAN_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`)
+   - Run `blue-green-deploy.sh production` with `EXPECTED_VERSION` set, plus `REFUSE_DOWNGRADE=1`
+     on tag runs (Phase 4a)
+6. Poll + verify (via `.github/actions/ssm-deploy`)
+7. Send Telegram notification (to `TELEGRAM_CLEAN_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`)
 
 ### Composite action: `.github/actions/ssm-deploy`
 
@@ -211,6 +218,8 @@ Phase 2  Skip build  (SKIP_BUILD=true, image pre-pulled)
 Phase 3  Start new   daatan-app-staging-new  (no alias, no traffic)
 Phase 4  Health ✓    wget 127.0.0.1:3000/api/health inside new container
                      (+ version == $EXPECTED_VERSION when set — a wrong image never gets traffic)
+Phase 4a Downgrade   REFUSE_DOWNGRADE=1 (tag runs): the running container's version must not
+                     exceed $EXPECTED_VERSION, or the new container is removed (#2304)
 Phase 4b Dump        if `prisma migrate status` ≠ up to date: pg_dump → ~/app/backups/pre-migrate/
                      (dump fails or looks truncated → abort, old container untouched)
 Phase 5  Migrate     docker run --rm daatan-migrations:staging-latest  ← isolated
