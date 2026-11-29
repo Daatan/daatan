@@ -502,7 +502,7 @@ Author/outlet shadow-scoring leaderboard. Public. Rate-limited to 60 requests/ho
 Top users by reputation for sidebar widget. Public. Rate-limited to 60 requests/hour per IP.
 
 ### `GET /api/profile/[id]/glicko-history`
-Skill history (μ, σ, μ−3σ) over time for the user's profile chart. Public.
+Skill history (μ, σ, μ−3σ) over time for a user. Public. No UI calls it: its only caller, the profile `GlickoChart`, was hidden in #1764 and deleted in #2384.
 
 ---
 
@@ -857,18 +857,16 @@ Serves objects written by the local storage driver (`STORAGE_DRIVER=local`, root
 Serves `public/.well-known/assetlinks.json` for the Android TWA's Digital Asset Links check; `next.config.js` rewrites `/.well-known/assetlinks.json` here because Next's static server 404s dot-prefixed `public/` paths.
 
 ### `GET /api/cron/cleanup`
-Deletes notifications older than 90 days. Returns `{ ok, deleted }`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401 otherwise. No workflow in `.github/workflows/` calls this route; the route's own comment suggests an EC2 crontab (daily 03:00).
+Deletes notifications older than 90 days. Returns `{ ok, deleted }`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401 otherwise. Nothing calls this route: no workflow, no EventBridge schedule, no crontab on the prod box. Scheduling it is a separate decision: the first run would delete the whole >90-day backlog at once.
 
 ### `GET /api/cron/heartbeat`
-Daily "server is alive" summary: counts new users, published forecasts, commitments and resolutions over the last 24h, reads the Oracul search health, and posts it to Telegram (`notifyDailySummary`). Returns `{ ok, version, newUsers, published, commitments, resolutions }`. Auth: `x-cron-secret` header. Triggered daily at 09:00 UTC by `.github/workflows/heartbeat.yml`.
+Daily "server is alive" summary: counts new users, published forecasts, commitments and resolutions over the last 24h, reads the Oracul search health, and posts it to Telegram (`notifyDailySummary`). Returns `{ ok, version, newUsers, published, commitments, resolutions }`. Auth: `x-cron-secret` header. Triggered by `.github/workflows/heartbeat.yml`, whose cron asks for 09:00 UTC daily; GitHub starts it 6–12 h late (Nov 2026).
 
 ### `GET /api/cron/search-health`
-Polls the Oracul's `/search/health` and fires one grouped Telegram alert for exhausted or low-credit search providers. Returns `{ ok, skipped: true }` when the Oracul isn't configured. Auth: `x-cron-secret` header. Triggered hourly by `.github/workflows/search-health.yml` (against `STAGING_URL`).
+Polls the Oracul's `/search/health` and fires one grouped Telegram alert for exhausted or low-credit search providers. Returns `{ ok, skipped: true }` when the Oracul isn't configured. Auth: `x-cron-secret` header. Triggered by `.github/workflows/search-health.yml` against production (staging only on a manual dispatch); its cron asks for hourly, GitHub runs it 2–5 times a day (Nov 2026).
 
 ### `GET /api/cron/oracle-health`
-Checks the Oracul `/health` endpoint. Fires a Telegram alert (`notifyOraculForecastUnavailable`) when the Oracul is down. Rate-limited to one alert per 5-minute window. Returns `{ ok, healthy }`. Auth: `x-cron-secret` header. No workflow in `.github/workflows/` calls this route; the route's own comment suggests an EC2 crontab every 30 minutes:
-
-**EC2 crontab:** `0,30 * * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" https://daatan.com/api/cron/oracle-health`
+Checks the Oracul `/health` endpoint. Fires a Telegram alert (`notifyOraculForecastUnavailable`) when the Oracul is down. Rate-limited to one alert per 5-minute window. Returns `{ ok, healthy }`. Auth: `x-cron-secret` header. Nothing calls this route: no workflow, no EventBridge schedule, no crontab on the prod box (its comment claimed a 30-minute crontab until #2384). The alert therefore fires only on a manual call.
 
 ### `GET /api/cron/evidence-pool-stats`
 Read-only. Returns `{ ok, days, attempted, usable }` — evidence-pool rows added in the
@@ -958,7 +956,7 @@ Generates missing vector embeddings in batches of 20. Picks up predictions where
 
 Status is always 200 on the authorized paths: per-row embedding errors are caught, counted into `failed`, and never change the status code. A caller that wants to notice failures must inspect the body.
 
-Scheduled by [`.github/workflows/backfill-embeddings.yml`](../.github/workflows/backfill-embeddings.yml), nightly at 02:23 UTC (#1369). Not an EC2 crontab — there is no crontab on the prod box; this entry claimed otherwise until #1369, which is why the route went uncalled from its introduction until then.
+Scheduled by [`.github/workflows/backfill-embeddings.yml`](../.github/workflows/backfill-embeddings.yml), whose cron asks for 02:23 UTC daily (#1369); GitHub starts it 6–10 h late (Nov 2026). Not an EC2 crontab — there is no crontab on the prod box; this entry claimed otherwise until #1369, which is why the route went uncalled from its introduction until then.
 
 ### `GET /api/cron/backfill-headlines`
 **Disabled.** Used to generate missing card headlines (daatan#1814) for predictions with `headline IS NULL`. It now only checks auth (`x-cron-secret` header, `BOT_RUNNER_SECRET`, 401 otherwise) and returns `{ ok: true, disabled: true }` without reading or writing predictions, so already-published forecasts are never given a new-style headline; their cards fall back to the claim. Nothing calls it any more: the nightly `backfill-headlines.yml` workflow was deleted (#2010).
@@ -985,7 +983,7 @@ Auth: `x-cron-secret` header. JSON body `{ archetypes?: string[], dryRun?:
 boolean }` — archetypes defaults to `["diffuse"]` and comes from the
 `TEMPORAL_CLOCK_ARCHETYPES` repo variable; `TEMPORAL_CLOCK_DISABLED=true` on
 the server is a hard kill switch (returns `{ok: true, disabled: true}`).
-Triggered by `.github/workflows/requote.yml` daily at 05:31 UTC.
+Triggered by `.github/workflows/requote.yml`, whose cron asks for 05:31 UTC daily; GitHub starts it 6–11 h late (Nov 2026).
 
 The glide only touches `ACTIVE` forecasts, so its c=0 end value (ARRIVAL 3,
 SURVIVAL 97) is usually **not** what gets published at the deadline. The
@@ -1021,8 +1019,9 @@ Moved off the `GET /api/forecasts` hot read path (#1202) — every feed load
 was paying for this write-scan before doing any read. Doesn't gate commitment
 eligibility (`getCommitmentLockReason` checks `resolveByDatetime` directly),
 so a periodic sweep is safe. Auth: `x-cron-secret` header. Returns
-`{ ok, transitioned }`. Triggered every 15 minutes by
-`.github/workflows/transition-expired-predictions.yml`.
+`{ ok, transitioned }`. Triggered by
+`.github/workflows/transition-expired-predictions.yml`, whose cron asks for every
+15 minutes; GitHub runs it 2–5 times a day (Nov 2026).
 
 ---
 

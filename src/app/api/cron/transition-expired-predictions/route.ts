@@ -15,7 +15,8 @@ const log = createLogger('cron-transition-expired-predictions')
  * directly), so a periodic sweep is safe.
  * Protected by x-cron-secret header (same secret as BOT_RUNNER_SECRET).
  *
- * Triggered by .github/workflows/transition-expired-predictions.yml every 15 minutes.
+ * Triggered by .github/workflows/transition-expired-predictions.yml. Its cron asks for
+ * every 15 minutes; GitHub actually runs it 2–5 times a day (Nov 2026).
  */
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('x-cron-secret')

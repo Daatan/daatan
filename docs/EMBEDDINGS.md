@@ -124,7 +124,7 @@ Three backfill paths exist. All three select on `embedding IS NULL`, so none of 
 
 ### Scheduled sweep (the one that runs on its own)
 
-`GET /api/cron/backfill-embeddings` — auth via the `x-cron-secret` header (`BOT_RUNNER_SECRET`). Embeds up to 20 rows per call. Driven nightly at 02:23 UTC by [`.github/workflows/backfill-embeddings.yml`](../.github/workflows/backfill-embeddings.yml).
+`GET /api/cron/backfill-embeddings` — auth via the `x-cron-secret` header (`BOT_RUNNER_SECRET`). Embeds up to 20 rows per call. Driven daily by [`.github/workflows/backfill-embeddings.yml`](../.github/workflows/backfill-embeddings.yml): its cron asks for 02:23 UTC, and GitHub starts it 6–10 h late (Nov 2026).
 
 This is the safety net for the fire-and-forget embed on forecast creation: if that call fails, the forecast saves with no vector and nothing else retries it. The workflow fails loudly when the response reports a non-zero `failed`, because the route answers 200 even when every embed in the batch errored.
 

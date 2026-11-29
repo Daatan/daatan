@@ -1,6 +1,6 @@
 import type { ModelParam } from './registry'
 import type { LlmStage } from './stageModels'
-import { Schema } from '@google/generative-ai'
+import type { Schema } from './schema-types'
 
 export interface LLMRequest {
   prompt: string

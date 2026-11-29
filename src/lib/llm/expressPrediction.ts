@@ -1,4 +1,4 @@
-import { SchemaType, type Schema } from '@google/generative-ai'
+import { SchemaType, type Schema } from './schema-types'
 import { getPromptTemplate, fillPrompt } from './bedrock-prompts'
 import { llmService } from './index'
 import { normalizeForecastTags } from '@/lib/forecast-tags'

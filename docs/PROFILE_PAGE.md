@@ -84,7 +84,7 @@ Returns counts for all three tabs plus the items for the active tab (20 per page
 
 See `docs/SCORING_SYSTEMS.md` for full descriptions of each metric. ELO is the headline rating and lives in the profile header card; with `?tag=` it reads the materialized `UserTagRating` row (seeded lazily via `ensureTagRatingsSeeded`, the same path the leaderboard uses — no replay on the request path after the first visit to a tag).
 
-The grid itself shows two plain-language checks on ELO — Accuracy and Brier Score — each with a visible one-line explanation, plus the calibration chart. Glicko-2, peer/AI/truth scores, ROI, RS and the topic breakdown are hidden (not deleted: `loadProfileScores` still computes them and `GlickoChart` / `GET /api/profile/[id]/glicko-history` still exist).
+The grid itself shows two plain-language checks on ELO — Accuracy and Brier Score — each with a visible one-line explanation, plus the calibration chart. Glicko-2, peer/AI/truth scores, ROI, RS and the topic breakdown are hidden (not deleted: `loadProfileScores` still computes them and `GET /api/profile/[id]/glicko-history` still exists; the unused `GlickoChart` component was removed in #2384).
 
 ## Implementation Files
 

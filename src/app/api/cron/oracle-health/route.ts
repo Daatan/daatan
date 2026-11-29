@@ -15,10 +15,11 @@ const log = createLogger('cron-oracle-health')
  * provider credits; this covers the forecast Oracul itself.
  *
  * Uses the same Telegram cooldown mechanism as other alerts (5-min window), so
- * running this hourly will fire at most one alert per incident.
+ * repeated calls fire at most one alert per window.
  *
- * EC2 crontab (run every 30 minutes):
- *   0,30 * * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" https://daatan.com/api/cron/oracle-health
+ * Nothing calls this route: no workflow, no EventBridge schedule, and no crontab on
+ * the prod box (this comment used to claim a 30-minute one). So the alert only fires
+ * on a manual call.
  */
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('x-cron-secret')

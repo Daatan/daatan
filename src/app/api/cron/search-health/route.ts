@@ -12,7 +12,8 @@ const log = createLogger('cron-search-health')
  * Polls oracle /search/health and fires Telegram alerts for exhausted or
  * low-credit providers. Protected by x-cron-secret header.
  *
- * GitHub Actions: .github/workflows/search-health.yml (hourly)
+ * GitHub Actions: .github/workflows/search-health.yml (cron asks for hourly; GitHub
+ * runs it 2–5 times a day, Nov 2026)
  */
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('x-cron-secret')

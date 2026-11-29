@@ -1,4 +1,4 @@
-import { SchemaType, type Schema } from '@google/generative-ai'
+import { SchemaType, type Schema } from '@/lib/llm/schema-types'
 import { z } from 'zod'
 import { prisma } from '@/lib/prisma'
 import { Prisma, ClaimDirection, ClaimArchetype } from '@prisma/client'

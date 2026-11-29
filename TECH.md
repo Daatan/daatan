@@ -493,19 +493,19 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | Workflow | Schedule | Purpose |
 |----------|----------|---------|
 | `watchdog.yml` | every 5 min (GitHub actually runs it ~every 4 h) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the EC2 hosts. **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
-| `transition-expired-predictions.yml` | every 15 min | `/api/cron/transition-expired-predictions` |
+| `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
 | `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger is EventBridge Scheduler → SSM (`terraform/market_sync_schedule.tf`, #2325); this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `oracle-jev-watchdog.yml` | hourly :12 (GitHub runs it every 3–7 h) | Telegram alert when the Oracul's Jev calls start failing (#1792) |
-| `backfill-embeddings.yml` | 02:23 daily | `/api/cron/backfill-embeddings` |
+| `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |
 | `backup.yml` | manual (`workflow_dispatch`) | Manual prod DB backup; cron retired 2026-10-27. The schedule is EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`, #1957) — see `docs/DEPLOYMENT.md` "DB backups (S3)" |
 | `ai-panel.yml` | 04:43 + 16:43 daily | `/api/cron/ai-panel` — multi-model estimate panel |
-| `requote.yml` | 05:31 daily | `/api/cron/requote` — temporal-model daily requote |
+| `requote.yml` | 05:31 daily (starts 6–11 h late) | `/api/cron/requote` — temporal-model daily requote |
 | `pundit-ratings-recalculate.yml` | 06:15 daily | `/api/admin/pundit-ratings/recalculate` |
 | `cert-expiry.yml` | 06:17 daily | Served-cert expiry watch |
 | `retro-simulations.yml` | 06:41 daily | `/api/admin/retro/candidates` then `/api/admin/retro/simulate` per candidate — the retro generator, apply mode on production; a manual dispatch is dry-run by default (see `docs/RETRO_SIMULATIONS.md`) |
-| `heartbeat.yml` | 09:00 daily | `/api/cron/heartbeat` — daily "alive" signal |
+| `heartbeat.yml` | 09:00 daily (starts 6–12 h late) | `/api/cron/heartbeat` — daily "alive" signal |
 | `evidence-health.yml` | 10:23 daily | `/api/cron/evidence-health` — evidence-pipeline regression digest |
 | `relation-typer.yml` | 11:37 daily | `/api/cron/relation-typer` — types forecast pairs into `question_relations` |
 | `cost-report.yml` | 12:00 daily | Daily cost report (Telegram). The only writer of the OpenRouter usage history (Actions cache `or-usage-ledger-*`) that all three cost reports diff against (`scripts/openrouter-usage.py`, #2269) |
@@ -516,6 +516,10 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `model-audit-weekly.yml` | Mon 13:07 | Weekly LLM model audit |
 | `evidence-second-opinion.yml` | Mon/Thu 09:00 | `/api/cron/evidence-second-opinion` |
 | `cost-report-monthly.yml` | 1st of month 12:00 | Monthly cost report; OpenRouter over the last ~30 days, span stated |
+
+The Schedule column is the cron GitHub is asked for, not when the job runs: GitHub starts scheduled runs late. In Nov 2026 the daily jobs measured (heartbeat, requote, backfill-embeddings, evidence-health, relation-typer) began 5–12 h after their cron time, and the `*/15` and hourly crons ran 2–5 times a day. Jobs that need a real clock run on EventBridge Scheduler → SSM instead (`backup.yml`, `external-market-sync.yml` above).
+
+Two cron routes have no scheduled caller at all — no workflow, no EventBridge schedule, no crontab on the box: `/api/cron/cleanup` (notification retention) and `/api/cron/oracle-health` (Oracul-down alert).
 
 Since #1952 the scheduled workflows target production only (staging is normally off, #2089); `cert-expiry.yml` checks staging only while it is running.
 

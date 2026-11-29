@@ -12,6 +12,9 @@ name: Transition Expired Predictions
 #   Same mechanism as heartbeat.yml / requote.yml — a GitHub Actions runner
 #   makes the HTTP request, the EC2 app process does the work.
 
+# ACTUAL CADENCE: GitHub runs the */15 cron only 2–5 times a day (Nov 2026), so an
+# expired forecast can wait hours before it moves to PENDING.
+
 on:
   schedule:
     - cron: '*/15 * * * *'   # every 15 minutes

@@ -11,8 +11,9 @@ const log = createLogger('cron-cleanup')
  * Deletes notifications older than 90 days.
  * Protected by x-cron-secret header (same secret as BOT_RUNNER_SECRET).
  *
- * EC2 crontab (run daily at 03:00):
- *   0 3 * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" https://daatan.com/api/cron/cleanup
+ * Nothing calls this route: no workflow, no EventBridge schedule, and no crontab on
+ * the prod box (this comment used to claim a daily 03:00 one). Scheduling it is a
+ * separate decision — the first run would delete the whole >90-day backlog at once.
  */
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('x-cron-secret')

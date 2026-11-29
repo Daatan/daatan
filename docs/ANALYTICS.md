@@ -39,7 +39,7 @@ The `beforeInteractive` strategy guarantees consent is set before the GA library
 | Event name | Fired from | Params |
 |---|---|---|
 | `forecast_created` | `ForecastWizard.tsx` | `outcome_type`, `is_express` |
-| `commitment_made` | `CommitmentForm.tsx` | `forecast_id`, `cu_committed` |
+| `commitment_made` | — (not fired: its only caller, `CommitmentForm.tsx`, was no longer rendered and was deleted in #2384; `analytics.commitmentMade` has no caller) | `forecast_id`, `cu_committed` |
 | `comment_posted` | `CommentForm.tsx` | `is_reply` |
 | `login` | `SignInClient.tsx` | `method` |
 

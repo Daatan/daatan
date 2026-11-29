@@ -7,7 +7,7 @@
 import { PrismaClient } from '@prisma/client'
 import { oracleSearch, type SearchResult } from '../src/lib/services/oracleSearch'
 import { llmService } from '../src/lib/llm'
-import { SchemaType } from '@google/generative-ai'
+import { SchemaType } from '../src/lib/llm/schema-types'
 
 const prisma = new PrismaClient()
 

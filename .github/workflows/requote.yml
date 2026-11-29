@@ -16,6 +16,8 @@ name: Temporal Requote
 #   redeploy, no restart, takes effect on the next run (or dispatch one now).
 #   A server-side env var (TEMPORAL_CLOCK_DISABLED) is the hard backstop.
 
+# ACTUAL CADENCE: GitHub starts this 6–11 h after the 05:31 UTC cron (Nov 2026).
+
 on:
   schedule:
     - cron: '31 5 * * *'   # daily 05:31 UTC (off the hour)
