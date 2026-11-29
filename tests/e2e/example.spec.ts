@@ -1,5 +1,8 @@
 import { test, expect } from '@playwright/test';
 
+// Visitor flows: drop the signed-in state the chromium project applies.
+test.use({ storageState: { cookies: [], origins: [] } });
+
 test('visitor can navigate to home and see forecasts', async ({ page }) => {
   // Test 1: Home page loads
   await page.goto('/');
@@ -14,7 +17,5 @@ test('visitor can navigate to home and see forecasts', async ({ page }) => {
 
 test('visitor can navigate to login page', async ({ page }) => {
   await page.goto('/auth/signin');
-  // Check for specific text with extended timeout
-  // Target main h1 to avoid Sidebar
-  await expect(page.locator('main h1')).toContainText(/Welcome to DAATAN/i, { timeout: 15000 });
+  await expect(page.getByRole('heading', { name: /welcome back/i })).toBeVisible({ timeout: 15000 });
 });

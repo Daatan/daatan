@@ -137,4 +137,4 @@ docker compose -f docker-compose.selfhost.pull.yml up -d
 - **SSO redirect mismatch** → the IdP client redirect URI must be exactly `${APP_URL}/api/auth/callback/oidc`.
 - **Everyone rejected at login** → `ALLOWED_EMAIL_DOMAINS` doesn't include the users' domain.
 
-Record anything that needed a fix — that's the feedback that hardens the harness (especially the Playwright spec, which hasn't been run end-to-end yet).
+Record anything that needed a fix — that's the feedback that hardens the harness. The Playwright spec runs nightly against a CI-built self-host container (`.github/workflows/nightly-selfhost.yml`).

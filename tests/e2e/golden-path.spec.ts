@@ -2,10 +2,11 @@ import { test, expect } from '@playwright/test';
 
 test.describe('Golden Path', () => {
   test('create forecast → commit → verify in commitments list', async ({ page }) => {
-    // ── Step 1: News Anchor (optional — skip it) ──────────────────────────
-    await page.goto('/create');
-    await expect(page.getByRole('heading', { name: /news anchor/i })).toBeVisible();
-    await page.getByRole('button', { name: /next/i }).click();
+    // The wizard is reached via the Express handoff since #2068 removed the
+    // manual mode; with no handoff data it opens empty on the claim step.
+    await page.goto('/create?from=express');
+    // The fixed cookie banner covers the wizard's Next button.
+    await page.getByRole('region', { name: /cookie consent/i }).getByRole('button', { name: /decline/i }).click();
 
     // ── Step 2: Prediction claim ──────────────────────────────────────────
     const claimText = `E2E test forecast ${Date.now()}`;
@@ -30,10 +31,10 @@ test.describe('Golden Path', () => {
     await expect(page.getByRole('heading', { name: claimText })).toBeVisible();
 
     // ── Make a commitment ─────────────────────────────────────────────────
-    await page.getByRole('button', { name: /will happen/i }).click();
-
-    // After committing, the form shows the "✓ Voted" badge
-    await expect(page.getByText(/voted/i)).toBeVisible();
+    // Commit is disabled at the neutral 50; move the confidence slider first.
+    await page.getByRole('slider', { name: /confidence/i }).fill('70');
+    await page.getByRole('button', { name: /commit forecast/i }).click();
+    await expect(page.getByText(/your forecast is committed/i)).toBeVisible();
 
     // ── Verify it appears in the commitments list ─────────────────────────
     await page.goto('/commitments');

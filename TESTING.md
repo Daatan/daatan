@@ -31,6 +31,9 @@ npm run test:integration
 npm run test:e2e
 # Self-host edition e2e: tests/e2e-selfhost (playwright.selfhost.config.ts)
 npm run test:e2e:selfhost
+# Either suite against an already-running instance (no webServer is started);
+# the server needs PLAYWRIGHT_TEST=true for the test sign-in provider
+PLAYWRIGHT_BASE_URL=http://localhost:3000 npm run test:e2e
 ```
 
 `npm test` excludes `tests/**` and `*.integration.test.ts`; it does pick up the Lambda tests in
@@ -194,6 +197,9 @@ On `v*` tag runs all test jobs are skipped: the tagged commit already passed the
 
 plus the separate `Version bump` workflow (`.github/workflows/version.yml`), and
 `Docker Build Check` when a PR touches `Dockerfile`/`.dockerignore` (not required). Playwright e2e
-tests are not part of CI.
+tests are not part of PR CI: `Nightly self-host + e2e` (`.github/workflows/nightly-selfhost.yml`,
+also `workflow_dispatch`) builds the self-host images, boots them with Postgres via
+`docker-compose.selfhost.yml` in the runner, runs `scripts/selfhost-smoke.sh` and `tests/e2e-selfhost`,
+then restarts the app as the SaaS edition and runs `tests/e2e`. A failure shows only as the run's status.
 
 All checks must pass before merging.

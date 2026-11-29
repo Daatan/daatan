@@ -1,0 +1,123 @@
+name: Nightly self-host + e2e
+
+# Nothing else runs the self-hosted edition or the Playwright specs (daatan#2389).
+# Nightly, inside the runner only: build the self-host images and boot them with
+# their Postgres via docker-compose.selfhost.yml, as a self-hoster does; run
+# scripts/selfhost-smoke.sh and tests/e2e-selfhost; then restart the same image
+# as the SaaS edition and run tests/e2e. No deploy, no AWS, no secrets: the
+# .env is generated per run. Actions can't open issues in this org, so a failure
+# shows only as this run's status.
+
+on:
+  schedule:
+    # ~03:47 UTC; GitHub often starts scheduled runs hours late. Clear of the
+    # daily crons (02:23 embeddings, 04:43/16:43 ai-panel, 05:31 requote, 06:xx,
+    # 09:00+) and the frequent ones (*/5, */15, hourly :00 and :12, even-hour :17).
+    - cron: '47 3 * * *'
+  workflow_dispatch:
+  push:  # TEMP (PR validation only): remove before merge
+    branches: [ci/nightly-selfhost-e2e-2389]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: nightly-selfhost
+  cancel-in-progress: true
+
+jobs:
+  selfhost-e2e:
+    name: Self-host build, smoke + e2e
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      BASE_URL: http://localhost:3000
+      PLAYWRIGHT_BASE_URL: http://localhost:3000
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+
+      - name: Install Playwright Chromium
+        run: npx playwright install --with-deps chromium
+
+      # Dummy, per-run values. `.env` feeds both compose interpolation
+      # (POSTGRES_PASSWORD, NEXTAUTH_URL) and the app's env_file.
+      # PLAYWRIGHT_TEST enables the test sign-in provider the specs use.
+      - name: Write self-host .env
+        run: |
+          umask 077
+          {
+            echo "POSTGRES_PASSWORD=$(openssl rand -hex 16)"
+            echo "NEXTAUTH_SECRET=$(openssl rand -hex 32)"
+            echo "NEXTAUTH_URL=$BASE_URL"
+            echo "APP_URL=$BASE_URL"
+            echo "PLAYWRIGHT_TEST=true"
+          } > .env.common
+          cp .env.common .env
+          echo "DAATAN_EDITION=self_hosted" >> .env
+          echo "APP_NAME=Acme Forecasting" >> .env
+
+      - name: Build self-host images
+        run: docker compose -f docker-compose.selfhost.yml build
+
+      - name: Boot self-host stack
+        id: boot
+        run: |
+          docker compose -f docker-compose.selfhost.yml up -d --no-build
+          for _ in $(seq 1 60); do
+            curl -fsS --max-time 5 "$BASE_URL/api/health" >/dev/null 2>&1 && exit 0
+            sleep 3
+          done
+          echo "::error::self-host app not healthy after 3 minutes"
+          exit 1
+
+      - name: Smoke test
+        run: ./scripts/selfhost-smoke.sh "$BASE_URL"
+
+      - name: E2E — self-host edition (tests/e2e-selfhost)
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
+        run: npx playwright test --config playwright.selfhost.config.ts --output test-results/selfhost
+
+      # Same image and database, app container only: the edition is runtime env.
+      - name: Restart app as SaaS edition
+        id: saas
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
+        run: |
+          cp .env.common .env
+          echo "DAATAN_EDITION=saas" >> .env
+          echo "GOOGLE_CLIENT_ID=123456789-dummy.apps.googleusercontent.com" >> .env
+          echo "GOOGLE_CLIENT_SECRET=dummy-client-secret" >> .env
+          docker compose -f docker-compose.selfhost.yml up -d --no-build --no-deps --force-recreate app
+          for _ in $(seq 1 60); do
+            curl -fsS --max-time 5 "$BASE_URL/api/health" >/dev/null 2>&1 && exit 0
+            sleep 3
+          done
+          echo "::error::SaaS-edition app not healthy after 3 minutes"
+          exit 1
+
+      - name: E2E — SaaS edition (tests/e2e)
+        if: ${{ !cancelled() && steps.saas.outcome == 'success' }}
+        run: npx playwright test --output test-results/saas
+
+      - name: Container status and logs
+        if: ${{ failure() }}
+        run: |
+          docker compose -f docker-compose.selfhost.yml ps -a
+          docker compose -f docker-compose.selfhost.yml logs --no-color --tail=300
+
+      - name: Upload Playwright results
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-test-results
+          path: test-results/
+          retention-days: 7
+          if-no-files-found: ignore
