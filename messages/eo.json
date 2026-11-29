@@ -266,7 +266,8 @@
       "RESOLVED_WRONG": "Solvita: erara",
       "VOID": "Nuligita",
       "UNRESOLVABLE": "Nesolvebla"
-    }
+    },
+    "shareForecast": "Kunhavigi la prognozon"
   },
   "Forecasts": {
     "title": "Redakti Prognozon",

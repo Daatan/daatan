@@ -266,7 +266,8 @@
       "RESOLVED_WRONG": "RESOLVED WRONG",
       "VOID": "VOID",
       "UNRESOLVABLE": "UNRESOLVABLE"
-    }
+    },
+    "shareForecast": "Share forecast"
   },
   "Forecasts": {
     "title": "Edit Forecast",
