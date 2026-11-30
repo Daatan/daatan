@@ -296,7 +296,8 @@ answers **404** for every user agent.
 The allowlist lives in `src/lib/top-level-routes.ts` and covers locales, `src/app` route
 dirs, metadata routes and `public/` entries. `__tests__/config/top-level-routes.test.ts`
 fails when it drifts from the filesystem, so **a new top-level route or `public/` file must
-be added there**. Still 200: paths the proxy matcher skips (anything starting with `api`,
+be added there**. `scripts/run-related-tests.sh` runs it on every push and PR. `vitest related`
+can't select it, because it reads the filesystem instead of importing the routes. Still 200: paths the proxy matcher skips (anything starting with `api`,
 `_next/static`, `favicon.ico`, …) and a bad id under a real route with a `loading.tsx`
 boundary (e.g. `/forecasts/<bad-slug>`, which also sends `noindex`).
 
