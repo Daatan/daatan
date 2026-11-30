@@ -2,12 +2,22 @@ import NextAuth from "next-auth"
 import authConfig from "./auth.config"
 import { NextResponse } from "next/server"
 import { HOME_SEEN_COOKIE, homeV5RootTarget } from "./lib/first-visit"
+import { isUnknownTopLevelPath } from "./lib/top-level-routes"
 
 const { auth } = NextAuth(authConfig)
 
 export default auth((req) => {
   const isAuth = !!req.auth
   const pathname = req.nextUrl.pathname
+
+  // Unknown first segment (/.env, /wp-admin, a typo): serve Next's not-found route,
+  // which carries a real 404. Left alone, it lands in [locale] and answers 200
+  // (see src/lib/top-level-routes.ts).
+  if (isUnknownTopLevelPath(pathname)) {
+    const notFoundHeaders = new Headers(req.headers)
+    notFoundHeaders.set('x-pathname', pathname)
+    return NextResponse.rewrite(new URL('/_not-found', req.url), { request: { headers: notFoundHeaders } })
+  }
 
   // Admin routes require ADMIN role
   if (pathname.startsWith('/admin')) {
