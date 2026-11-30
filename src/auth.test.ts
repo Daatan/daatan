@@ -58,6 +58,11 @@ vi.mock('@/lib/services/telegram', () => ({
   notifyNewUserRegistered: (...args: unknown[]) => mockNotifyNewUserRegistered(...args),
 }))
 
+const mockLogSignIn = vi.fn()
+vi.mock('@/lib/auth/sign-in-audit', () => ({
+  logSignIn: (...args: unknown[]) => mockLogSignIn(...args),
+}))
+
 vi.mock('bcryptjs', () => ({
   default: { compare: vi.fn() },
   compare: vi.fn(),
@@ -291,5 +296,19 @@ describe('auth.ts NextAuth callbacks', () => {
       expect(mockUserFindUnique).not.toHaveBeenCalled()
       expect(result).toEqual({})
     })
+  })
+})
+
+describe('auth.ts NextAuth events', () => {
+  it('signIn records an audit line with the user id and provider', async () => {
+    vi.resetModules()
+    await import('./auth')
+    const events = capturedConfig.current?.events as {
+      signIn: (p: { user: { id?: string }; account: { provider: string } | null; isNewUser?: boolean }) => Promise<void>
+    }
+
+    await events.signIn({ user: { id: 'user-1' }, account: { provider: 'google' }, isNewUser: false })
+
+    expect(mockLogSignIn).toHaveBeenCalledWith({ userId: 'user-1', provider: 'google', isNewUser: false })
   })
 })

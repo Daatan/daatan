@@ -858,6 +858,9 @@ Serves objects written by the local storage driver (`STORAGE_DRIVER=local`, root
 ### `GET /api/well-known/assetlinks`
 Serves `public/.well-known/assetlinks.json` for the Android TWA's Digital Asset Links check; `next.config.js` rewrites `/.well-known/assetlinks.json` here because Next's static server 404s dot-prefixed `public/` paths.
 
+### `GET /api/well-known/security-txt`
+RFC 9116 `security.txt` (contact `security@daatan.com`, rolling `Expires` 180 days out, `Canonical` on the app URL), served at `/.well-known/security.txt` by the same kind of rewrite. Built per request (`connection()`); `404` on a self-hosted install, whose security contact is not daatan.com's.
+
 ### `GET /api/cron/cleanup`
 Deletes notifications older than 90 days. Returns `{ ok, deleted }`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401 otherwise. Nothing calls this route: no workflow, no EventBridge schedule, no crontab on the prod box. Scheduling it is a separate decision: the first run would delete the whole >90-day backlog at once.
 

@@ -13,6 +13,7 @@ import { notifyNewUserRegistered } from "@/lib/services/telegram"
 import { parseAdminEmails, resolveAdminRole } from "@/lib/auth/oidc"
 import { isEmailDomainAllowed, parseAllowedDomains } from "@/lib/auth/access"
 import { authorizeCredentials } from "@/lib/auth/credentials"
+import { logSignIn } from "@/lib/auth/sign-in-audit"
 
 const log = createLogger('auth')
 
@@ -174,6 +175,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       } catch (error) {
         log.error({ err: error }, 'Failed to notify new-user registration')
       }
+    },
+    // Audit trail for sign-ins (JWT sessions leave none otherwise).
+    signIn: async ({ user, account, isNewUser }) => {
+      await logSignIn({ userId: user?.id, provider: account?.provider, isNewUser })
     },
   },
   pages: {
