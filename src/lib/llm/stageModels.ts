@@ -25,6 +25,7 @@ export const LLM_STAGES = [
   'research_queries',
   'research_verdict',
   'grounded_date',
+  'grounded_date_release',
   'headline',
   'rules_direction',
   'rules_strength',

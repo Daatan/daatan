@@ -12,6 +12,7 @@ import {
     retroEventJudgeSchema,
     retroEventCheckSchema,
     topicSuggestSchema,
+    groundedDateReleaseSchema,
     rulesSchema,
     voteDecisionSchema,
 } from './schemas'
@@ -68,6 +69,7 @@ export const PROMPT_SCHEMAS: Record<PromptName, Schema | null> = {
     'retro-event-judge': retroEventJudgeSchema,
     'retro-event-check': retroEventCheckSchema,
     'topic-suggest': topicSuggestSchema,
+    'grounded-date-release': groundedDateReleaseSchema,
 }
 
 /**
@@ -97,6 +99,7 @@ export const PROMPT_SCHEMA_NAMES: Partial<Record<PromptName, string>> = {
     'retro-event-judge': 'retroEventJudgeSchema',
     'retro-event-check': 'retroEventCheckSchema',
     'topic-suggest': 'topicSuggestSchema',
+    'grounded-date-release': 'groundedDateReleaseSchema',
 }
 
 export interface PromptFingerprint {

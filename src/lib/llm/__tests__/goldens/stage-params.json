@@ -71,6 +71,18 @@
     }
   },
   {
+    "stage": "grounded_date_release",
+    "file": "lib/llm/groundedDateRelease.ts",
+    "model": null,
+    "params": {
+      "googleTimeoutMs": 5000,
+      "primaryOnly": true,
+      "schema": "expr: groundedDateReleaseSchema",
+      "temperature": 0,
+      "thinkingBudget": 0
+    }
+  },
+  {
     "stage": "guess_chances",
     "file": "lib/llm/expressPrediction.ts",
     "model": null,

@@ -12,6 +12,11 @@ vi.mock('../bedrock-prompts', () => ({
 }))
 vi.mock('../../services/translation', () => ({ localizeForecastForAuthor: vi.fn(async () => null) }))
 vi.mock('../groundedDateLookup', () => ({ lookupGroundedEventDate: vi.fn() }))
+// The release check (daatan#2297) keeps every date unless a test says otherwise; the gate is real.
+vi.mock('../groundedDateRelease', async importActual => ({
+  ...(await importActual<typeof import('../groundedDateRelease')>()),
+  checkGroundedDateRelease: vi.fn(async () => 'none'),
+}))
 vi.mock('../rulesDirection', () => ({
   ensureRulesDirection: vi.fn(async (_c: string, rules: string) => ({ direction: 'consistent', initial: 'consistent', rules, fixed: false })),
 }))
@@ -26,6 +31,7 @@ import { draftWithGroundedDate, generateExpressPrediction } from '../expressPred
 import { llmService } from '../index'
 import { oracleSearch } from '../../services/oracleSearch'
 import { lookupGroundedEventDate } from '../groundedDateLookup'
+import { checkGroundedDateRelease } from '../groundedDateRelease'
 import { fetchUrlContent } from '../../utils/scraper'
 import { checkContent } from '../../services/moderation'
 
@@ -160,6 +166,62 @@ describe('generateExpressPrediction — grounded event-date lookup (#1706)', () 
     expect(result.groundedDate).toEqual(outcome)
     expect(result.stageTimings).toHaveProperty('lookupMs')
     expect(result.stageTimings).not.toHaveProperty('redraftMs')
+  })
+
+  describe('a near date that is one edition of a recurring publication (daatan#2297)', () => {
+    const NOW = new Date('2026-11-23T12:00:00Z')
+    const TIOBE_DRAFT = { ...BASE, claimText: 'Rust will be back in the TIOBE top 10 by December 31, 2027.', resolveByDatetime: '2027-12-31T23:59:59Z' }
+    const NEXT_INDEX = { status: 'found' as const, event: 'TIOBE Index December 2026 release', date: '2026-12-01', sourceUrl: '' }
+    const draft = (d: Record<string, unknown>) => async () => ({ prediction: d as never, search: null })
+
+    it.each(['open', 'unknown'] as const)('drops the date and keeps the first draft when the check says %s', async verdict => {
+      const redraft = vi.fn()
+      vi.mocked(lookupGroundedEventDate).mockResolvedValueOnce(NEXT_INDEX)
+      vi.mocked(checkGroundedDateRelease).mockResolvedValueOnce(verdict)
+      const timings: Record<string, number> = {}
+
+      const first = draft(TIOBE_DRAFT)
+      const result = await draftWithGroundedDate('Rust will be back in the TIOBE top 10', '', NOW, async t => (t ? redraft() : first()), undefined, timings, false, null)
+
+      expect(redraft).not.toHaveBeenCalled()
+      expect(result.prediction.resolveByDatetime).toBe('2027-12-31T23:59:59Z')
+      expect(result.groundedDate).toEqual({ fired: true, status: 'no_date', dropped: { event: NEXT_INDEX.event, date: '2026-12-01', release: verdict } })
+      expect(timings).toHaveProperty('releaseCheckMs')
+    })
+
+    it('reads the input and the drafted claim, with the event and date the lookup named', async () => {
+      vi.mocked(lookupGroundedEventDate).mockResolvedValueOnce(NEXT_INDEX)
+      vi.mocked(checkGroundedDateRelease).mockResolvedValueOnce('open')
+
+      await draftWithGroundedDate('Rust will be back in the TIOBE top 10', '', NOW, draft(TIOBE_DRAFT), undefined, {}, false, null)
+
+      expect(checkGroundedDateRelease).toHaveBeenCalledWith(
+        'Rust will be back in the TIOBE top 10', TIOBE_DRAFT.claimText, NEXT_INDEX.event, '2026-12-01',
+      )
+    })
+
+    it('re-drafts with the date when the check says the edition is named', async () => {
+      mockDrafts(BASE, REDRAFT)
+      vi.mocked(lookupGroundedEventDate).mockResolvedValueOnce(FOUND)
+      vi.mocked(checkGroundedDateRelease).mockResolvedValueOnce('named')
+
+      const result = await generateExpressPrediction('some input')
+
+      expect(draftPrompts()).toHaveLength(2)
+      expect(result.groundedDate).toEqual({ fired: true, ...FOUND, adopted: true })
+    })
+
+    it('does not check a date further out than the gate', async () => {
+      const far = { ...NEXT_INDEX, event: 'UEFA Champions League Final 2027', date: '2027-06-05' }
+      vi.mocked(lookupGroundedEventDate).mockResolvedValueOnce(far)
+      const timings: Record<string, number> = {}
+
+      const result = await draftWithGroundedDate('input', '', NOW, draft(BASE), undefined, timings, false, null)
+
+      expect(checkGroundedDateRelease).not.toHaveBeenCalled()
+      expect(timings).not.toHaveProperty('releaseCheckMs')
+      expect(result.groundedDate).toMatchObject({ fired: true, status: 'found', date: '2027-06-05' })
+    })
   })
 
   it('keeps the first draft when the re-draft fails — losing the date must not lose the forecast', async () => {

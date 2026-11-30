@@ -324,8 +324,9 @@ describe('POST /api/forecasts/[id]/context', () => {
       expect(dateFrom).toBeInstanceOf(Date)
       const ageMs = before - (dateFrom as Date).getTime()
       const windowMs = CONTEXT_SEARCH_WINDOW_DAYS * 24 * 60 * 60 * 1000
-      expect(ageMs).toBeGreaterThanOrEqual(windowMs - 1)
-      expect(ageMs).toBeLessThan(windowMs + 5_000)
+      // The route reads the clock after `before`, so its window starts at most `windowMs` before it.
+      expect(ageMs).toBeLessThanOrEqual(windowMs)
+      expect(ageMs).toBeGreaterThan(windowMs - 5_000)
       expect(options?.dateTo).toBeUndefined()
     })
 
@@ -368,8 +369,8 @@ describe('POST /api/forecasts/[id]/context', () => {
         const [, , wideOptions] = vi.mocked(oracleSearch).mock.calls[1]
         const ageMs = before - (wideOptions?.dateFrom as Date).getTime()
         const wideMs = CONTEXT_SEARCH_WIDE_WINDOW_DAYS * 24 * 60 * 60 * 1000
-        expect(ageMs).toBeGreaterThanOrEqual(wideMs - 1)
-        expect(ageMs).toBeLessThan(wideMs + 5_000)
+        expect(ageMs).toBeLessThanOrEqual(wideMs)
+        expect(ageMs).toBeGreaterThan(wideMs - 5_000)
         expect(wideOptions?.minResults).toBe(CONTEXT_SEARCH_MIN_RESULTS)
 
         const [, articles] = vi.mocked(claimArticlesForExtraction).mock.calls[0]

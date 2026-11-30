@@ -217,6 +217,8 @@ async function main() {
           arm: job.arm, kind: job.kind, id: job.id, run: job.run, ok: true, ms, path,
           searches: r.draftSearch?.queries ?? null, date, dateBasis: basis, inRange,
           lookup: r.groundedDate.fired && r.groundedDate.status === 'found' ? { date: r.groundedDate.date, event: r.groundedDate.event } : null,
+          // daatan#2297: a date the lookup named and the release check discarded.
+          dropped: r.groundedDate.fired && r.groundedDate.status === 'no_date' ? r.groundedDate.dropped ?? null : null,
           confidentWrong: job.range ? !inRange && basis !== 'assumed' : null,
           ungroundedYears: ep.findUngroundedYears(p.claimText, p.resolveByDatetime, `${job.input}\n${r.articlesText}`, now, {
             datesFromSearch: ep.datesFromSearch(p, r.draftSearch),

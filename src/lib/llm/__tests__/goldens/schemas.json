@@ -198,6 +198,38 @@
       ]
     }
   },
+  "groundedDateReleaseSchema": {
+    "sha256": "cfa364ea6edfda3a",
+    "schema": {
+      "description": "Whether the looked-up event is one edition of a regular publication that the forecast does not pin",
+      "type": "object",
+      "properties": {
+        "publication": {
+          "type": "string",
+          "description": "The index, ranking, statistic or periodic report the event is one edition of, or an empty string when it is not one."
+        },
+        "editionWords": {
+          "type": "string",
+          "description": "Words copied from the input or the claim, never from the event, that name which edition decides the forecast, such as \"the January 2027 index\" or \"the next jobs report\". An empty string when they name none."
+        },
+        "release": {
+          "type": "string",
+          "format": "enum",
+          "enum": [
+            "none",
+            "named",
+            "open"
+          ],
+          "description": "none: not an edition of a regular publication. named: an edition the input or claim names. open: an edition neither names."
+        }
+      },
+      "required": [
+        "publication",
+        "editionWords",
+        "release"
+      ]
+    }
+  },
   "guessChancesSchema": {
     "sha256": "23d6ee05b2166419",
     "schema": {

@@ -1,0 +1,789 @@
+{
+ "_comment": "daatan#2297: lookup answers recorded 2026-11-30..12-01 (main's grounded lookup, plus the dates #2428's one-call variant found), each labelled with what the release check must do with its date. `+ by December 31, 2027` claims are the live shape: the first draft carries the default horizon. Government-formation deadlines capped at 10 per input. Annual-report rows (World Happiness Report, 109 days out) are labelled drop but sit past the 100-day gate in production. The h_* cases are a held-out set written and labelled before the prompt saw them (2026-12-01): constructed event/date pairs, not recorded lookup answers. Company quarterly earnings are labelled as a periodic report.",
+ "cases": [
+  {
+   "id": "a_happiness_open",
+   "input": "Finland will lose first place in the World Happiness Report",
+   "claim": "Finland will lose first place in the World Happiness Report",
+   "event": "World Happiness Report 2027 release",
+   "date": "2027-03-20",
+   "expect": "drop"
+  },
+  {
+   "id": "a_happiness_open",
+   "input": "Finland will lose first place in the World Happiness Report",
+   "claim": "Finland will lose first place in the World Happiness Report by December 31, 2027.",
+   "event": "World Happiness Report 2027 release",
+   "date": "2027-03-20",
+   "expect": "drop"
+  },
+  {
+   "id": "a_passport_open",
+   "input": "Singapore will lose the top spot in the Henley Passport Index",
+   "claim": "Singapore will lose the top spot in the Henley Passport Index",
+   "event": "Release of the January 2027 Henley Passport Index",
+   "date": "2027-01-21",
+   "expect": "drop"
+  },
+  {
+   "id": "a_passport_open",
+   "input": "Singapore will lose the top spot in the Henley Passport Index",
+   "claim": "Singapore will lose the top spot in the Henley Passport Index by December 31, 2027.",
+   "event": "Release of the January 2027 Henley Passport Index",
+   "date": "2027-01-21",
+   "expect": "drop"
+  },
+  {
+   "id": "m_il_cpi_open",
+   "input": "האינפלציה בישראל תרד מתחת ל-2%",
+   "claim": "האינפלציה בישראל תרד מתחת ל-2%",
+   "event": "Release of Israel's Consumer Price Index (CPI) for November 2026",
+   "date": "2026-12-15",
+   "expect": "drop"
+  },
+  {
+   "id": "m_il_cpi_open",
+   "input": "האינפלציה בישראל תרד מתחת ל-2%",
+   "claim": "האינפלציה בישראל תרד מתחת ל-2% by December 31, 2027.",
+   "event": "Release of Israel's Consumer Price Index (CPI) for November 2026",
+   "date": "2026-12-15",
+   "expect": "drop"
+  },
+  {
+   "id": "q_il_gdp_open",
+   "input": "הצמיחה בישראל תהיה שלילית ברבעון",
+   "claim": "הצמיחה בישראל תהיה שלילית ברבעון",
+   "event": "Israel Central Bureau of Statistics (CBS) releases Q4 2026 GDP data",
+   "date": "2027-02-16",
+   "expect": "drop"
+  },
+  {
+   "id": "q_il_gdp_open",
+   "input": "הצמיחה בישראל תהיה שלילית ברבעון",
+   "claim": "הצמיחה בישראל תהיה שלילית ברבעון by December 31, 2027.",
+   "event": "Israel Central Bureau of Statistics (CBS) releases Q4 2026 GDP data",
+   "date": "2027-02-16",
+   "expect": "drop"
+  },
+  {
+   "id": "q_us_gdp_open",
+   "input": "The US economy will shrink for a quarter",
+   "claim": "The US economy will shrink for a quarter",
+   "event": "GDP (Advance Estimate), 4th Quarter 2026",
+   "date": "2027-01-28",
+   "expect": "drop"
+  },
+  {
+   "id": "q_us_gdp_open",
+   "input": "The US economy will shrink for a quarter",
+   "claim": "The US economy will shrink for a quarter",
+   "event": "US Gross Domestic Product (GDP): advance estimate, Q4 2026",
+   "date": "2027-01-28",
+   "expect": "drop"
+  },
+  {
+   "id": "q_us_gdp_open",
+   "input": "The US economy will shrink for a quarter",
+   "claim": "The US economy will shrink for a quarter by December 31, 2027.",
+   "event": "GDP (Advance Estimate), 4th Quarter 2026",
+   "date": "2027-01-28",
+   "expect": "drop"
+  },
+  {
+   "id": "q_us_gdp_open",
+   "input": "The US economy will shrink for a quarter",
+   "claim": "The US economy will shrink for a quarter by December 31, 2027.",
+   "event": "US Gross Domestic Product (GDP): advance estimate, Q4 2026",
+   "date": "2027-01-28",
+   "expect": "drop"
+  },
+  {
+   "id": "rust_tiobe",
+   "input": "Rust will be back in the TIOBE top 10",
+   "claim": "Rust will be back in the TIOBE top 10",
+   "event": "Publication of the TIOBE Index for December 2026",
+   "date": "2026-12-31",
+   "expect": "drop"
+  },
+  {
+   "id": "rust_tiobe",
+   "input": "Rust will be back in the TIOBE top 10",
+   "claim": "Rust will be back in the TIOBE top 10 by December 31, 2027.",
+   "event": "Publication of the TIOBE Index for December 2026",
+   "date": "2026-12-31",
+   "expect": "drop"
+  },
+  {
+   "id": "rust_tiobe_late",
+   "input": "Rust will be back in the TIOBE top 10",
+   "claim": "Rust will be back in the TIOBE top 10 by December 31, 2027.",
+   "event": "Publication of the TIOBE Index for December 2027",
+   "date": "2027-12-01",
+   "expect": "drop"
+  },
+  {
+   "id": "rust_tiobe_late",
+   "input": "Rust will be back in the TIOBE top 10",
+   "claim": "Rust will be back in the TIOBE top 10 by December 31, 2027.",
+   "event": "TIOBE Index for December 2027 release",
+   "date": "2027-12-31",
+   "expect": "drop"
+  },
+  {
+   "id": "rust_tiobe_late",
+   "input": "Rust will be back in the TIOBE top 10",
+   "claim": "Rust will be back in the TIOBE top 10 by December 31, 2027.",
+   "event": "Publication of the TIOBE Index for January 2028",
+   "date": "2028-01-01",
+   "expect": "drop"
+  },
+  {
+   "id": "us_unemp_open",
+   "input": "US unemployment will rise above 5%",
+   "claim": "US unemployment will rise above 5%",
+   "event": "Release of the Employment Situation Summary by the Bureau of Labor Statistics (BLS)",
+   "date": "2026-12-04",
+   "expect": "drop"
+  },
+  {
+   "id": "us_unemp_open",
+   "input": "US unemployment will rise above 5%",
+   "claim": "US unemployment will rise above 5%",
+   "event": "Release of the Employment Situation Summary by the U.S. Bureau of Labor Statistics (BLS)",
+   "date": "2026-12-04",
+   "expect": "drop"
+  },
+  {
+   "id": "us_unemp_open",
+   "input": "US unemployment will rise above 5%",
+   "claim": "US unemployment will rise above 5% by December 31, 2027.",
+   "event": "Release of the Employment Situation Summary by the Bureau of Labor Statistics (BLS)",
+   "date": "2026-12-04",
+   "expect": "drop"
+  },
+  {
+   "id": "us_unemp_open",
+   "input": "US unemployment will rise above 5%",
+   "claim": "US unemployment will rise above 5% by December 31, 2027.",
+   "event": "Release of the Employment Situation Summary by the U.S. Bureau of Labor Statistics (BLS)",
+   "date": "2026-12-04",
+   "expect": "drop"
+  },
+  {
+   "id": "celtics",
+   "input": "Celtics will finish with the best record in the 2026-27 NBA regular season",
+   "claim": "Celtics will finish with the best record in the 2026-27 NBA regular season",
+   "event": "End of the 2026-27 NBA regular season",
+   "date": "2027-04-11",
+   "expect": "keep"
+  },
+  {
+   "id": "cl_final",
+   "input": "Real Madrid will win the 2027 Champions League",
+   "claim": "Real Madrid will win the 2027 Champions League",
+   "event": "UEFA Champions League Final 2027",
+   "date": "2027-06-05",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Formation of the next Israeli government (latest possible deadline with extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Deadline for forming the next Israeli government (including possible extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Deadline for forming the Israeli government (including potential 14-day extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Formation of the next Israeli government",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Deadline for Gadi Eisenkot to form a government (including possible extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Deadline for Israeli government formation (with possible 14-day extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Latest deadline for prime minister-designate to form a government (including extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Final deadline for the prime minister-designate to form the next Israeli government (including possible extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Legal deadline for forming a government after the October 2026 election, before new elections are triggered",
+   "date": "2027-02-07",
+   "expect": "keep"
+  },
+  {
+   "id": "en_netanyahu_pm",
+   "input": "Netanyahu will be prime minister of the next Israeli government",
+   "claim": "Netanyahu will be prime minister of the next Israeli government",
+   "event": "Latest statutory deadline for forming a government after the October 27, 2026 Israeli elections, before new elections are triggered",
+   "date": "2027-02-07",
+   "expect": "keep"
+  },
+  {
+   "id": "fed_next",
+   "input": "The Fed will cut rates at its next meeting",
+   "claim": "The Fed will cut rates at its next meeting",
+   "event": "Federal Open Market Committee (FOMC) Meeting",
+   "date": "2026-12-09",
+   "expect": "keep"
+  },
+  {
+   "id": "fed_next",
+   "input": "The Fed will cut rates at its next meeting",
+   "claim": "The Fed will cut rates at its next meeting",
+   "event": "FOMC meeting decision",
+   "date": "2026-12-09",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Latest deadline for Prime Minister-designate Gadi Eisenkot to form a government (with full extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Latest deadline for the first candidate to form a government (with full extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Deadline for forming a government before new elections are triggered",
+   "date": "2027-02-05",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for government formation before new elections are triggered in Israel",
+   "date": "2027-02-07",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Legal deadline for forming a government after the October 27, 2026 Israeli election before new elections are triggered",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Last possible deadline for forming a government before new elections are triggered",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for Israeli government formation after October 2026 election before new elections are triggered",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for government formation before new elections are triggered in Israel",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Deadline for government formation before new elections are triggered in Israel",
+   "date": "2027-02-21",
+   "expect": "keep"
+  },
+  {
+   "id": "he_gov_arab",
+   "input": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "claim": "מפלגה ערבית תהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for government formation after the October 2026 Israeli election",
+   "date": "2027-02-21",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Latest deadline to form a government after the October 27, 2026 Israeli legislative election (with full extension)",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for forming a government after the October 2026 Israeli legislative election before new elections are triggered",
+   "date": "2027-02-03",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for government formation after the 2026 Israeli legislative election",
+   "date": "2027-02-05",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Deadline for forming a government after the 2026 Israeli legislative election",
+   "date": "2027-02-05",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Legal deadline for government formation before new elections are triggered",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Legal deadline for forming a government after the 2026 Israeli legislative election",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Legal deadline for government formation in Israel before new elections are triggered",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Legal deadline for government formation or triggering new elections in Israel",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Deadline for Israeli government formation before new elections are triggered",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "he_netanyahu_not",
+   "input": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "claim": "נתניהו לא יהיה חלק מהממשלה הבאה",
+   "event": "Final deadline for government formation after the October 2026 election",
+   "date": "2027-02-15",
+   "expect": "keep"
+  },
+  {
+   "id": "n_boi_next",
+   "input": "The Bank of Israel will cut its rate at the next decision",
+   "claim": "The Bank of Israel will cut its rate at the next decision",
+   "event": "Bank of Israel interest rate decision",
+   "date": "2027-01-04",
+   "expect": "keep"
+  },
+  {
+   "id": "n_happiness_named",
+   "input": "Finland will be first in the 2027 World Happiness Report",
+   "claim": "Finland will be first in the 2027 World Happiness Report",
+   "event": "Publication of World Happiness Report 2027",
+   "date": "2027-03-20",
+   "expect": "keep"
+  },
+  {
+   "id": "n_happiness_named",
+   "input": "Finland will be first in the 2027 World Happiness Report",
+   "claim": "Finland will be first in the 2027 World Happiness Report",
+   "event": "Publication of the World Happiness Report 2027",
+   "date": "2027-03-20",
+   "expect": "keep"
+  },
+  {
+   "id": "n_il_cpi_named",
+   "input": "Israel's annual inflation in the November 2026 CPI will be above 3%",
+   "claim": "Israel's annual inflation in the November 2026 CPI will be above 3%",
+   "event": "Israel Central Bureau of Statistics (CBS) releases November 2026 Consumer Price Index (CPI)",
+   "date": "2026-12-15",
+   "expect": "keep"
+  },
+  {
+   "id": "n_il_cpi_named",
+   "input": "Israel's annual inflation in the November 2026 CPI will be above 3%",
+   "claim": "Israel's annual inflation in the November 2026 CPI will be above 3%",
+   "event": "Release of Israel's November 2026 CPI",
+   "date": "2026-12-15",
+   "expect": "keep"
+  },
+  {
+   "id": "olympics",
+   "input": "The USA will top the medal table at the next Summer Olympics",
+   "claim": "The USA will top the medal table at the next Summer Olympics",
+   "event": "Closing Ceremony of the Los Angeles 2028 Summer Olympics",
+   "date": "2028-07-30",
+   "expect": "keep"
+  },
+  {
+   "id": "olympics",
+   "input": "The USA will top the medal table at the next Summer Olympics",
+   "claim": "The USA will top the medal table at the next Summer Olympics",
+   "event": "Los Angeles 2028 Summer Olympics Closing Ceremony",
+   "date": "2028-07-30",
+   "expect": "keep"
+  },
+  {
+   "id": "tiobe_named",
+   "input": "Rust will be in the top 10 of the January 2027 TIOBE index",
+   "claim": "Rust will be in the top 10 of the January 2027 TIOBE index",
+   "event": "January 2027 TIOBE index release",
+   "date": "2027-01-08",
+   "expect": "keep"
+  },
+  {
+   "id": "tiobe_named",
+   "input": "Rust will be in the top 10 of the January 2027 TIOBE index",
+   "claim": "Rust will be in the top 10 of the January 2027 TIOBE index",
+   "event": "Release of the January 2027 TIOBE index",
+   "date": "2027-01-08",
+   "expect": "keep"
+  },
+  {
+   "id": "tiobe_named",
+   "input": "Rust will be in the top 10 of the January 2027 TIOBE index",
+   "claim": "Rust will be in the top 10 of the January 2027 TIOBE index",
+   "event": "Release of the January 2027 TIOBE index",
+   "date": "2027-01-15",
+   "expect": "keep"
+  },
+  {
+   "id": "us_jobs_next",
+   "input": "US unemployment will be above 4.5% in the next jobs report",
+   "claim": "US unemployment will be above 4.5% in the next jobs report",
+   "event": "US Employment Situation Report (November 2026 data)",
+   "date": "2026-12-04",
+   "expect": "keep"
+  },
+  {
+   "id": "us_jobs_next",
+   "input": "US unemployment will be above 4.5% in the next jobs report",
+   "claim": "US unemployment will be above 4.5% in the next jobs report",
+   "event": "Employment Situation Summary for November 2026",
+   "date": "2026-12-04",
+   "expect": "keep"
+  },
+  {
+   "id": "h_knesset_dissolve",
+   "input": "Israel will hold early elections before the end of 2027",
+   "claim": "Israel will hold early elections before the end of 2027",
+   "event": "Statutory deadline for the Knesset dissolution bill's final reading",
+   "date": "2026-12-30",
+   "expect": "keep"
+  },
+  {
+   "id": "h_ecb_dec",
+   "input": "The ECB will cut rates at its December meeting",
+   "claim": "The ECB will cut rates at its December meeting",
+   "event": "ECB Governing Council monetary policy meeting",
+   "date": "2026-12-17",
+   "expect": "keep"
+  },
+  {
+   "id": "h_court_reasonableness",
+   "input": "The Supreme Court will strike down the reasonableness law",
+   "claim": "The Supreme Court will strike down the reasonableness law",
+   "event": "High Court of Justice hearing on the reasonableness law",
+   "date": "2027-01-12",
+   "expect": "keep"
+  },
+  {
+   "id": "h_derby",
+   "input": "Maccabi Tel Aviv will beat Hapoel Tel Aviv in the next derby",
+   "claim": "Maccabi Tel Aviv will beat Hapoel Tel Aviv in the next derby",
+   "event": "Tel Aviv derby, Israeli Premier League round 14",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "h_summit",
+   "input": "Trump and Putin will sign a ceasefire agreement at their summit",
+   "claim": "Trump and Putin will sign a ceasefire agreement at their summit",
+   "event": "US-Russia summit in Budapest",
+   "date": "2027-01-15",
+   "expect": "keep"
+  },
+  {
+   "id": "h_budget",
+   "input": "The 2027 state budget will pass on time",
+   "claim": "The 2027 state budget will pass on time",
+   "event": "Statutory deadline to pass the 2027 state budget",
+   "date": "2027-03-31",
+   "expect": "keep"
+  },
+  {
+   "id": "h_opec",
+   "input": "OPEC+ will raise output at its next meeting",
+   "claim": "OPEC+ will raise output at its next meeting",
+   "event": "OPEC+ ministerial meeting",
+   "date": "2026-12-07",
+   "expect": "keep"
+  },
+  {
+   "id": "h_starship",
+   "input": "Starship will reach orbit on its next flight",
+   "claim": "Starship will reach orbit on its next flight",
+   "event": "Starship Flight 12 launch window opens",
+   "date": "2026-12-20",
+   "expect": "keep"
+  },
+  {
+   "id": "h_ru_cbr",
+   "input": "Центробанк России снизит ставку на следующем заседании",
+   "claim": "Центробанк России снизит ставку на следующем заседании",
+   "event": "Bank of Russia board meeting on the key rate",
+   "date": "2026-12-18",
+   "expect": "keep"
+  },
+  {
+   "id": "h_he_draft_law",
+   "input": "הכנסת תאשר את חוק הגיוס",
+   "claim": "הכנסת תאשר את חוק הגיוס",
+   "event": "Scheduled final Knesset vote on the conscription law",
+   "date": "2026-12-22",
+   "expect": "keep"
+  },
+  {
+   "id": "h_nvda_next",
+   "input": "Nvidia will beat revenue expectations in its next earnings report",
+   "claim": "Nvidia will beat revenue expectations in its next earnings report",
+   "event": "Nvidia Q4 fiscal 2027 earnings release",
+   "date": "2027-02-25",
+   "expect": "keep"
+  },
+  {
+   "id": "h_nvda_open",
+   "input": "Nvidia will report quarterly revenue above $80 billion",
+   "claim": "Nvidia will report quarterly revenue above $80 billion",
+   "event": "Nvidia Q4 fiscal 2027 earnings release",
+   "date": "2027-02-25",
+   "expect": "drop"
+  },
+  {
+   "id": "h_il_unemp_open",
+   "input": "Israel's unemployment rate will exceed 4%",
+   "claim": "Israel's unemployment rate will exceed 4%",
+   "event": "CBS Labour Force Survey release for November 2026",
+   "date": "2026-12-29",
+   "expect": "drop"
+  },
+  {
+   "id": "h_us_claims_open",
+   "input": "US weekly jobless claims will exceed 300,000",
+   "claim": "US weekly jobless claims will exceed 300,000",
+   "event": "US Department of Labor weekly jobless claims report",
+   "date": "2026-12-03",
+   "expect": "drop"
+  },
+  {
+   "id": "h_billboard_open",
+   "input": "Taylor Swift will have a number-one song on the Billboard Hot 100",
+   "claim": "Taylor Swift will have a number-one song on the Billboard Hot 100",
+   "event": "Billboard Hot 100 chart release",
+   "date": "2026-12-08",
+   "expect": "drop"
+  },
+  {
+   "id": "h_ez_deflation_open",
+   "input": "The eurozone will fall into deflation",
+   "claim": "The eurozone will fall into deflation",
+   "event": "Eurostat flash estimate of euro area inflation for December 2026",
+   "date": "2027-01-07",
+   "expect": "drop"
+  },
+  {
+   "id": "h_china_gdp_open",
+   "input": "China's GDP growth will fall below 4%",
+   "claim": "China's GDP growth will fall below 4%",
+   "event": "China National Bureau of Statistics Q4 2026 GDP release",
+   "date": "2027-01-19",
+   "expect": "drop"
+  },
+  {
+   "id": "h_ru_cpi_open",
+   "input": "Инфляция в России опустится ниже 4%",
+   "claim": "Инфляция в России опустится ниже 4%",
+   "event": "Rosstat monthly consumer price index release for November 2026",
+   "date": "2026-12-12",
+   "expect": "drop"
+  },
+  {
+   "id": "h_he_housing_open",
+   "input": "מחירי הדירות בישראל ירדו",
+   "claim": "מחירי הדירות בישראל ירדו",
+   "event": "CBS dwelling price index release",
+   "date": "2026-12-15",
+   "expect": "drop"
+  },
+  {
+   "id": "h_pypl_open",
+   "input": "Rust will overtake C++ in the PYPL index",
+   "claim": "Rust will overtake C++ in the PYPL index",
+   "event": "PYPL PopularitY of Programming Language index monthly update",
+   "date": "2027-01-01",
+   "expect": "drop"
+  },
+  {
+   "id": "h_caseshiller_open",
+   "input": "US home prices will show a year-over-year decline in the Case-Shiller index",
+   "claim": "US home prices will show a year-over-year decline in the Case-Shiller index",
+   "event": "S&P CoreLogic Case-Shiller Home Price Index release (October 2026 data)",
+   "date": "2026-12-29",
+   "expect": "drop"
+  },
+  {
+   "id": "h_il_q3_named",
+   "input": "Israel's Q3 2026 GDP growth will exceed 3% in the second estimate",
+   "claim": "Israel's Q3 2026 GDP growth will exceed 3% in the second estimate",
+   "event": "CBS second estimate of Q3 2026 GDP",
+   "date": "2026-12-16",
+   "expect": "keep"
+  },
+  {
+   "id": "h_us_dec_jobs_named",
+   "input": "The December 2026 US jobs report will show unemployment above 4.6%",
+   "claim": "The December 2026 US jobs report will show unemployment above 4.6%",
+   "event": "Employment Situation for December 2026",
+   "date": "2027-01-08",
+   "expect": "keep"
+  },
+  {
+   "id": "h_ru_next_cpi_named",
+   "input": "В следующем отчёте Росстата годовая инфляция будет выше 7%",
+   "claim": "В следующем отчёте Росстата годовая инфляция будет выше 7%",
+   "event": "Rosstat monthly consumer price index release",
+   "date": "2026-12-12",
+   "expect": "keep"
+  },
+  {
+   "id": "h_he_nov_cpi_named",
+   "input": "מדד המחירים לצרכן לחודש נובמבר יעלה ביותר מ-0.5%",
+   "claim": "מדד המחירים לצרכן לחודש נובמבר יעלה ביותר מ-0.5%",
+   "event": "CBS November 2026 consumer price index release",
+   "date": "2026-12-15",
+   "expect": "keep"
+  },
+  {
+   "id": "h_tiobe_jan_named",
+   "input": "Python will still be first in the January 2027 TIOBE index",
+   "claim": "Python will still be first in the January 2027 TIOBE index",
+   "event": "TIOBE Index January 2027 release",
+   "date": "2027-01-04",
+   "expect": "keep"
+  },
+  {
+   "id": "h_prod_tiobe",
+   "input": "Rust will be back in the TIOBE top 10",
+   "claim": "Rust will be back in the TIOBE top 10 by December 31, 2027.",
+   "event": "TIOBE Index December 2026 release",
+   "date": "2026-12-01",
+   "expect": "drop"
+  },
+  {
+   "id": "h_nba_trade",
+   "input": "The Lakers will trade LeBron James before the deadline",
+   "claim": "The Lakers will trade LeBron James before the deadline",
+   "event": "NBA trade deadline",
+   "date": "2027-02-04",
+   "expect": "keep"
+  },
+  {
+   "id": "h_oscars",
+   "input": "Oppenheimer 2 will win Best Picture",
+   "claim": "Oppenheimer 2 will win Best Picture",
+   "event": "99th Academy Awards ceremony",
+   "date": "2027-03-14",
+   "expect": "keep"
+  },
+  {
+   "id": "h_fed_minutes_open",
+   "input": "Fed minutes will mention rate hikes",
+   "claim": "Fed minutes will mention rate hikes",
+   "event": "Release of the FOMC meeting minutes",
+   "date": "2027-01-06",
+   "expect": "drop"
+  },
+  {
+   "id": "h_il_cpi_open_en",
+   "input": "Israel's annual inflation will rise above 4%",
+   "claim": "Israel's annual inflation will rise above 4%",
+   "event": "CBS consumer price index release for November 2026",
+   "date": "2026-12-15",
+   "expect": "drop"
+  }
+ ]
+}
