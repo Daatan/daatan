@@ -166,6 +166,12 @@ export function panelSeriesColor(model: string, mode: string): string {
   return GROUNDED_MEMBER_COLORS[hash % GROUNDED_MEMBER_COLORS.length]
 }
 
+/** Whether (model, mode) is on a current roster. False for a retired member's historical
+ *  rows, whose short label can collide with the member that replaced it. */
+export function isRosterMember(model: string, mode: string): boolean {
+  return [...PANEL_MEMBERS, ...GROUNDED_PANEL_MEMBERS].some((m) => m.model === model && m.mode === mode)
+}
+
 /** Legend/leaderboard label for a member identity: the model's short name, with the
  *  grounded twin marked. "(news)" not "(grounded)" — viewers shouldn't need the jargon. */
 export function panelSeriesLabel(model: string, mode: string): string {

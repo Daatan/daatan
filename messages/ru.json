@@ -1280,6 +1280,7 @@
     "scores": "Оценки",
     "oraculBadge": "Оракул",
     "controlBadge": "контроль",
+    "retiredBadge": "не активна",
     "marketBadge": "рынок",
     "emptyTitle": "Пока нет оценок",
     "emptyDesc": "Оценки Brier для AI-панели появятся, когда разрешатся прогнозы, на которые сделаны ставки.",

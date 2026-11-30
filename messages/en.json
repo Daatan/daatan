@@ -1280,6 +1280,7 @@
     "scores": "Scores",
     "oraculBadge": "Oracul",
     "controlBadge": "control",
+    "retiredBadge": "retired",
     "marketBadge": "market",
     "emptyTitle": "No scores yet",
     "emptyDesc": "AI-panel Brier scores appear once forecasts that were staked on resolve.",

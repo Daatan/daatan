@@ -1280,6 +1280,7 @@
     "scores": "ציונים",
     "oraculBadge": "אוראקול",
     "controlBadge": "בקרה",
+    "retiredBadge": "לא פעיל",
     "marketBadge": "שוק",
     "emptyTitle": "אין ציונים עדיין",
     "emptyDesc": "ציוני Brier של פאנל ה-AI מופיעים כאשר תחזיות שהומר עליהן נפתרות.",

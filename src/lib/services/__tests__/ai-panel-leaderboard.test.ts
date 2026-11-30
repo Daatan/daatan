@@ -125,6 +125,66 @@ describe('getAiLeaderboard', () => {
     expect(commitAgg).not.toHaveBeenCalled()
   })
 
+  it('tells a retired model from its replacement when both are called "Gemini" (daatan#2285)', async () => {
+    groupBy.mockResolvedValue([
+      { model: 'google/gemini-2.5-flash', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.285 }, _count: { brierScore: 14 } },
+      { model: 'google/gemini-3.5-flash-lite', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.397 }, _count: { brierScore: 15 } },
+    ] as never)
+
+    const lb = await getAiLeaderboard()
+
+    expect(lb.members.map((m) => [m.label, m.isRetired])).toEqual([
+      ['Gemini · google/gemini-2.5-flash', true],
+      ['Gemini', false],
+    ])
+  })
+
+  it('tells two retired models apart when they share a label', async () => {
+    groupBy.mockResolvedValue([
+      { model: 'x-ai/grok-4.3', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.18 }, _count: { brierScore: 12 } },
+      { model: 'xai.grok-4.7', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.2 }, _count: { brierScore: 12 } },
+    ] as never)
+
+    const lb = await getAiLeaderboard()
+
+    expect(lb.members.map((m) => [m.label, m.isRetired])).toEqual([
+      ['Grok · x-ai/grok-4.3', true],
+      ['Grok · xai.grok-4.7', true],
+    ])
+  })
+
+  it('flags a retired model without renaming it when nothing shares its label', async () => {
+    groupBy.mockResolvedValue([
+      { model: 'deepseek/deepseek-chat', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.2 }, _count: { brierScore: 12 } },
+      { model: 'oracle', mode: 'sentinel', promptVersion: null, _avg: { brierScore: 0.15 }, _count: { brierScore: 12 } },
+      { model: 'market', mode: 'sentinel', promptVersion: null, _avg: { brierScore: 0.16 }, _count: { brierScore: 7 } },
+    ] as never)
+
+    const lb = await getAiLeaderboard()
+
+    expect(lb.members.map((m) => [m.label, m.isRetired])).toEqual([
+      ['Oracul', false],
+      ['Market', false],
+      ['DeepSeek', true],
+    ])
+  })
+
+  it('compares labels within a mode: a grounded twin does not collide with an ungrounded row', async () => {
+    groupBy.mockResolvedValue([
+      { model: 'deepseek/deepseek-chat', mode: 'grounded-indexer', promptVersion: 'pv1', _avg: { brierScore: 0.2 }, _count: { brierScore: 12 } },
+      { model: 'deepseek.v3.2', mode: 'grounded-indexer', promptVersion: 'pv1', _avg: { brierScore: 0.21 }, _count: { brierScore: 12 } },
+      { model: 'deepseek.v3.2', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.22 }, _count: { brierScore: 12 } },
+    ] as never)
+
+    const lb = await getAiLeaderboard()
+
+    expect(lb.members.map((m) => [m.label, m.isRetired])).toEqual([
+      ['DeepSeek (news) · deepseek/deepseek-chat', true],
+      ['DeepSeek (news)', false],
+      ['DeepSeek', false],
+    ])
+  })
+
   it("keeps the Oracul's rows only where the stake was graded against its own estimate (daatan#2271)", async () => {
     groupBy.mockResolvedValue([] as never)
 

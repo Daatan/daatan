@@ -112,6 +112,11 @@ export default async function AiLeaderboardPage() {
                         {t('controlBadge')}
                       </span>
                     )}
+                    {m.isRetired && (
+                      <span className="ml-2 rounded-sm bg-navy-600 px-1.5 py-0.5 text-xs text-gray-400">
+                        {t('retiredBadge')}
+                      </span>
+                    )}
                   </td>
                   <td className={`px-2 sm:px-4 py-3 sm:py-4 text-right tabular-nums ${valueSize(true)} ${brierTone(m.avgBrier)}`}>
                     {m.avgBrier.toFixed(3)}
