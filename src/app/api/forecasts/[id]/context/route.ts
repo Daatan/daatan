@@ -22,6 +22,7 @@ import {
   saveContextUpdate,
   listContextSnapshots,
   getForecastVisibility,
+  getLatestEvidenceEstimate,
 } from '@/lib/services/context'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
@@ -480,6 +481,25 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
             // claims with the failure class so the weekly sweep can retry them, rather than
             // leaving them PENDING with no owner (daatan#1754).
             await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), failureClass ?? 'oracle_null')
+
+            // daatan#2151 (option B): the ungrounded guess may only be a forecast's FIRST estimate.
+            // Where an estimate already exists, this run stores no number (as the timeout does), so
+            // the published one stands — on prod the guess was 20–92 points off the pool every time.
+            // `prediction` was read before the ~19 s Oracul wait, so a "none" there is re-checked:
+            // a push may have published the first pool number meanwhile.
+            if (prediction.confidence !== null || (await getLatestEvidenceEstimate(prediction.id)) !== null) {
+                log.info(
+                    { predictionId: prediction.id, path: 'kept_existing', failureClass: failureClass ?? 'oracle_null' },
+                    'context.ai_estimate',
+                )
+                return {
+                    externalProbability: null,
+                    externalReasoning: null,
+                    predictionCiLow: null,
+                    predictionCiHigh: null,
+                    oracleSnapshotData: null,
+                }
+            }
 
             const articlesMapped = searchResults.map((r: SearchResult) => ({
                 title: r.title,

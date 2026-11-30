@@ -273,7 +273,7 @@ Refresh the AI context for a forecast: fetches web articles for the claim, asks 
 **Probability source (tried in order):**
 
 1. **TruthMachine Oracle API** (`POST ${ORACLE_URL}/forecast`) — calibrated multi-source estimate. Used when `ORACLE_URL` and `ORACLE_API_KEY` are set and the Oracle returns a non-placeholder response with at least one usable article. See [docs/LLM_ARCHITECTURE.md](./LLM_ARCHITECTURE.md#oracul-api-integration). When this path is taken, the full Oracle payload (mean, std, 95% CI, per-source stance/certainty/credibility) is persisted on the snapshot in the `oracleSnapshot` field and surfaced in the UI.
-2. **LLM `guessChances`** (Gemini → Oracle → OpenRouter → Ollama fallback) — used when the forecast Oracle path is unconfigured, times out, returns `placeholder: true`, or the API version is incompatible. Snapshots from this path have `oracleSnapshot = null`.
+2. **LLM `guessChances`** (Gemini → Oracle → OpenRouter → Ollama fallback) — used when the forecast Oracle path is unconfigured, times out, returns `placeholder: true`, or the API version is incompatible, **and only for the forecast's first estimate** (daatan#2151). If the forecast already has an estimate (`Prediction.confidence`, or an evidence snapshot with a number — re-read after the Oracul wait), the run stores no number, the same as the 23 s timeout: the snapshot keeps the summary and the published estimate stands (`context.ai_estimate path=kept_existing`). Snapshots from the guess path have `oracleSnapshot = null`.
 
 The chosen source is recorded in `externalReasoning` on the snapshot (`"TruthMachine Oracle (calibrated multi-source estimate)"` vs the LLM-generated justification).
 
