@@ -58,7 +58,7 @@ describe('outlet domain aliases', () => {
 describe('aggregateByOutlet exclusions', () => {
   it('drops rows with a null or blank outlet_name', () => {
     const rows = aggregateByOutlet([
-      entry({ author: 'A', outlet_name: null as unknown as string }),
+      entry({ author: 'A', outlet_name: null }),
       entry({ author: 'B', outlet_name: '  ' }),
       entry({ author: 'C', outlet_name: 'jpost.com' }),
     ])
@@ -169,6 +169,23 @@ describe('getSourceLeaderboard', () => {
     })
     const { authorRows } = await getSourceLeaderboard('authors', 'skillConservative')
     expect(authorRows.map(r => r.author)).toEqual(['Thin'])
+  })
+
+  it('leaves a byline scored with no outlet off the authors view (daatan#2407)', async () => {
+    mockGetAuthorShadowLeaderboard.mockResolvedValueOnce({
+      authors: [
+        entry({ author: 'No Outlet', outlet_name: null, predictions: 9 }),
+        entry({ author: 'Blank Outlet', outlet_name: ' ', predictions: 9 }),
+        entry({ author: 'Has Outlet', outlet_name: 'X', predictions: 9 }),
+      ],
+      count: 3,
+    })
+    const { authorRows, outletRows, hiddenAuthors } = await getSourceLeaderboard('authors', 'skillConservative', 5)
+    expect(authorRows.map(r => r.author)).toEqual(['Has Outlet'])
+    expect(authorRows.every(r => typeof r.outletName === 'string')).toBe(true)
+    expect(outletRows.map(r => r.outletName)).toEqual(['X'])
+    // Not a sample-size cut, so it isn't counted under "hidden below the floor".
+    expect(hiddenAuthors).toBe(0)
   })
 
   it('filters out author rows below minPredictions', async () => {

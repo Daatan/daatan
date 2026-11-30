@@ -661,9 +661,9 @@ export interface OracleAuthorShadowEntry {
   id: string
   author: string
   /** retro writes `outlet or None`, so a byline scored with no outlet arrives as null. The shape
-   *  check accepts it (one such row must not blank the board) and `aggregateByOutlet` skips it;
-   *  the author-row path still assumes a string. */
-  outlet_name: string
+   *  check accepts it (one such row must not blank the board); `aggregateByOutlet` and the
+   *  author-row path in `sourceLeaderboard.ts` both skip it (daatan#2407). */
+  outlet_name: string | null
   brier_score: number
   skill_mu: number
   skill_sigma: number
