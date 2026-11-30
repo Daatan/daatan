@@ -290,8 +290,16 @@ drafts.ts`):
   the he/ru/eo translations. Moderation and English normalization are left out: the model writes
   the claim in English from news reports, and an admin reads it before approving.
   The Daatan account has no `BotConfig`, so nothing stakes on it. A status flip through
-  `PATCH /api/admin/forecasts/[id]` cannot make a pending topic draft live (409).
+  `PATCH /api/admin/forecasts/[id]` cannot make a pending topic draft live (409), and approve
+  refuses a draft whose deadline has passed (409): edit the deadline first.
 - **Reject** voids it. It stays private, so a rejected draft never shows on the site.
+- **Expiry.** Before saving new drafts, each apply run voids the pending drafts whose deadline
+  has passed or is under 3 days away (`expireStaleTopicDrafts`, `EXPIRY_HORIZON_DAYS`), so the
+  queue does not grow without end. The floor is below the 7 days a new question needs on
+  purpose: at 7, a draft with the nearest allowed deadline would be voided the morning after it
+  was announced; at 3 it stays for about five runs. Expired drafts stay private, keep their
+  place in the run's memory, and carry the note `Topic draft expired before approval`, which
+  tells them from a rejection. A draft whose deadline an admin moved out is kept.
 - **Memory.** Each run shows the model its own drafts of the last 30 days (up to 60, any status,
   rejected ones included) next to the open forecasts, so `coveredBy` skips a question already
   drafted. Without them a pending or rejected draft is invisible to the next run: the open

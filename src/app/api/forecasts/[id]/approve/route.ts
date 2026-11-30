@@ -43,6 +43,9 @@ export const POST = withAuth(async (_request, user, { params }) => {
     // daatan#2308: a topic draft becomes Daatan's own public forecast. The Daatan account has no
     // BotConfig, so nothing below stakes on it; the estimate runs once it is classified.
     const isTopicDraft = prediction.source === TOPIC_DRAFT_SOURCE
+    if (isTopicDraft && prediction.resolveByDatetime <= new Date()) {
+      return apiError('The deadline has passed: edit it before approving', 409)
+    }
     if (isTopicDraft) await prepareTopicDraftApproval(params.id, user.id)
 
     const updated = await approveForecast(params.id)

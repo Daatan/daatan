@@ -108,19 +108,26 @@ jobs:
               echo "### Drafts"
               jq -r --arg base "$BASE" '.drafts[] | "- [\(.claimText)](\($base)/forecasts/\(.slug)) — \(.story)"' suggestions.json
               jq -r '.draftErrors[] | "- ⚠️ not saved: \(.claimText) (\(.error))"' suggestions.json
+              # An older server lists no expired drafts.
+              if [ "$(jq '.expired // [] | length' suggestions.json)" != "0" ]; then
+                echo
+                echo "### Expired unapproved (voided)"
+                jq -r '.expired[] | "- \(.claimText) (deadline \(.resolveByDatetime[0:10]))"' suggestions.json
+              fi
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
           if [ "$APPLIED" = "true" ]; then
             CREATED=$(jq '.drafts | length' suggestions.json)
             ERRORS=$(jq '.draftErrors | length' suggestions.json)
+            EXPIRED=$(jq '.expired // [] | length' suggestions.json)
             # The model call failing is a skip, not an HTTP error; under a cron it goes to the ping.
             SUGGEST_ERROR=$(jq -r '[.skipped[] | select(.reason == "suggest_error") | (.detail // "error") | gsub("[\\r\\n]"; " ")] | first // ""' suggestions.json)
             jq -r '.drafts[] | "• \(.claimText[0:200])"' suggestions.json > drafts.txt
           else
-            CREATED=0; ERRORS=0; SUGGEST_ERROR=""; : > drafts.txt
+            CREATED=0; ERRORS=0; EXPIRED=0; SUGGEST_ERROR=""; : > drafts.txt
           fi
-          { echo "created=$CREATED"; echo "errors=$ERRORS"; echo "suggest_error=${SUGGEST_ERROR:0:200}"; } >> "$GITHUB_OUTPUT"
+          { echo "created=$CREATED"; echo "errors=$ERRORS"; echo "expired=$EXPIRED"; echo "suggest_error=${SUGGEST_ERROR:0:200}"; } >> "$GITHUB_OUTPUT"
 
       - name: Keep the full answer
         if: always()
@@ -141,6 +148,7 @@ jobs:
           NOISY_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           CREATED: ${{ steps.run.outputs.created }}
           ERRORS: ${{ steps.run.outputs.errors }}
+          EXPIRED: ${{ steps.run.outputs.expired }}
           SUGGEST_ERROR: ${{ steps.run.outputs.suggest_error }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -148,6 +156,8 @@ jobs:
           CHAT_ID="${CLEAN_CHAT_ID:-$NOISY_CHAT_ID}"
           MSG="🧭 Topics: $CREATED new question draft(s) awaiting approval"
           [ "$ERRORS" != "0" ] && MSG+=" ($ERRORS not saved)"
+          # Expiry alone does not ping: the drafts were already announced, and stay private.
+          [ "${EXPIRED:-0}" != "0" ] && MSG+=$'\n'"$EXPIRED old draft(s) expired unapproved"
           [ -n "$SUGGEST_ERROR" ] && MSG+=$'\n'"Model call failed: $SUGGEST_ERROR"
           [ -s drafts.txt ] && MSG+=$'\n'"$(cat drafts.txt)"
           MSG+=$'\n'"https://daatan.com/admin/approvals"$'\n'"Run: $RUN_URL"

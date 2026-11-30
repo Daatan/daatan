@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 vi.mock('@/lib/prisma', () => ({
-  prisma: { prediction: { findMany: vi.fn(), create: vi.fn(), update: vi.fn(), findUnique: vi.fn() } },
+  prisma: { prediction: { findMany: vi.fn(), create: vi.fn(), update: vi.fn(), updateMany: vi.fn(), findUnique: vi.fn() } },
 }))
 vi.mock('@/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }) }))
 vi.mock('@/lib/services/daatan-author', () => ({ getOrCreateDaatanUser: vi.fn() }))
@@ -21,12 +21,15 @@ import { classifyAndStoreTemporal } from '@/lib/services/temporal-classifier'
 import { scheduleCreationEstimate } from '@/lib/services/creation-estimate'
 import { scheduleBornTrueCheck } from '@/lib/services/bornTrueCheck'
 import { translatePredictionToAllLocales } from '@/lib/services/translation'
-import type { TopicSuggestion } from '../suggest'
+import { MIN_HORIZON_DAYS, type TopicSuggestion } from '../suggest'
 import {
   DRAFT_MEMORY_DAYS,
+  EXPIRED_DRAFT_NOTE,
   MAX_DRAFTS_SHOWN,
   TOPIC_DRAFT_SOURCE,
   createTopicDrafts,
+  expireStaleTopicDrafts,
+  expiryCutoff,
   isPendingTopicDraft,
   loadRecentTopicDrafts,
   prepareTopicDraftApproval,
@@ -107,6 +110,50 @@ describe('createTopicDrafts', () => {
     expect(await createTopicDrafts([])).toEqual({ drafts: [], errors: [] })
     expect(getOrCreateDaatanUser).not.toHaveBeenCalled()
     expect(prisma.prediction.create).not.toHaveBeenCalled()
+  })
+})
+
+describe('expireStaleTopicDrafts', () => {
+  const now = new Date('2026-12-01T06:03:00.000Z')
+  const row = (id: string) => ({ id, claimText: `Q ${id}`, resolveByDatetime: new Date('2026-12-03T23:59:59.000Z') })
+  beforeEach(() => vi.clearAllMocks())
+
+  it('voids each pending draft whose deadline is under EXPIRY_HORIZON_DAYS away, guarded on the status', async () => {
+    vi.mocked(prisma.prediction.findMany).mockResolvedValueOnce([row('p1')] as never)
+    vi.mocked(prisma.prediction.updateMany).mockResolvedValueOnce({ count: 1 })
+
+    expect(await expireStaleTopicDrafts(now)).toEqual([row('p1')])
+    expect(prisma.prediction.findMany).toHaveBeenCalledWith({
+      where: { source: TOPIC_DRAFT_SOURCE, status: 'PENDING_APPROVAL', resolveByDatetime: { lt: expiryCutoff(now) } },
+      select: { id: true, claimText: true, resolveByDatetime: true },
+    })
+    expect(prisma.prediction.updateMany).toHaveBeenCalledWith({
+      where: { id: 'p1', status: 'PENDING_APPROVAL' },
+      data: { status: 'VOID', resolutionOutcome: 'void', resolvedAt: now, resolutionNote: EXPIRED_DRAFT_NOTE },
+    })
+  })
+
+  it('does not report a draft approved between the read and the write', async () => {
+    vi.mocked(prisma.prediction.findMany).mockResolvedValueOnce([row('p1'), row('p2')] as never)
+    vi.mocked(prisma.prediction.updateMany).mockResolvedValueOnce({ count: 0 }).mockResolvedValueOnce({ count: 1 })
+    expect(await expireStaleTopicDrafts(now)).toEqual([row('p2')])
+  })
+
+  it('writes nothing when no draft is stale', async () => {
+    vi.mocked(prisma.prediction.findMany).mockResolvedValueOnce([] as never)
+    expect(await expireStaleTopicDrafts(now)).toEqual([])
+    expect(prisma.prediction.updateMany).not.toHaveBeenCalled()
+  })
+
+  it('keeps a draft with the nearest allowed deadline in the queue for four more runs, voids it on the fifth', () => {
+    // Drafted by the 06:03 run of day 0, with the nearest deadline that run allows: the end of
+    // the day MIN_HORIZON_DAYS out.
+    const day0 = new Date('2026-12-01T06:03:00.000Z')
+    const deadline = new Date('2026-12-08T23:59:59.000Z')
+    expect(deadline.getTime() - day0.getTime()).toBeGreaterThanOrEqual(MIN_HORIZON_DAYS * 86_400_000)
+    const runOn = (k: number) => new Date(day0.getTime() + k * 86_400_000)
+    for (const k of [1, 2, 3, 4]) expect(deadline < expiryCutoff(runOn(k))).toBe(false)
+    expect(deadline < expiryCutoff(runOn(5))).toBe(true)
   })
 })
 

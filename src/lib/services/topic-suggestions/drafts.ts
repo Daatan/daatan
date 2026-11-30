@@ -24,6 +24,14 @@ export const TOPIC_DRAFT_SOURCE = 'topic_suggestion'
 export const DRAFT_MEMORY_DAYS = 30
 /** The newest drafts shown to the model next to the open forecasts. */
 export const MAX_DRAFTS_SHOWN = 60
+/**
+ * A pending draft whose deadline is closer than this is voided by the next apply run. Below
+ * the 7-day floor of a new question (MIN_HORIZON_DAYS), on purpose: at that floor a draft with
+ * the nearest allowed deadline would be voided the morning after it was announced. At 3 it
+ * stays in the queue for about five daily runs (Mark, 2026-11-30).
+ */
+export const EXPIRY_HORIZON_DAYS = 3
+export const EXPIRED_DRAFT_NOTE = 'Topic draft expired before approval'
 const DAY_MS = 86_400_000
 
 /**
@@ -98,6 +106,41 @@ export async function createTopicDrafts(suggestions: TopicSuggestion[]): Promise
   }
   log.info({ created: result.drafts.length, errors: result.errors.length }, 'topic drafts')
   return result
+}
+
+export interface ExpiredTopicDraft {
+  id: string
+  claimText: string
+  resolveByDatetime: Date
+}
+
+/** A pending draft whose deadline falls before this is voided by a run at `now`. */
+export function expiryCutoff(now: Date): Date {
+  return new Date(now.getTime() + EXPIRY_HORIZON_DAYS * DAY_MS)
+}
+
+/**
+ * Void the pending drafts that nobody approved in time: the deadline has passed, or is under
+ * EXPIRY_HORIZON_DAYS away. They stay private, like a rejected draft, and stay in the run's
+ * memory (`loadRecentTopicDrafts` reads every status). The note tells an expired draft from a
+ * rejected one. Each write is guarded on the status, so a draft approved in the meantime stays
+ * live and is not reported.
+ */
+export async function expireStaleTopicDrafts(now: Date): Promise<ExpiredTopicDraft[]> {
+  const stale = await prisma.prediction.findMany({
+    where: { source: TOPIC_DRAFT_SOURCE, status: 'PENDING_APPROVAL', resolveByDatetime: { lt: expiryCutoff(now) } },
+    select: { id: true, claimText: true, resolveByDatetime: true },
+  })
+  const expired: ExpiredTopicDraft[] = []
+  for (const d of stale) {
+    const { count } = await prisma.prediction.updateMany({
+      where: { id: d.id, status: 'PENDING_APPROVAL' },
+      data: { status: 'VOID', resolutionOutcome: 'void', resolvedAt: now, resolutionNote: EXPIRED_DRAFT_NOTE },
+    })
+    if (count === 1) expired.push(d)
+  }
+  if (expired.length > 0) log.info({ expired: expired.length }, 'topic drafts expired')
+  return expired
 }
 
 /** A topic draft still in the queue. It goes live only through approve, never a status flip. */

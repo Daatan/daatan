@@ -146,7 +146,7 @@ The daily topic run (daatan#2308, [RETRO_SIMULATIONS.md](RETRO_SIMULATIONS.md#dr
 
 | Event | Emoji | Channel | Message |
 |---|---|---|---|
-| New topic drafts, a draft not saved, or the model call failed | 🧭 | clean | `Topics: N new question draft(s) awaiting approval[ (K not saved)]`, the model error if any, one line per draft (the claim), the `/admin/approvals` link, the run link. Silent when nothing was drafted and nothing failed, and when the server predates apply mode |
+| New topic drafts, a draft not saved, or the model call failed | 🧭 | clean | `Topics: N new question draft(s) awaiting approval[ (K not saved)]`, `M old draft(s) expired unapproved` when the run voided any (expiry alone sends nothing), the model error if any, one line per draft (the claim), the `/admin/approvals` link, the run link. Silent when nothing was drafted and nothing failed, and when the server predates apply mode |
 | Scheduled run failed | 🚨 | clean | `Topic suggestions daily run FAILED` — run link |
 
 ---
