@@ -15,8 +15,8 @@ import { toLocalDatetimeInput, formatDisplayDate, intlLocale } from '@/lib/utils
 import { MAX_FORECAST_TAGS, normalizeForecastTags } from '@/lib/forecast-tags'
 import { PublishAsDaatanToggle } from '@/components/forecasts/PublishAsDaatanToggle'
 import {
-  expressFlowReducer, initExpressFlow, stepOf, unclearDefinedness, publishDisabled, editNeedsDefinednessRecheck,
-  type GeneratedPrediction, type Step,
+  expressFlowReducer, initExpressFlow, stepOf, unclearDefinedness, weakerRules, reviewDisplay, publishDisabled,
+  editNeedsDefinednessRecheck, type GeneratedPrediction, type Step,
 } from './expressFlow'
 import {
   streamExpressDraft, suggestMarket, recheckClaimDefinedness, logDefinednessOverride, guessChances,
@@ -173,13 +173,7 @@ export default function ExpressForecastClient({
     } else if (data.stage === 'finalizing') {
       dispatch({ type: 'streamProgress', stage: 'finalizing', message: data.data?.message || t('finalizingMsg') })
     } else if (data.stage === 'complete') {
-      // Non-Latin input → show/edit the preview in the author's language; the
-      // English fields stay under the hood (createForecast re-derives them).
-      const loc = data.data.localized
-      const display = loc
-        ? { ...data.data, claimText: loc.claimText, detailsText: loc.detailsText, resolutionRules: loc.resolutionRules, options: loc.options }
-        : data.data
-      dispatch({ type: 'draftReady', generated: display, originalLang: loc?.language ?? null })
+      dispatch({ type: 'draftReady', generated: reviewDisplay(data.data), originalLang: data.data.localized?.language ?? null })
       if (externalMarkets && !data.data.externalMarketId) {
         // English claim, not the localized one — markets are matched in English.
         void fetchMarketSuggestion(data.data.claimText, data.data.resolveByDatetime)
@@ -263,6 +257,7 @@ export default function ExpressForecastClient({
   }
 
   const definedness = unclearDefinedness(generated)
+  const stricterRules = weakerRules(generated)
 
   useEffect(() => {
     if (!published.current) return
@@ -914,6 +909,27 @@ export default function ExpressForecastClient({
               {!isEditing && generated.rulesDirection?.direction === 'inverted' && (
                 <WarningBanner icon={<AlertCircle className="w-4 h-4" />} title={t('rulesDirectionWarningTitle')}>
                   <p className="text-xs text-gray-500">{t('rulesDirectionWarningHint')}</p>
+                </WarningBanner>
+              )}
+              {!isEditing && stricterRules && (
+                <WarningBanner icon={<AlertCircle className="w-4 h-4" />} title={t('rulesStrengthTitle')}>
+                  <div className="space-y-2">
+                    <p className="text-sm text-text-secondary" dir="auto">{t('rulesStrengthYesTrigger', { trigger: stricterRules.yesTrigger })}</p>
+                    {stricterRules.fixedRules && (
+                      <>
+                        <p className="text-xs text-gray-500">{t('rulesStrengthProposal')}</p>
+                        <p className="text-sm text-text-primary italic" dir="auto">{stricterRules.fixedRules}</p>
+                        <button
+                          type="button"
+                          onClick={() => dispatch({ type: 'stricterRulesApplied' })}
+                          className="text-start text-sm px-3 py-2 rounded-lg border border-cobalt/40 text-text-primary hover:bg-cobalt/10 transition-colors"
+                        >
+                          {t('rulesStrengthUseStricter')}
+                        </button>
+                      </>
+                    )}
+                    <p className="text-xs text-gray-500">{t('rulesStrengthHint')}</p>
+                  </div>
                 </WarningBanner>
               )}
               {isEditing ? (

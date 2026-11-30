@@ -62,12 +62,22 @@ export interface GeneratedPrediction {
     question: string
     options: string[]
   } | null
+  // #1885: 'weaker' when the rules would resolve YES on an easier event than the claim
+  // (`yesTrigger`). Advisory: the author may swap in `fixedRules`, and Publish is never blocked.
+  rulesStrength?: {
+    verdict: 'ok' | 'weaker' | 'error'
+    kind: string
+    yesTrigger: string
+    fixedRules: string
+  } | null
   localized?: {
     language: string
     claimText: string
     detailsText: string
     resolutionRules: string
     options: string[]
+    // The rules-strength hint in the author's language; null when it could not be translated.
+    rulesStrength?: { yesTrigger: string; fixedRules: string } | null
   } | null
 }
 
@@ -149,6 +159,7 @@ export type ExpressFlowAction =
   | { type: 'rewriteRequested'; claimText: string }
   | { type: 'definednessRecheckReset' }
   | { type: 'definednessOptionPicked' }
+  | { type: 'stricterRulesApplied' }
   | { type: 'editStarted' }
   | { type: 'editChanged'; patch: Partial<GeneratedPrediction> }
   | { type: 'editCancelled' }
@@ -190,6 +201,37 @@ export function unclearDefinedness(generated: GeneratedPrediction | null) {
   return generated?.definedness?.verdict === 'unclear' ? generated.definedness : null
 }
 
+// #1885: the rules-strength hint, or null when there is none. Inverted rules already carry
+// a stronger warning. `fixedRules` is empty when there is nothing to swap in.
+export function weakerRules(generated: GeneratedPrediction | null) {
+  const strength = generated?.rulesStrength
+  if (!generated || strength?.verdict !== 'weaker' || !strength.yesTrigger) return null
+  if (generated.rulesDirection?.direction === 'inverted') return null
+  const fixedRules = strength.fixedRules !== generated.resolutionRules ? strength.fixedRules : ''
+  return { yesTrigger: strength.yesTrigger, fixedRules }
+}
+
+// Non-Latin input: the review screen shows and edits the author's-language text, and the
+// English stays under the hood (createForecast re-derives it). The rules-strength hint follows;
+// untranslated, it loses its swap so English rules never land in the draft.
+export function reviewDisplay(draft: GeneratedPrediction): GeneratedPrediction {
+  const loc = draft.localized
+  if (!loc) return draft
+  const strength = draft.rulesStrength
+  return {
+    ...draft,
+    claimText: loc.claimText,
+    detailsText: loc.detailsText,
+    resolutionRules: loc.resolutionRules,
+    options: loc.options,
+    rulesStrength: strength && {
+      ...strength,
+      yesTrigger: loc.rulesStrength?.yesTrigger || strength.yesTrigger,
+      fixedRules: loc.rulesStrength?.fixedRules ?? '',
+    },
+  }
+}
+
 export function publishDisabled(state: ExpressFlowState): boolean {
   const definedness = unclearDefinedness(reviewDraft(state))
   const definednessBlocksPublish = !!definedness?.enforced && !state.definednessRechecked
@@ -228,12 +270,12 @@ export function applyEdit(generated: GeneratedPrediction, editForm: GeneratedPre
   const claimChanged = editForm.claimText !== generated.claimText
   const probabilitySuggestion = claimChanged ? null : editForm.probabilitySuggestion
   const probabilityReasoning = claimChanged ? '' : editForm.probabilityReasoning
-  // The direction verdict was for the generated claim and rules; once the author
-  // rewrites either, it no longer applies.
-  const rulesDirection = claimChanged || editForm.resolutionRules !== generated.resolutionRules
-    ? null
-    : generated.rulesDirection
-  return { ...editForm, ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, probabilitySuggestion, probabilityReasoning, rulesDirection }
+  // The direction and strength verdicts were for the generated claim and rules; once the
+  // author rewrites either, they no longer apply.
+  const rulesChanged = claimChanged || editForm.resolutionRules !== generated.resolutionRules
+  const rulesDirection = rulesChanged ? null : generated.rulesDirection
+  const rulesStrength = rulesChanged ? null : generated.rulesStrength
+  return { ...editForm, ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength }
 }
 
 // #2166 escape hatch: an unclear claim the author rewrote is checked once more.
@@ -338,6 +380,15 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
     // the author's one re-check.
     case 'definednessOptionPicked':
       return { ...state, definednessRechecked: true, marketSuggestion: null }
+    // #1885: the author takes the judge's stricter rules. Both rules verdicts read the old
+    // rules, so they go, as on a hand edit.
+    case 'stricterRulesApplied':
+      return onReviewDraft(state, review => {
+        const fixedRules = weakerRules(review.generated)?.fixedRules
+        return fixedRules
+          ? { generated: { ...review.generated, resolutionRules: fixedRules, rulesStrength: null, rulesDirection: null } }
+          : {}
+      })
 
     case 'editStarted':
       return onReviewDraft(state, review => ({ editForm: review.generated }))

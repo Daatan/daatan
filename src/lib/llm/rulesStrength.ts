@@ -15,20 +15,22 @@ export type RulesStrengthOutcome = {
   kind: RulesWeakeningKind | 'none'
   /** The weakest event the rules accept for YES, as the judge read it. */
   yesTrigger: string
-  /** The judge's rewrite. Recorded only: nothing applies it yet (shadow, #1803). */
+  /** The judge's rewrite. Offered to the author as a one-click swap (#1885); never applied by itself. */
   fixedRules: string
 }
 
 const FAILED: RulesStrengthOutcome = { verdict: 'error', kind: 'none', yesTrigger: '', fixedRules: '' }
 
 /**
- * Shadow check (#1803): do the resolution rules resolve YES on an event weaker than
- * the claim ("announces or implements" under a claim that says "requires")? Prompt rule
- * 9a alone moved this 29 -> 20 per 100 prod claims (not significant), so a separate
- * judge reads the finished claim/rules pair.
+ * #1803: do the resolution rules resolve YES on an event weaker than the claim
+ * ("announces or implements" under a claim that says "requires")? Prompt rule 9a alone
+ * moved this 29 -> 20 per 100 prod claims (not significant), so a separate judge reads
+ * the finished claim/rules pair.
  *
  * Advisory and never throws: a failed call returns `verdict: 'error'`. The caller records
- * the outcome and leaves the rules untouched until the shadow data is read.
+ * the outcome. Since #1885 (Mark, 2026-11-29) a `weaker` verdict is shown to the author,
+ * who may swap in `fixedRules`. It never blocks and never rewrites on its own: in the
+ * 10 prod flags read by hand, about half were real weakenings.
  */
 export async function checkRulesStrength(claimText: string, resolutionRules: string): Promise<RulesStrengthOutcome> {
   if (!resolutionRules.trim()) return FAILED
