@@ -12,6 +12,7 @@ import { eventText } from '@/lib/services/retro-generator/cluster'
 import { findNearForecasts, NEAR_FORECAST_MIN_SCORE } from '@/lib/services/retro-generator/check'
 import { formatDeadline, parsePublished } from '@/lib/services/retro-generator/timeline'
 import type { PoolReport } from '@/lib/services/retro-generator/types'
+import { loadRecentTopicDrafts } from './drafts'
 
 const log = createLogger('topic-suggestions')
 
@@ -22,7 +23,8 @@ const log = createLogger('topic-suggestions')
  * still open ("will X happen next?"). Same pool, same clustering, then ONE model call that sees
  * every multi-source cluster together, because a big story arrives split into many clusters
  * (the Israeli coalition was 17 of the 47 in the week to 2026-11-24) and only a reader of all
- * of them can fold it. Writes nothing.
+ * of them can fold it. Writes nothing; the route's apply mode saves the suggestions as drafts
+ * (`./drafts.ts`).
  */
 export const SUGGEST_DEFAULTS = { days: 7, threshold: 0.88, minSources: 2, maxClusters: 40 } as const
 
@@ -115,6 +117,8 @@ export interface SuggestResult {
   multiSource: number
   sent: number
   openForecasts: number
+  /** The run's own drafts of the last DRAFT_MEMORY_DAYS, shown to the model with the open forecasts. */
+  recentDrafts: number
   stories: SuggestStory[]
   suggestions: TopicSuggestion[]
   skipped: SuggestSkip[]
@@ -276,6 +280,12 @@ export async function loadOpenForecasts(urls: string[]): Promise<OpenForecast[]>
   `)
 }
 
+/** The open forecasts, then the run's own drafts not already among them. */
+export function mergeKnownQuestions(open: OpenForecast[], drafts: OpenForecast[]): OpenForecast[] {
+  const ids = new Set(open.map((f) => f.id))
+  return [...open, ...drafts.filter((d) => !ids.has(d.id))]
+}
+
 /**
  * Stage 1 of daatan#2308: this week's stories and the open questions they raise, ready for an
  * admin to read. Clusters the pool like the retro candidates step, keeps clusters reported by at
@@ -302,10 +312,17 @@ export async function findTopicSuggestions(opts: SuggestOptions): Promise<Sugges
   const groups = multi.slice(0, opts.maxClusters)
   const base = { claims, reports: reports.length, clusters: clusters.length, multiSource: multi.length, sent: groups.length }
   if (groups.length === 0) {
-    return { ...base, openForecasts: 0, stories: [], suggestions: [], skipped: [], timingsMs }
+    return { ...base, openForecasts: 0, recentDrafts: 0, stories: [], suggestions: [], skipped: [], timingsMs }
   }
 
-  const forecasts = await loadOpenForecasts([...new Set(groups.flatMap((g) => g.reports.map((r) => r.url)))])
+  // The run's own drafts count as already asked, in any status: a pending one is waiting for an
+  // admin, and a rejected one was turned down (daatan#2308, step 3).
+  const [open, drafts] = await Promise.all([
+    loadOpenForecasts([...new Set(groups.flatMap((g) => g.reports.map((r) => r.url)))]),
+    loadRecentTopicDrafts(now),
+  ])
+  const forecasts = mergeKnownQuestions(open, drafts)
+  const known = { openForecasts: open.length, recentDrafts: forecasts.length - open.length }
   lap('forecasts')
 
   let answer: ValidatedAnswer
@@ -324,7 +341,7 @@ export async function findTopicSuggestions(opts: SuggestOptions): Promise<Sugges
     const detail = signal.aborted ? `timeout at ${RUN_BUDGET_MS / 1000} s into the run` : String((err as Error)?.message ?? err).slice(0, 200)
     log.warn({ err, detail }, 'topic suggest call failed')
     lap('suggest')
-    return { ...base, openForecasts: forecasts.length, stories: [], suggestions: [], skipped: [{ reason: 'suggest_error', story: '', detail }], timingsMs }
+    return { ...base, ...known, stories: [], suggestions: [], skipped: [{ reason: 'suggest_error', story: '', detail }], timingsMs }
   }
   lap('suggest')
 
@@ -343,8 +360,8 @@ export async function findTopicSuggestions(opts: SuggestOptions): Promise<Sugges
   lap('dedupe')
 
   log.info(
-    { ...base, openForecasts: forecasts.length, stories: answer.stories.length, suggestions: suggestions.length, skipped: answer.skipped.length, modelNote, timingsMs },
+    { ...base, ...known, stories: answer.stories.length, suggestions: suggestions.length, skipped: answer.skipped.length, modelNote, timingsMs },
     'topic suggestions',
   )
-  return { ...base, openForecasts: forecasts.length, stories: answer.stories, suggestions, skipped: answer.skipped, modelNote, timingsMs }
+  return { ...base, ...known, stories: answer.stories, suggestions, skipped: answer.skipped, modelNote, timingsMs }
 }

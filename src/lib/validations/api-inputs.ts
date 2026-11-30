@@ -88,8 +88,11 @@ export const retroCandidatesBodySchema = z.object({
   maxClusters: z.number().int().min(1).max(80).optional(),
 })
 
-/** `POST /api/admin/topic-suggestions` (daatan#2308): the same knobs as the retro candidates step. */
-export const topicSuggestionsBodySchema = retroCandidatesBodySchema
+/**
+ * `POST /api/admin/topic-suggestions` (daatan#2308): the same knobs as the retro candidates
+ * step, plus `mode`. Absent mode = dry run; `apply` saves the suggestions as drafts.
+ */
+export const topicSuggestionsBodySchema = retroCandidatesBodySchema.extend({ mode: runMode.optional() })
 
 const retroPoolReportSchema = z.object({
   url: z.string().min(1).max(2000),

@@ -265,13 +265,38 @@ matched to. Then:
   caps the run at 3 per story and 12 in total. An embedding backstop drops a claim
   at 0.95 or more to any forecast and shows the closest one from 0.85 up.
 
-Stage 1 writes nothing. The dispatch-only `Topic Suggestions` workflow puts the answer in its
-run summary and a `topic-suggestions` artifact, for an admin to read. The hand-read of one week
-(issue comment, 2026-11-24) found about 11 stories and 6–7 good new questions. Every story
-already had a forecast, by construction: the pool only holds articles matched to forecasts, so
-this source asks the next step inside stories Daatan already follows. It never surfaces a story
-Daatan has no forecast on. Drafting the suggestions into the approval queue under the Daatan
-account is a later step, once the suggestions have been read.
+The hand-read of one week (issue comment, 2026-11-24) found about 11 stories and 6–7 good new
+questions. Every story already had a forecast, by construction: the pool only holds articles
+matched to forecasts, so this source asks the next step inside stories Daatan already follows.
+It never surfaces a story Daatan has no forecast on.
+
+### Drafts in the approval queue (plan step 3)
+
+The `Topic Suggestions` workflow runs daily at 06:03 UTC on production in apply mode (Mark,
+2026-11-29). A manual dispatch is dry-run by default and writes nothing. With `mode: apply`
+the route saves each suggestion through `createTopicDrafts` (`services/topic-suggestions/
+drafts.ts`):
+
+- **The draft** is a private (`isPublic: false`) `PENDING_APPROVAL` forecast by the Daatan
+  account (#2301), with `source = 'topic_suggestion'`. It gets an embedding, and nothing else
+  runs at creation: no classifier, no estimate, no born-true check, no headline. The run
+  posts one line per draft to the quiet Telegram channel.
+- **The admin** edits it if needed (the pencil on `/admin/approvals` opens the forecast's edit
+  page), then approves or rejects it. Nothing publishes by itself.
+- **Approve** makes it public, records the approving admin as its real creator (owner
+  notifications go to that person), publishes it, and then runs what creation runs on the
+  approved text: the temporal classifier, then the Oracul creation estimate (it needs the
+  classification), the headline if the edit did not already write one, the born-true check and
+  the he/ru/eo translations. Moderation and English normalization are left out: the model writes
+  the claim in English from news reports, and an admin reads it before approving.
+  The Daatan account has no `BotConfig`, so nothing stakes on it. A status flip through
+  `PATCH /api/admin/forecasts/[id]` cannot make a pending topic draft live (409).
+- **Reject** voids it. It stays private, so a rejected draft never shows on the site.
+- **Memory.** Each run shows the model its own drafts of the last 30 days (up to 60, any status,
+  rejected ones included) next to the open forecasts, so `coveredBy` skips a question already
+  drafted. Without them a pending or rejected draft is invisible to the next run: the open
+  forecasts come from evidence-pool matches, which a draft never has, and the embedding backstop
+  only catches wording at 0.95 or more.
 
 The first production run of prompt v1 (2026-11-24) found 9 stories but wrote only 2 questions,
 both close to existing forecasts: the model asked each story's headline question, found it
@@ -282,6 +307,10 @@ run. v2 gave the same 5 in all three: three steps in the coalition story (an ext
 for the mandate, Likud dropping Ben Gvir, a government within the first 28 days), Huang's
 reappointment and charges in the Megaspeed case. Drafts without "prefer fewer" gave up to 12, but filled them with streaks, price swings and
 "another strike".
+
+The next step (daatan#2308 PR B) tightens `coveredBy`: on 2026-11-29 *Iran–Bahrain* was skipped
+as covered by "all active armed conflicts will cease by 2026-12-31", and *Bitcoin ETF outflows*
+by "Bitcoin will reach $100k". It is judged on the live drafts and on what gets rejected.
 
 ## Known limits
 

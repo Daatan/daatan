@@ -9,6 +9,7 @@ import { findUserBasicInfo } from '@/lib/services/user'
 import { getBotConfigByUserId } from '@/lib/services/bot'
 import { createLogger } from '@/lib/logger'
 import { approveRetroSimulation, getRetroSimulation } from '@/lib/services/retro-simulation'
+import { TOPIC_DRAFT_SOURCE, prepareTopicDraftApproval, runTopicDraftFollowUps } from '@/lib/services/topic-suggestions/drafts'
 
 const log = createLogger('approve-route')
 
@@ -39,7 +40,13 @@ export const POST = withAuth(async (_request, user, { params }) => {
       return NextResponse.json(retro.prediction)
     }
 
+    // daatan#2308: a topic draft becomes Daatan's own public forecast. The Daatan account has no
+    // BotConfig, so nothing below stakes on it; the estimate runs once it is classified.
+    const isTopicDraft = prediction.source === TOPIC_DRAFT_SOURCE
+    if (isTopicDraft) await prepareTopicDraftApproval(params.id, user.id)
+
     const updated = await approveForecast(params.id)
+    if (isTopicDraft) runTopicDraftFollowUps(params.id).catch((err) => log.error({ err, predictionId: params.id }, 'topic draft follow-ups failed'))
 
     const botConfig = await getBotConfigByUserId(prediction.author.id)
     if (botConfig) {
