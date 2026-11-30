@@ -18,7 +18,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { slug } = await params
   const tag = await getTagBySlug(slug)
 
-  // Never had any predictions, or slug unknown — page body 404s either way.
+  // Slug unknown, or no forecast an anonymous visitor may view — page body 404s either way.
   if (!tag || tag.count === 0) {
     return { title: 'Tag Not Found', robots: { index: false, follow: false } }
   }
@@ -50,8 +50,8 @@ export default async function TagPage({ params, searchParams }: Props) {
 
   const tag = await getTagBySlug(slug)
 
-  // Tag doesn't exist, or has never had any predictions — 404 rather than an
-  // empty shell page, to avoid an unbounded set of indexable-shaped empty URLs.
+  // Tag doesn't exist, or has no forecast an anonymous visitor may view — 404 rather
+  // than an empty shell page, to avoid an unbounded set of indexable-shaped empty URLs.
   if (!tag || tag.count === 0) notFound()
 
   const { predictions, total } = await listForecasts({

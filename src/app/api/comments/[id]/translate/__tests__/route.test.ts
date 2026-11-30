@@ -40,13 +40,13 @@ describe('POST /api/comments/[id]/translate — visibility rule', () => {
     translateComment.mockResolvedValue('תגובה')
   })
 
-  it("reads only the comment's forecast visibility fields", async () => {
+  it("reads only the comment's deletion time and its forecast's visibility fields", async () => {
     authMock.mockResolvedValue(null)
-    findUnique.mockResolvedValue({ prediction: forecast })
+    findUnique.mockResolvedValue({ deletedAt: null, prediction: forecast })
     await call()
     expect(findUnique).toHaveBeenCalledWith({
       where: { id: 'c1' },
-      select: { prediction: { select: { isPublic: true, status: true, authorId: true } } },
+      select: { deletedAt: true, prediction: { select: { isPublic: true, status: true, authorId: true } } },
     })
   })
 
@@ -75,6 +75,21 @@ describe('POST /api/comments/[id]/translate — visibility rule', () => {
     expect(res.status).toBe(404)
     expect(translateComment).not.toHaveBeenCalled()
   })
+
+  it.each(['anonymous', 'owner', 'admin'] as const)(
+    'is a 404 for a deleted comment, the same as an unknown comment (%s)',
+    async (who) => {
+      authMock.mockResolvedValue(sessions[who])
+      findUnique.mockResolvedValue(null)
+      const unknown = await call()
+      findUnique.mockResolvedValue({ deletedAt: new Date('2026-11-01'), prediction: forecast })
+      const res = await call()
+
+      expect(res.status).toBe(404)
+      expect(await res.json()).toEqual(await unknown.json())
+      expect(translateComment).not.toHaveBeenCalled()
+    },
+  )
 
   describe.each([
     ['a draft', { status: 'DRAFT' }],

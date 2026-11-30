@@ -11,7 +11,7 @@ export const POST = withAuth(async (request, user, { params }) => {
     const body = await request.json()
     const data = createCommitmentSchema.parse(body)
 
-    const result = await createCommitment(user.id, params.id, data)
+    const result = await createCommitment(user.id, params.id, data, { visibleTo: { userId: user.id, role: user.role } })
 
     if (!result.ok) {
       return NextResponse.json({ error: result.error }, { status: result.status })

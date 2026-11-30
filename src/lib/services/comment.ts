@@ -84,11 +84,11 @@ export async function findCommentById(id: string) {
   return prisma.comment.findUnique({ where: { id } })
 }
 
-/** The comment's forecast, with the fields the visibility rule needs; `prediction` is null for a comment on no forecast. */
+/** The comment's deletion time and forecast, with the fields the visibility rule needs; `prediction` is null for a comment on no forecast. */
 export async function findCommentForecast(id: string) {
   return prisma.comment.findUnique({
     where: { id },
-    select: { prediction: { select: { isPublic: true, status: true, authorId: true } } },
+    select: { deletedAt: true, prediction: { select: { isPublic: true, status: true, authorId: true } } },
   })
 }
 

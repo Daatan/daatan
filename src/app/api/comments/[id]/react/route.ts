@@ -2,14 +2,19 @@ import { NextResponse } from 'next/server'
 import { addReactionSchema } from '@/lib/validations/comment'
 import { apiError } from '@/lib/api-error'
 import { withAuth } from '@/lib/api-middleware'
-import { findCommentById, upsertCommentReaction, deleteCommentReaction } from '@/lib/services/comment'
+import { findCommentForecast, upsertCommentReaction, deleteCommentReaction } from '@/lib/services/comment'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 
 
 // POST /api/comments/[id]/react - Add or update reaction
 export const POST = withAuth(async (request, user, { params }) => {
-  const comment = await findCommentById(params.id)
+  const comment = await findCommentForecast(params.id)
 
-  if (!comment || comment.deletedAt) {
+  if (
+    !comment ||
+    comment.deletedAt ||
+    (comment.prediction && !isForecastViewableByVisitor(comment.prediction, { userId: user.id, role: user.role }))
+  ) {
     return apiError('Comment not found', 404)
   }
 

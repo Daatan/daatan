@@ -15,6 +15,7 @@ import {
 } from '@/lib/services/comment'
 import { getPredictionBasicInfo } from '@/lib/services/forecast'
 import { getForecastVisitor } from '@/lib/forecast-visitor'
+import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 
 
 // GET /api/comments - List comments (public)
@@ -55,7 +56,9 @@ export const POST = withAuth(async (request, user) => {
   const data = createCommentSchema.parse(body)
 
   const prediction = await getPredictionBasicInfo(data.predictionId)
-  if (!prediction) return apiError('Prediction not found', 404)
+  if (!prediction || !isForecastViewableByVisitor(prediction, { userId: user.id, role: user.role })) {
+    return apiError('Prediction not found', 404)
+  }
 
   let parentComment: { id: string; authorId: string; deletedAt: Date | null } | null = null
   if (data.parentId) {

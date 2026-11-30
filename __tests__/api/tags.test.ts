@@ -59,16 +59,16 @@ describe('GET /api/tags', () => {
     expect(response.status).toBe(200)
     expect(data.tags).toHaveLength(2)
     expect(data.tags[0]).toEqual({
-      id: 'tag1',
-      name: 'Politics',
-      slug: 'politics',
-      count: 5,
-    })
-    expect(data.tags[1]).toEqual({
       id: 'tag2',
       name: 'AI',
       slug: 'ai',
       count: 10,
+    })
+    expect(data.tags[1]).toEqual({
+      id: 'tag1',
+      name: 'Politics',
+      slug: 'politics',
+      count: 5,
     })
   })
 
@@ -87,15 +87,17 @@ describe('GET /api/tags', () => {
   it('orders tags by usage count descending, then by name', async () => {
     const { prisma } = await import('@/lib/prisma')
 
+    // In name order, as the query asks for it.
     const mockTags = [
       { id: 'tag1', name: 'AI', slug: 'ai', createdAt: new Date(), _count: { predictions: 5 } },
-      { id: 'tag2', name: 'Politics', slug: 'politics', createdAt: new Date(), _count: { predictions: 10 } },
       { id: 'tag3', name: 'Crypto', slug: 'crypto', createdAt: new Date(), _count: { predictions: 10 } },
+      { id: 'tag4', name: 'Energy', slug: 'energy', createdAt: new Date(), _count: { predictions: 0 } },
+      { id: 'tag2', name: 'Politics', slug: 'politics', createdAt: new Date(), _count: { predictions: 10 } },
     ]
 
     vi.mocked(prisma.tag.findMany).mockResolvedValue(mockTags as any)
 
-    await GET()
+    const data = await (await GET()).json()
 
     expect(prisma.tag.findMany).toHaveBeenCalledWith({
       select: {
@@ -103,13 +105,28 @@ describe('GET /api/tags', () => {
         name: true,
         slug: true,
         createdAt: true,
-        _count: { select: { predictions: true } },
+        _count: { select: { predictions: { where: { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } } } } },
       },
-      orderBy: [
-        { predictions: { _count: 'desc' } },
-        { name: 'asc' },
-      ],
+      orderBy: { name: 'asc' },
     })
+    expect(data.tags.map((t: { name: string; count: number }) => [t.name, t.count])).toEqual([
+      ['Crypto', 10],
+      ['Politics', 10],
+      ['AI', 5],
+      ['Energy', 0],
+    ])
+  })
+
+  it('counts only forecasts an anonymous visitor may view, whoever asks', async () => {
+    const { prisma } = await import('@/lib/prisma')
+    const { publishedForecastWhere } = await import('@/lib/forecast-visibility')
+    vi.mocked(prisma.tag.findMany).mockResolvedValue([])
+    mockAuth.mockResolvedValue({ user: { id: 'admin-1', role: 'ADMIN' } })
+
+    await GET()
+
+    const query = vi.mocked(prisma.tag.findMany).mock.calls[0][0]!
+    expect(query.select!._count).toEqual({ select: { predictions: { where: publishedForecastWhere() } } })
   })
 
   it('handles database errors gracefully', async () => {

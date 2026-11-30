@@ -1,7 +1,13 @@
 import { prisma } from '@/lib/prisma'
 import { tagSlug } from '@/lib/utils/tag-slug'
 import { normalizeForecastTags } from '@/lib/forecast-tags'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
+/**
+ * Every tag, with its count of forecasts an anonymous visitor may view, most used first, then by name.
+ * Prisma can't order by a filtered relation count, so the count order is applied here (a stable sort
+ * over the name order).
+ */
 export const listTags = async () => {
   const tags = await prisma.tag.findMany({
     select: {
@@ -9,25 +15,25 @@ export const listTags = async () => {
       name: true,
       slug: true,
       createdAt: true,
-      _count: { select: { predictions: true } },
+      _count: { select: { predictions: { where: publishedForecastWhere() } } },
     },
-    orderBy: [
-      { predictions: { _count: 'desc' } },
-      { name: 'asc' },
-    ],
+    orderBy: { name: 'asc' },
   })
-  return tags.map(tag => ({
-    id: tag.id,
-    name: tag.name,
-    slug: tag.slug,
-    count: tag._count.predictions,
-  }))
+  return tags
+    .map(tag => ({
+      id: tag.id,
+      name: tag.name,
+      slug: tag.slug,
+      count: tag._count.predictions,
+    }))
+    .sort((a, b) => b.count - a.count)
 }
 
+/** The tag, with its count of forecasts an anonymous visitor may view. */
 export const getTagBySlug = async (slug: string) => {
   const tag = await prisma.tag.findUnique({
     where: { slug },
-    select: { id: true, name: true, slug: true, _count: { select: { predictions: true } } },
+    select: { id: true, name: true, slug: true, _count: { select: { predictions: { where: publishedForecastWhere() } } } },
   })
   if (!tag) return null
   return { id: tag.id, name: tag.name, slug: tag.slug, count: tag._count.predictions }

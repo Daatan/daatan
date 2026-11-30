@@ -10,6 +10,7 @@ vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: vi.fn() } }))
 
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { PUBLISHED_FORECAST_SQL } from '@/lib/forecast-visibility'
 import { getAuthorShadowLeaderboard } from '../oracle'
 import { aggregateByOutlet, authorKey, authorsOfOutlet, bylinePeople, getSourceLeaderboard, getAuthorShadowRowsForOutlet, isDeskByline } from '../sourceLeaderboard'
 import type { OracleAuthorShadowEntry } from '../oracle'
@@ -554,13 +555,13 @@ describe('"takes a side" counts (#2231)', () => {
     expect(lastSql().sql).not.toContain('"_PredictionToTag"')
   })
 
-  it('counts only public forecasts: isPublic, no drafts, none awaiting approval, no retro simulations', async () => {
+  it('counts only forecasts under the shared visibility rule for an anonymous visitor, and no retro simulations', async () => {
     mockGetAuthorShadowLeaderboard.mockResolvedValue({ count: 1, authors: [entry({ author: 'A One', outlet_name: 'x.com', predictions: 4 })] })
     mockQueryRaw.mockResolvedValue([] as never)
     await board()
     const sql = lastSql().sql.replace(/\s+/g, ' ')
-    expect(sql).toContain('p."isPublic" = true')
-    expect(sql).toContain(`p.status NOT IN ('DRAFT', 'PENDING_APPROVAL')`)
+    expect(sql).toContain(`AND ${PUBLISHED_FORECAST_SQL.sql}`)
+    expect(lastSql().values).toEqual(expect.arrayContaining([...PUBLISHED_FORECAST_SQL.values]))
     expect(sql).toContain('NOT EXISTS (SELECT 1 FROM retro_simulations r WHERE r.prediction_id = e."predictionId")')
   })
 

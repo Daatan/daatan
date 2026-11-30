@@ -21,7 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     if (!rl.allowed) return rateLimitResponse(rl.resetAt)
 
     const comment = await findCommentForecast(id)
-    if (!comment || (comment.prediction && !(await isForecastViewableByCurrentVisitor(comment.prediction)))) {
+    if (!comment || comment.deletedAt || (comment.prediction && !(await isForecastViewableByCurrentVisitor(comment.prediction)))) {
       return apiError('Comment not found', 404)
     }
 
