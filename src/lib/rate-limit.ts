@@ -1,5 +1,4 @@
 import { NextResponse } from 'next/server'
-import type { NextRequest } from 'next/server'
 
 interface Entry {
   count: number
@@ -57,14 +56,7 @@ export function rateLimitResponse(resetAt: number): NextResponse {
   )
 }
 
-/** Extract the real client IP from standard proxy headers. */
-export function clientIp(request: NextRequest): string {
-  return (
-    request.headers.get('x-real-ip') ||
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    'unknown'
-  )
-}
+export { clientIp } from '@/lib/client-ip'
 
 /** Forget one key's count, e.g. once the guarded action has succeeded. */
 export function clearRateLimit(key: string): void {

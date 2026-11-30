@@ -60,6 +60,11 @@ const nextConfig = {
         source: '/.well-known/assetlinks.json',
         destination: '/api/well-known/assetlinks',
       },
+      // RFC 9116 security contact, same dot-prefix limitation.
+      {
+        source: '/.well-known/security.txt',
+        destination: '/api/well-known/security-txt',
+      },
     ]
   },
   output: 'standalone',

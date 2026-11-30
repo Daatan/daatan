@@ -5,6 +5,7 @@ import { apiError, handleRouteError } from '@/lib/api-error'
 import { createLogger } from '@/lib/logger'
 import { notifyServerError, notifySecurityError } from '@/lib/services/telegram'
 import { recordValidationFailure, stuckUserRouteLabel } from '@/lib/services/stuck-user-alert'
+import { clientIp } from '@/lib/client-ip'
 import { z } from 'zod'
 import type { UserRole } from '@prisma/client'
 import type { AuthUser } from '@/lib/types/user'
@@ -12,6 +13,8 @@ import type { AuthUser } from '@/lib/types/user'
 export type { AuthUser }
 
 const log = createLogger('api-middleware')
+
+const WRITE_METHODS = new Set(['POST', 'PUT', 'PATCH', 'DELETE'])
 
 /** Route handler context with typed params (resolved). */
 export interface RouteContext {
@@ -64,6 +67,15 @@ export function withAuth(
           })
           return apiError('Forbidden: Insufficient permissions', 403)
         }
+      }
+
+      // Audit trail: one line per authenticated write (who, what, from where).
+      // Reads are not logged — too noisy for the value.
+      if (WRITE_METHODS.has(request.method)) {
+        log.info(
+          { userId: user.id, method: request.method, pathname: request.nextUrl.pathname, ip: clientIp(request) },
+          'Authenticated API write',
+        )
       }
 
       const context: RouteContext = { params: await rawContext.params }

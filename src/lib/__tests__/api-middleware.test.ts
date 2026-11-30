@@ -6,11 +6,11 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { z } from 'zod'
 
-const { mockAuth } = vi.hoisted(() => ({ mockAuth: vi.fn() }))
+const { mockAuth, mockLogInfo } = vi.hoisted(() => ({ mockAuth: vi.fn(), mockLogInfo: vi.fn() }))
 
 vi.mock('@/auth', () => ({ auth: mockAuth }))
 vi.mock('@/lib/logger', () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  createLogger: () => ({ debug: vi.fn(), info: mockLogInfo, warn: vi.fn(), error: vi.fn() }),
 }))
 
 const mockNotifySecurityError = vi.fn()
@@ -154,6 +154,46 @@ describe('withAuth', () => {
 
     expect(res.status).toBe(500)
     expect(handler).not.toHaveBeenCalled()
+  })
+
+  describe('write audit log', () => {
+    const user = { id: 'u-audit', email: 'a@daatan.test', role: 'USER', rs: 10 }
+    const auditCalls = () => mockLogInfo.mock.calls.filter((c) => c[1] === 'Authenticated API write')
+
+    it('logs user id, method, path and client IP for an authenticated POST', async () => {
+      mockAuth.mockResolvedValue({ user })
+      const wrapped = withAuth(vi.fn().mockResolvedValue(new Response(null, { status: 200 })))
+      const req = new NextRequest(new URL('https://daatan.com/api/forecasts/abc/context'), {
+        method: 'POST',
+        headers: { 'x-real-ip': '203.0.113.7' },
+      })
+
+      await wrapped(req, { params: Promise.resolve({ id: 'abc' }) })
+
+      expect(auditCalls()).toEqual([
+        [{ userId: 'u-audit', method: 'POST', pathname: '/api/forecasts/abc/context', ip: '203.0.113.7' }, 'Authenticated API write'],
+      ])
+    })
+
+    it('does not log reads', async () => {
+      mockAuth.mockResolvedValue({ user })
+      const wrapped = withAuth(vi.fn().mockResolvedValue(new Response(null, { status: 200 })))
+
+      await wrapped(makeRequest('/api/profile'), { params: Promise.resolve({}) })
+
+      expect(auditCalls()).toEqual([])
+    })
+
+    it('does not log a write that was refused for the role', async () => {
+      mockAuth.mockResolvedValue({ user })
+      const wrapped = withAuth(vi.fn(), { roles: ['ADMIN'] })
+      const req = new NextRequest(new URL('https://daatan.com/api/admin/x'), { method: 'POST' })
+
+      const res = await wrapped(req, { params: Promise.resolve({}) })
+
+      expect(res.status).toBe(403)
+      expect(auditCalls()).toEqual([])
+    })
   })
 
   describe('stuck-user alert (#1787)', () => {
