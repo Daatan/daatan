@@ -4,7 +4,7 @@
 /* Tailwind 4 (#2355): the theme lives in this file; there is no tailwind.config.js. */
 
 /* v4 applies `hover:` only on devices that can hover, so a tap on a touch screen would no
-   longer open hover-only UI (the group-hover tooltips in FeedClient and LeaderboardParts).
+   longer open hover-only UI (the group-hover tooltips in ForecastFeed and LeaderboardParts).
    Keep the v3 behaviour. */
 @custom-variant hover (&:hover);
 

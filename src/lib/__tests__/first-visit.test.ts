@@ -31,7 +31,7 @@ describe('homeV5RootTarget', () => {
   })
 
   it('keeps filtered feed links on the feed', () => {
-    for (const q of ['status=RESOLVED', 'tags=ai', 'sortBy=cu', 'q=bitcoin', 'page=2']) {
+    for (const q of ['status=RESOLVED', 'tags=ai', 'sortBy=cu', 'sortOrder=asc', 'q=bitcoin', 'page=2']) {
       expect(homeV5RootTarget({ ...base, pathname: '/', searchParams: new URLSearchParams(q) })).toBeNull()
     }
   })

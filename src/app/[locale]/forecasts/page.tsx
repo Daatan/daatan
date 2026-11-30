@@ -1,10 +1,12 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
-import { PredictionsPage } from '@/app/forecasts/PredictionsClient'
+import { ForecastFeed } from '@/components/feed/ForecastFeed'
 import { getFeedPage, isPageOutOfRange } from '@/app/forecasts/feed-page'
 import PaginationLinks, { pageHref, parsePageParam } from '@/components/ui/PaginationLinks'
 import { getAppUrl } from '@/lib/branding'
+import { getOpenTopicCounts } from '@/lib/services/topic-counts'
+import { hasFeedViewParams, type FeedSearchParams } from '@/lib/feed-view'
 
 
 // Bare titles: the root layout's `%s | DAATAN` template adds the brand (it was doubled).
@@ -25,12 +27,13 @@ const META: Record<string, { title: string; description: string }> = {
 
 interface Props {
   params: Promise<{ locale: string }>
-  searchParams: Promise<{ page?: string | string[] }>
+  searchParams: Promise<FeedSearchParams & { page?: string | string[] }>
 }
 
 export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { locale } = await params
-  const page = parsePageParam((await searchParams).page)
+  const query = await searchParams
+  const page = parsePageParam(query.page)
   // he is the fallback, not eo/ru: it's the original supported locale, and
   // an unexpected locale value here means ALLOWED_LOCALES (layout.tsx) and
   // this map have drifted — he is the least-wrong default until that's fixed.
@@ -56,19 +59,22 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
       description: meta.description,
       url: path(`/${locale}`),
     },
+    // A filtered view renders client-side over the unfiltered SSR page; keep it out of the index.
+    ...(hasFeedViewParams(query) ? { robots: { index: false, follow: false } } : {}),
   }
 }
 
 export default async function LocaleForecastsPage({ params, searchParams }: Props) {
   const { locale } = await params
   const page = parsePageParam((await searchParams).page)
-  const { predictions, totalPages } = await getFeedPage(page)
+  const [{ predictions, totalPages }, topicCounts] = await Promise.all([getFeedPage(page), getOpenTopicCounts()])
   if (isPageOutOfRange(page, totalPages)) notFound()
 
   const t = await getTranslations({ locale, namespace: 'forecastsFeed' })
   return (
-    <PredictionsPage
+    <ForecastFeed
       initialPredictions={predictions}
+      topicCounts={topicCounts}
       pagination={
         <PaginationLinks
           base={`/${locale}/forecasts`}
