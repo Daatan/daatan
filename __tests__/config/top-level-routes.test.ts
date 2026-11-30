@@ -15,6 +15,7 @@ import {
   LOCALE_SEGMENTS,
   PUBLIC_SEGMENTS,
   isUnknownTopLevelPath,
+  notFoundResponse,
 } from '../../src/lib/top-level-routes'
 
 const require = createRequire(import.meta.url)
@@ -127,5 +128,27 @@ describe('isUnknownTopLevelPath', () => {
     '/admin.php',
   ])('flags %s as unknown', (p) => {
     expect(isUnknownTopLevelPath(p)).toBe(true)
+  })
+})
+
+describe('unknown-path 404', () => {
+  it('notFoundResponse is a noindex HTML 404 linking home', async () => {
+    const res = notFoundResponse()
+    expect(res.status).toBe(404)
+    expect(res.headers.get('content-type')).toContain('text/html')
+    expect(res.headers.get('x-robots-tag')).toBe('noindex')
+    const body = await res.text()
+    expect(body).toContain('<meta name="robots" content="noindex">')
+    expect(body).toContain('href="/"')
+  })
+
+  it('the proxy answers unknown paths directly and never rewrites them', () => {
+    // A proxy rewrite is fetched back through nginx in production; rewriting an
+    // unknown path to /_not-found re-entered the proxy and looped (502/429).
+    const src = fs.readFileSync(path.join(ROOT, 'src/proxy.ts'), 'utf-8')
+    const branch = src.match(/if \(isUnknownTopLevelPath\(pathname\)\) \{([\s\S]*?)\n  \}/)
+    expect(branch, 'unknown-path branch not found in src/proxy.ts').not.toBeNull()
+    expect(branch![1]).toContain('return notFoundResponse()')
+    expect(branch![1]).not.toMatch(/rewrite|redirect/)
   })
 })

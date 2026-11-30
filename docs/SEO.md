@@ -290,8 +290,15 @@ Any first path segment the app doesn't serve (`/wp-admin`, `/.env`, a typo like 
 would otherwise fall into the `[locale]` dynamic segment. Its layout calls `notFound()`, but
 under Cache Components (Next ≥ 16.3) the App Shell is streamed first, so a browser got
 **200** with an error document. Crawlers on `htmlLimitedBots` render blocking and already got
-404. `src/proxy.ts` now rewrites unknown first segments to Next's `/_not-found` route, which
-answers **404** for every user agent.
+404. `src/proxy.ts` now answers unknown first segments itself: a small static HTML **404**
+page (`notFoundResponse()`, `noindex`) for every user agent, with nothing rendered.
+
+It must **not rewrite** them, e.g. to `/_not-found`. In production a proxy rewrite leaves the
+process: the rewrite URL carries the public host, not the server's own, so Next fetches it
+back through nginx and the request re-enters the proxy. v1.91.37 did exactly that and looped
+until nginx answered 502 (`upstream sent too big header`) or 429 (`page_limit` on the box's
+own IP). The same mechanism is why every first-visit landing rewrite (`/` → `/home`) shows up
+in the nginx log as a request from the server's own address.
 
 The allowlist lives in `src/lib/top-level-routes.ts` and covers locales, `src/app` route
 dirs, metadata routes and `public/` entries. `__tests__/config/top-level-routes.test.ts`
