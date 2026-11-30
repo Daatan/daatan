@@ -231,7 +231,7 @@ describe('POST /api/forecasts/[id]/approve', () => {
       const { prepareTopicDraftApproval, runTopicDraftFollowUps } = await import('@/lib/services/topic-suggestions/drafts')
       mockAuth.mockResolvedValue(APPROVER_SESSION)
 
-      const pending = makeBotPrediction({ source: 'topic_suggestion', isPublic: false, author: DAATAN })
+      const pending = makeBotPrediction({ source: 'topic_suggestion', isPublic: false, author: DAATAN, resolveByDatetime: new Date(Date.now() + 30 * 86_400_000) })
       const approved = { ...pending, status: 'ACTIVE', isPublic: true, publishedAt: new Date() }
       vi.mocked(prisma.prediction.findFirst).mockResolvedValueOnce(pending as any)
       vi.mocked(prisma.prediction.update).mockResolvedValue(approved as any)
@@ -249,6 +249,26 @@ describe('POST /api/forecasts/[id]/approve', () => {
       expect(published).toBeLessThan(followed)
       expect(createCommitment).not.toHaveBeenCalled()
       expect(notifyBotForecastApproved).toHaveBeenCalled()
+    })
+
+    it('refuses a topic draft whose deadline has passed, and changes nothing', async () => {
+      const { POST } = await import('@/app/api/forecasts/[id]/approve/route')
+      const { prisma } = await import('@/lib/prisma')
+      const { prepareTopicDraftApproval, runTopicDraftFollowUps } = await import('@/lib/services/topic-suggestions/drafts')
+      mockAuth.mockResolvedValue(APPROVER_SESSION)
+
+      const pending = makeBotPrediction({ source: 'topic_suggestion', isPublic: false, author: DAATAN, resolveByDatetime: new Date(Date.now() - 60_000) })
+      vi.mocked(prisma.prediction.findFirst).mockResolvedValueOnce(pending as any)
+      vi.mocked(prisma.prediction.update).mockClear()
+
+      const req = new NextRequest('http://localhost/api/forecasts/pred-1/approve', { method: 'POST' })
+      const res = await POST(req, { params: Promise.resolve({ id: 'pred-1' }) })
+
+      expect(res.status).toBe(409)
+      expect((await res.json()).error).toMatch(/deadline has passed/)
+      expect(prepareTopicDraftApproval).not.toHaveBeenCalled()
+      expect(prisma.prediction.update).not.toHaveBeenCalled()
+      expect(runTopicDraftFollowUps).not.toHaveBeenCalled()
     })
 
     it('leaves a bot draft out of the topic steps', async () => {
