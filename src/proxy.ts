@@ -1,18 +1,20 @@
-import NextAuth from "next-auth"
+import NextAuth, { type NextAuthRequest } from "next-auth"
 import authConfig from "./auth.config"
-import { NextResponse } from "next/server"
+import { NextResponse, type NextFetchEvent, type NextMiddleware, type NextRequest } from "next/server"
 import { HOME_SEEN_COOKIE, homeV5RootTarget } from "./lib/first-visit"
+import { internalRewriteUrl } from "./lib/internal-rewrite"
 import { isUnknownTopLevelPath, notFoundResponse } from "./lib/top-level-routes"
 
 const { auth } = NextAuth(authConfig)
 
-export default auth((req) => {
+// `request` is what Next passed in. `req` is NextAuth's copy, whose URL carries NEXTAUTH_URL's
+// origin: fine for redirects, but a rewrite built from it leaves the process (src/lib/internal-rewrite.ts).
+function handle(req: NextAuthRequest, request: NextRequest) {
   const isAuth = !!req.auth
   const pathname = req.nextUrl.pathname
 
   // Unknown first segment (/.env, /wp-admin, a typo): answer 404 here. Left alone, it
-  // lands in [locale] and answers 200. Never rewrite it: in prod a proxy rewrite is
-  // fetched back through nginx and loops (see src/lib/top-level-routes.ts).
+  // lands in [locale] and answers 200 (see src/lib/top-level-routes.ts).
   if (isUnknownTopLevelPath(pathname)) {
     return notFoundResponse()
   }
@@ -48,9 +50,9 @@ export default auth((req) => {
     // get a 200 at "/" instead of a temporary redirect. The page canonicalizes to the root, not
     // /home (daatan#2057).
     requestHeaders.set('x-pathname', homeTarget)
-    const url = req.nextUrl.clone()
-    url.pathname = homeTarget
-    return NextResponse.rewrite(url, { request: { headers: requestHeaders } })
+    return NextResponse.rewrite(internalRewriteUrl(request.url, homeTarget), {
+      request: { headers: requestHeaders },
+    })
   }
 
   requestHeaders.set('x-pathname', pathname)
@@ -71,7 +73,14 @@ export default auth((req) => {
   }
 
   return response
-})
+}
+
+type AuthMiddleware = (req: NextAuthRequest, event: NextFetchEvent) => ReturnType<NextMiddleware>
+
+export default function proxy(request: NextRequest, event: NextFetchEvent) {
+  const withSession: AuthMiddleware = (req) => handle(req, request)
+  return auth(withSession)(request, event)
+}
 
 export const config = {
   matcher: [
