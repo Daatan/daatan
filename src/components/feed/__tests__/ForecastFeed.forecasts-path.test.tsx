@@ -16,7 +16,7 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/components/forecasts/ForecastCard', () => ({ default: () => <div data-testid="prediction-card" /> }))
 
-import { PredictionsPage } from '../PredictionsClient'
+import { ForecastFeed } from '../ForecastFeed'
 import type { Prediction } from '@/components/forecasts/ForecastCard'
 
 const mockFetch = vi.fn()
@@ -27,7 +27,7 @@ const ssr = [{ id: 'p1' }] as unknown as Prediction[]
 const renderPage = () =>
   render(
     <NextIntlClientProvider locale="en" messages={messages}>
-      <PredictionsPage initialPredictions={ssr} topicCounts={{ politics: 5, economy: 2 }} />
+      <ForecastFeed initialPredictions={ssr} topicCounts={{ politics: 5, economy: 2 }} />
     </NextIntlClientProvider>,
   )
 
@@ -60,7 +60,7 @@ describe('/forecasts topic chips (daatan#2330)', () => {
     renderPage()
     fireEvent.click(screen.getByRole('button', { name: 'Politics' }))
     await waitFor(() => expect(feedCalls().some((u) => u.includes('q=iran') && u.includes('tags=Politics'))).toBe(true))
-    expect(replace).toHaveBeenLastCalledWith('/forecasts?q=iran&tags=Politics', { scroll: false })
+    expect(replace).toHaveBeenLastCalledWith('/forecasts?tags=Politics&q=iran', { scroll: false })
     expect(JSON.parse(localStorage.getItem('daatan_feed_tags')!)).toEqual(['Politics'])
   })
 

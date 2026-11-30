@@ -14,7 +14,7 @@ vi.mock('next/cache', () => ({ unstable_cache: <T,>(fn: T) => fn }))
 vi.mock('@/lib/services/forecast', () => ({ listForecasts: vi.fn(), enrichPredictions: vi.fn() }))
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }))
 vi.mock('next-intl/server', () => ({ getTranslations: async () => (key: string) => key }))
-vi.mock('../PredictionsClient', () => ({ PredictionsPage: () => null }))
+vi.mock('@/components/feed/ForecastFeed', () => ({ ForecastFeed: () => null }))
 vi.mock('@/components/JsonLd', () => ({ JsonLd: () => null }))
 vi.mock('@/lib/services/topic-counts', () => ({ getOpenTopicCounts: vi.fn(async () => ({ politics: 4 })) }))
 
@@ -48,6 +48,11 @@ describe('/forecasts page', () => {
     const out = (await ForecastsPage(sp())) as ReactElement<{ children: ReactElement[] }>
     const client = out.props.children[1] as ReactElement<{ topicCounts: Record<string, number> }>
     expect(client.props.topicCounts).toEqual({ politics: 4 })
+  })
+
+  it.each(['status', 'sortBy', 'sortOrder', 'q'])('keeps a ?%s= view out of the index too (daatan#2414)', async (param) => {
+    const meta = await generateMetadata({ searchParams: Promise.resolve({ [param]: 'x' }) })
+    expect(meta.robots).toEqual({ index: false, follow: false })
   })
 
   it('404s a page past the end', async () => {

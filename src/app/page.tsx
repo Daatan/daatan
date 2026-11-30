@@ -1,28 +1,26 @@
 import { Suspense } from 'react'
 import { Loader2 } from 'lucide-react'
 import type { Metadata } from 'next'
-import FeedClient from './FeedClient'
+import { ForecastFeed } from '@/components/feed/ForecastFeed'
 import { JsonLd } from '@/components/JsonLd'
 import { listForecasts, enrichPredictions } from '@/lib/services/forecast'
 import { getAppUrl } from '@/lib/branding'
 import { getOpenTopicCounts } from '@/lib/services/topic-counts'
 import { homeMetadata } from '@/lib/home-metadata'
+import { hasFeedViewParams, type FeedSearchParams } from '@/lib/feed-view'
 
 
 export async function generateMetadata({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; tags?: string; sortBy?: string }>
+  searchParams: Promise<FeedSearchParams>
 }): Promise<Metadata> {
-  const params = await searchParams
-  const hasCustomParams = params.status || params.tags || params.sortBy
-
   return {
     ...homeMetadata(),
     // Filtered views skip SSR (see FeedPage below) and render client-side, so
     // Google sees an empty shell — don't let it index the query-param cross
     // product as separate pages. Mirrors the pattern in tags/[slug]/page.tsx.
-    ...(hasCustomParams ? { robots: { index: false, follow: false } } : {}),
+    ...(hasFeedViewParams(await searchParams) ? { robots: { index: false, follow: false } } : {}),
   }
 }
 
@@ -60,12 +58,11 @@ async function getInitialFeed() {
 export default async function FeedPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; tags?: string; sortBy?: string }>
+  searchParams: Promise<FeedSearchParams>
 }) {
-  const params = await searchParams
   // Only SSR the default view (no filter params) — this is what crawlers hit.
   // Custom-filter URLs are less SEO-critical and the client handles them.
-  const hasCustomParams = params.status || params.tags || params.sortBy
+  const hasCustomParams = hasFeedViewParams(await searchParams)
   const [initialPredictions, topicCounts] = await Promise.all([
     hasCustomParams ? [] : getInitialFeed(),
     getOpenTopicCounts(),
@@ -84,7 +81,7 @@ export default async function FeedPage({
     <>
       <JsonLd data={websiteJsonLd} />
       <Suspense fallback={<FeedLoading />}>
-        <FeedClient initialPredictions={initialPredictions} topicCounts={topicCounts} />
+        <ForecastFeed initialPredictions={initialPredictions} topicCounts={topicCounts} />
       </Suspense>
     </>
   )

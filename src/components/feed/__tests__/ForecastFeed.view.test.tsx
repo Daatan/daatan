@@ -1,0 +1,130 @@
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
+import { vi, describe, it, expect, beforeEach } from 'vitest'
+import { useSession } from 'next-auth/react'
+import messages from '../../../../messages/en.json'
+
+// daatan#2414: one feed on every feed URL — the same status pills, sort and search on / and
+// /forecasts, with the view kept in the URL of whichever path shows it.
+
+let pathname = '/'
+let params: Record<string, string> = {}
+const replace = vi.fn()
+vi.mock('next/navigation', () => ({
+  usePathname: () => pathname,
+  useRouter: () => ({ push: vi.fn(), replace, prefetch: vi.fn() }),
+  useSearchParams: () => ({ get: (k: string) => params[k] ?? null }),
+}))
+vi.mock('@/components/forecasts/ForecastCard', () => ({ default: () => <div data-testid="prediction-card" /> }))
+
+import { ForecastFeed } from '../ForecastFeed'
+import type { Prediction } from '@/components/forecasts/ForecastCard'
+
+const mockFetch = vi.fn()
+global.fetch = mockFetch
+const feedCalls = () => mockFetch.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/api/forecasts'))
+
+const ssr = [{ id: 'p1' }] as unknown as Prediction[]
+const feed = (props: Partial<Parameters<typeof ForecastFeed>[0]> = {}) => (
+  <NextIntlClientProvider locale="en" messages={messages}>
+    <ForecastFeed initialPredictions={ssr} pagination={<nav data-testid="pagination" />} {...props} />
+  </NextIntlClientProvider>
+)
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  mockFetch.mockReset()
+  mockFetch.mockResolvedValue({ ok: true, json: async () => ({ predictions: [{ id: 'f1' }] }) })
+  localStorage.clear()
+  pathname = '/'
+  params = {}
+  vi.mocked(useSession).mockReturnValue({ data: null, status: 'unauthenticated' } as never)
+})
+
+const pill = (name: string) => screen.getByRole('button', { name })
+
+describe('ForecastFeed view (daatan#2414)', () => {
+  it.each(['/', '/he', '/forecasts', '/he/forecasts'])('shows sort and search on %s and keeps that path in the URL', async (path) => {
+    pathname = path
+    render(feed())
+    expect(pill(messages.feed.sort.byDeadline)).toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: messages.forecastsFeed.searchPlaceholder })).toBeInTheDocument()
+
+    fireEvent.click(pill(messages.feed.filters.resolved))
+    expect(replace).toHaveBeenLastCalledWith(`${path}?status=RESOLVED`, { scroll: false })
+    await waitFor(() => expect(feedCalls()).toEqual(['/api/forecasts?limit=50&resolvedOnly=true&sortOrder=desc']))
+
+    fireEvent.click(pill(messages.feed.filters.open))
+    expect(replace).toHaveBeenLastCalledWith(path, { scroll: false })
+  })
+
+  it('sorting fetches in that order and writes it to the URL', async () => {
+    pathname = '/forecasts'
+    render(feed())
+    fireEvent.click(pill(messages.feed.sort.byDeadline))
+    expect(replace).toHaveBeenLastCalledWith('/forecasts?sortBy=deadline', { scroll: false })
+    await waitFor(() => expect(feedCalls().at(-1)).toBe('/api/forecasts?limit=50&status=ACTIVE&sortBy=deadline&sortOrder=asc'))
+
+    fireEvent.click(screen.getByRole('button', { name: messages.feed.sortOrder.asc }))
+    expect(replace).toHaveBeenLastCalledWith('/forecasts?sortBy=deadline&sortOrder=desc', { scroll: false })
+  })
+
+  it('hides sort for Closing Soon', () => {
+    render(feed())
+    fireEvent.click(pill(messages.feed.filters.closingSoon))
+    expect(screen.queryByRole('button', { name: messages.feed.sort.byDeadline })).not.toBeInTheDocument()
+  })
+
+  it('shows the SSR page with its page links and no fetch for the default view', async () => {
+    pathname = '/forecasts'
+    render(feed())
+    expect(screen.getByTestId('pagination')).toBeInTheDocument()
+    await new Promise((r) => setTimeout(r, 0))
+    expect(feedCalls()).toHaveLength(0)
+  })
+
+  it('a filtered URL starts from skeletons, not the SSR page, and fetches its own view', async () => {
+    pathname = '/forecasts'
+    params = { status: 'RESOLVED', sortBy: 'cu' }
+    render(feed())
+    expect(screen.getAllByTestId('forecast-skeleton').length).toBeGreaterThan(0)
+    expect(screen.queryByTestId('pagination')).not.toBeInTheDocument()
+    expect(pill(messages.feed.filters.resolved)).toHaveAttribute('aria-pressed', 'true')
+    await waitFor(() => expect(feedCalls()).toEqual(['/api/forecasts?limit=50&resolvedOnly=true&sortBy=cu&sortOrder=desc']))
+    expect(screen.queryByTestId('pagination')).not.toBeInTheDocument()
+  })
+
+  it('a URL change from outside the feed resets the view', async () => {
+    pathname = '/forecasts'
+    params = { status: 'RESOLVED', q: 'iran' }
+    const { rerender } = render(feed())
+    await waitFor(() => expect(feedCalls()).toHaveLength(1))
+
+    params = {}
+    rerender(feed())
+    expect(pill(messages.feed.filters.open)).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('textbox', { name: messages.forecastsFeed.searchPlaceholder })).toHaveValue('')
+    await waitFor(() => expect(feedCalls().at(-1)).toBe('/api/forecasts?limit=50&status=ACTIVE&sortOrder=desc'))
+  })
+
+  it('searching keeps the current filter and path', async () => {
+    pathname = '/'
+    params = { status: 'PENDING' }
+    render(feed())
+    fireEvent.change(screen.getByRole('textbox', { name: messages.forecastsFeed.searchPlaceholder }), { target: { value: ' gaza ' } })
+    fireEvent.click(screen.getByRole('button', { name: messages.forecastsFeed.search }))
+    expect(replace).toHaveBeenLastCalledWith('/?status=PENDING&q=gaza', { scroll: false })
+    await waitFor(() => expect(feedCalls().at(-1)).toBe('/api/forecasts?limit=50&status=PENDING&q=gaza&sortOrder=desc'))
+  })
+
+  it('offers Needs Review to admins only', () => {
+    const { unmount } = render(feed())
+    expect(screen.queryByRole('button', { name: messages.feed.filters.needsReview })).not.toBeInTheDocument()
+    unmount()
+
+    vi.mocked(useSession).mockReturnValue({ data: { user: { id: 'a', role: 'ADMIN' } }, status: 'authenticated' } as never)
+    render(feed())
+    fireEvent.click(pill(messages.feed.filters.needsReview))
+    expect(replace).toHaveBeenLastCalledWith('/?status=NEEDS_REVIEW', { scroll: false })
+  })
+})

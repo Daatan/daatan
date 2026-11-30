@@ -1,15 +1,16 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { getTranslations } from 'next-intl/server'
-import { PredictionsPage } from './PredictionsClient'
+import { ForecastFeed } from '@/components/feed/ForecastFeed'
 import { JsonLd } from '@/components/JsonLd'
 import PaginationLinks, { pageHref, parsePageParam } from '@/components/ui/PaginationLinks'
 import { getAppUrl } from '@/lib/branding'
 import { FEED_PAGE_SIZE, getFeedPage, isPageOutOfRange } from './feed-page'
 import { getOpenTopicCounts } from '@/lib/services/topic-counts'
+import { hasFeedViewParams, type FeedSearchParams } from '@/lib/feed-view'
 
 interface Props {
-  searchParams: Promise<{ page?: string | string[]; tags?: string | string[] }>
+  searchParams: Promise<FeedSearchParams & { page?: string | string[] }>
 }
 
 const TITLE = 'Forecasts — Browse Predictions'
@@ -25,9 +26,9 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
     description: 'Browse open and resolved predictions on DAATAN. Stake your reputation on geopolitics, economics, technology, and more. Track accuracy with Brier scores and ELO rankings.',
     alternates: { canonical: url },
     openGraph: { url, type: 'website' },
-    // A topic-filtered view renders client-side over the unfiltered SSR page; keep it out of the
-    // index (same as the home feed's ?tags=).
-    ...(params.tags ? { robots: { index: false, follow: false } } : {}),
+    // A filtered view (status, sort, search, topics) renders client-side over the unfiltered SSR
+    // page; keep it out of the index (same as the home feed).
+    ...(hasFeedViewParams(params) ? { robots: { index: false, follow: false } } : {}),
   }
 }
 
@@ -54,7 +55,7 @@ export default async function ForecastsPage({ searchParams }: Props) {
   return (
     <>
       <JsonLd data={itemListJsonLd} />
-      <PredictionsPage
+      <ForecastFeed
         initialPredictions={predictions}
         topicCounts={topicCounts}
         pagination={

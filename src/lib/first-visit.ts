@@ -8,12 +8,14 @@
  * who had visited the feed before home-v5 existed still see the page once. Pure helpers so the Edge middleware stays thin and testable.
  */
 
+import { FEED_VIEW_PARAMS } from './feed-view'
+
 export const HOME_SEEN_COOKIE = 'daatan_home_v5_seen'
 export const HOME_SEEN_MAX_AGE = 60 * 60 * 24 * 365
 
 const ROOT = /^\/(he|ru|eo)?\/?$/
 // Filtered feed links (shared or bookmarked) must keep landing on the feed.
-const FEED_PARAMS = ['status', 'tags', 'sortBy', 'q', 'page']
+const FEED_PARAMS = [...FEED_VIEW_PARAMS, 'page']
 
 export interface RootTargetInput {
   pathname: string

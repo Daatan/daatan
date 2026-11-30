@@ -2,8 +2,8 @@ import { render, screen, waitFor, fireEvent, within } from '@testing-library/rea
 import { NextIntlClientProvider } from 'next-intl'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { useSession } from 'next-auth/react'
-import messages from '../../../messages/en.json'
-import ruMessages from '../../../messages/ru.json'
+import messages from '../../../../messages/en.json'
+import ruMessages from '../../../../messages/ru.json'
 
 // daatan#2203: the home feed remembers the tag filter — localStorage for guests, the
 // account for signed-in users — and applies it only when the URL names no tags.
@@ -16,13 +16,13 @@ vi.mock('next/navigation', () => ({
 }))
 vi.mock('@/components/forecasts/ForecastCard', () => ({ default: () => <div data-testid="prediction-card" /> }))
 
-import FeedClient from '../FeedClient'
+import { ForecastFeed } from '../ForecastFeed'
 
 const mockFetch = vi.fn()
 global.fetch = mockFetch
 
 const renderFeed = () =>
-  render(<NextIntlClientProvider locale="en" messages={messages}><FeedClient /></NextIntlClientProvider>)
+  render(<NextIntlClientProvider locale="en" messages={messages}><ForecastFeed /></NextIntlClientProvider>)
 
 const feedCalls = () => mockFetch.mock.calls.map((c) => String(c[0])).filter((u) => u.startsWith('/api/forecasts'))
 const prefPatches = () =>
@@ -44,7 +44,7 @@ beforeEach(() => {
   respond()
 })
 
-describe('FeedClient remembered tags (daatan#2203)', () => {
+describe('ForecastFeed remembered tags (daatan#2203)', () => {
   it('guest: applies tags remembered in localStorage when the URL has none', async () => {
     localStorage.setItem('daatan_feed_tags', JSON.stringify(['AI', 'NotARealTag']))
     renderFeed()
@@ -83,11 +83,11 @@ describe('FeedClient remembered tags (daatan#2203)', () => {
   })
 })
 
-describe('FeedClient topic chips (daatan#2330)', () => {
+describe('ForecastFeed topic chips (daatan#2330)', () => {
   it('shows the topics without a toggle, translated, most-open first, and hides empty ones', async () => {
     render(
       <NextIntlClientProvider locale="ru" messages={ruMessages}>
-        <FeedClient topicCounts={{ economy: 3, politics: 9, ai: 0 }} />
+        <ForecastFeed topicCounts={{ economy: 3, politics: 9, ai: 0 }} />
       </NextIntlClientProvider>,
     )
     const chips = within(screen.getByRole('group', { name: ruMessages.topics.filterLabel })).getAllByRole('button')

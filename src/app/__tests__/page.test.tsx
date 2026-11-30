@@ -1,6 +1,6 @@
 import { render, screen, waitFor, act } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
-import FeedClient from '../FeedClient'
+import { ForecastFeed } from '@/components/feed/ForecastFeed'
 import { generateMetadata } from '../page'
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 import messages from '../../../messages/en.json'
@@ -32,7 +32,7 @@ describe('FeedPage', () => {
     
     mockFetch.mockReturnValue(fetchPromise)
     
-    renderWithIntl(<FeedClient />)
+    renderWithIntl(<ForecastFeed />)
     
     // Skeleton cards are shown (5 skeleton cards) instead of a spinner
     const skeletons = screen.getAllByTestId('forecast-skeleton')
@@ -54,7 +54,7 @@ describe('FeedPage', () => {
       json: async () => ({ predictions: mockPredictions }),
     } as Response)
 
-    renderWithIntl(<FeedClient />)
+    renderWithIntl(<ForecastFeed />)
 
     await waitFor(() => {
       expect(screen.getByTestId('prediction-card')).toBeInTheDocument()
@@ -67,7 +67,7 @@ describe('FeedPage', () => {
       json: async () => ({ someOtherData: 'unexpected' }),
     } as Response)
 
-    renderWithIntl(<FeedClient />)
+    renderWithIntl(<ForecastFeed />)
 
     await waitFor(() => {
       // The component should stop showing skeletons/loading once the fetch settles
@@ -89,6 +89,8 @@ describe('FeedPage generateMetadata', () => {
     ['tags', { tags: 'Leadership' }],
     ['status', { status: 'ACTIVE' }],
     ['sortBy', { sortBy: 'trending' }],
+    ['sortOrder', { sortOrder: 'asc' }],
+    ['q', { q: 'iran' }],
   ])('returns noindex when the %s param is present', async (_label, params) => {
     const metadata = await generateMetadata({ searchParams: Promise.resolve(params) })
 
