@@ -8,6 +8,9 @@ export default defineConfig({
     environment: 'happy-dom',
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
+    // next-auth's ESM build imports the extensionless `next/server`, which Node's own loader
+    // cannot resolve; inlined, Vite resolves it. Lets a test run the real auth() wrapper (#2420).
+    server: { deps: { inline: ['next-auth'] } },
     exclude: ['**/node_modules/**', '**/dist/**', '**/tests/**', '**/*.integration.test.ts', '**/.claude/worktrees/**'],
     coverage: {
       provider: 'v8',

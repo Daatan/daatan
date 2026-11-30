@@ -8,11 +8,11 @@
  * error document (crawlers on `htmlLimitedBots` render blocking and do get 404).
  * The proxy answers unknown first segments itself with `notFoundResponse()`.
  *
- * It must not *rewrite* them (e.g. to `/_not-found`): in production a proxy
- * rewrite leaves the process. The rewrite URL's origin (the public host) is
- * not the server's own, so Next fetches it back through nginx, the request
- * re-enters this proxy, and an unknown target loops until nginx answers 502
- * ("upstream sent too big header") or 429 (page_limit on the box's own IP).
+ * It used to *rewrite* them to `/_not-found` (#2417). That rewrite was built
+ * from NextAuth's copy of the URL, whose origin is the public host, so Next
+ * fetched it back through nginx, the request re-entered this proxy, and it
+ * looped until nginx answered 502 or 429. The cause is fixed for every rewrite
+ * in `src/lib/internal-rewrite.ts` (#2420); a direct 404 stays the cheaper answer.
  *
  * `__tests__/config/top-level-routes.test.ts` fails when this drifts from
  * `src/app`, `public/` or the `[locale]` layout's locale list.

@@ -293,12 +293,16 @@ under Cache Components (Next ≥ 16.3) the App Shell is streamed first, so a bro
 404. `src/proxy.ts` now answers unknown first segments itself: a small static HTML **404**
 page (`notFoundResponse()`, `noindex`) for every user agent, with nothing rendered.
 
-It must **not rewrite** them, e.g. to `/_not-found`. In production a proxy rewrite leaves the
-process: the rewrite URL carries the public host, not the server's own, so Next fetches it
-back through nginx and the request re-enters the proxy. v1.91.37 did exactly that and looped
-until nginx answered 502 (`upstream sent too big header`) or 429 (`page_limit` on the box's
-own IP). The same mechanism is why every first-visit landing rewrite (`/` → `/home`) shows up
-in the nginx log as a request from the server's own address.
+v1.91.37 rewrote them to `/_not-found` instead, and that rewrite left the process. Next serves
+a proxy rewrite in-process only when its origin is the server's own (`https://0.0.0.0:3000` in
+prod). The rewrite URL was cloned from `req.nextUrl`, and NextAuth's `auth()` wrapper had
+already given it `NEXTAUTH_URL`'s origin (`https://daatan.com`). So Next fetched it back
+through nginx, the request re-entered the proxy, and it looped until nginx answered 502
+(`upstream sent too big header`) or 429 (`page_limit` on the box's own IP). The first-visit
+landing rewrite (`/` → `/home`) hit the same bug: every first visit logged a second
+`GET /home` from the server's own address. Since #2420, `src/proxy.ts` builds every rewrite
+with `internalRewriteUrl()` (`src/lib/internal-rewrite.ts`) from the URL Next passed in. Never
+build one from `req.nextUrl`.
 
 The allowlist lives in `src/lib/top-level-routes.ts` and covers locales, `src/app` route
 dirs, metadata routes and `public/` entries. `__tests__/config/top-level-routes.test.ts`
