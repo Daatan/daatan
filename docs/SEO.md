@@ -284,6 +284,23 @@ have no description or sources yet. Regression coverage:
 > visible HTML. Then in Search Console, URL Inspection → "Test live URL" on a few previously
 > soft-404'd slugs and **Validate Fix** on the Soft 404 issue.
 
+## Unknown paths answer 404
+
+Any first path segment the app doesn't serve (`/wp-admin`, `/.env`, a typo like `/forecast`)
+would otherwise fall into the `[locale]` dynamic segment. Its layout calls `notFound()`, but
+under Cache Components (Next ≥ 16.3) the App Shell is streamed first, so a browser got
+**200** with an error document. Crawlers on `htmlLimitedBots` render blocking and already got
+404. `src/proxy.ts` now rewrites unknown first segments to Next's `/_not-found` route, which
+answers **404** for every user agent.
+
+The allowlist lives in `src/lib/top-level-routes.ts` and covers locales, `src/app` route
+dirs, metadata routes and `public/` entries. `__tests__/config/top-level-routes.test.ts`
+fails when it drifts from the filesystem, so **a new top-level route or `public/` file must
+be added there**. `scripts/run-related-tests.sh` runs it on every push and PR. `vitest related`
+can't select it, because it reads the filesystem instead of importing the routes. Still 200: paths the proxy matcher skips (anything starting with `api`,
+`_next/static`, `favicon.ico`, …) and a bad id under a real route with a `loading.tsx`
+boundary (e.g. `/forecasts/<bad-slug>`, which also sends `noindex`).
+
 ## OG-image routes are excluded from the index
 
 `opengraph-image.tsx` route handlers (`src/app/opengraph-image.tsx`,
