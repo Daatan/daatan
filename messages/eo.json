@@ -1280,6 +1280,7 @@
     "scores": "Poentoj",
     "oraculBadge": "Orakulo",
     "controlBadge": "kontrolo",
+    "retiredBadge": "neaktiva",
     "marketBadge": "merkato",
     "emptyTitle": "Ankoraŭ neniuj poentoj",
     "emptyDesc": "AI-panelaj Brier-poentoj aperas kiam prognozoj kun vetoj solviĝas.",

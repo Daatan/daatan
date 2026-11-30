@@ -1,6 +1,6 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
-import { panelSeriesLabel, isControlModel } from '@/lib/llm/panel/roster'
+import { panelSeriesLabel, isControlModel, isRosterMember } from '@/lib/llm/panel/roster'
 import { ORACLE_MEMBER, MARKET_MEMBER } from '@/lib/services/ai-panel-score'
 import { ORACUL_SOURCE } from '@/lib/services/ai-source'
 
@@ -24,6 +24,9 @@ export interface MemberLeaderboardRow {
   /** The roster's deliberately-weak falsification member — from the roster's `control`
    *  flag, never re-derived from the model name. */
   isControl: boolean
+  /** (model, mode) has left the roster: its scores are history, and its short label may be
+   *  the same as the member that replaced it (daatan#2285). Never true for the sentinels. */
+  isRetired: boolean
 }
 
 export interface AiLeaderboard {
@@ -77,14 +80,25 @@ export async function getAiLeaderboard(minCount = 5): Promise<AiLeaderboard> {
     versionsPerMember.set(k, (versionsPerMember.get(k) ?? 0) + 1)
   }
 
+  const isSentinel = (model: string) => model === ORACLE_MEMBER || model === MARKET_MEMBER
+  const shortLabel = (model: string, mode: string) =>
+    model === ORACLE_MEMBER ? 'Oracul' : model === MARKET_MEMBER ? 'Market' : panelSeriesLabel(model, mode)
+  // The short label is keyed by model prefix, so a member and the model that replaced it
+  // share one ("Gemini" for gemini-2.5-flash and gemini-3.5-flash-lite). Where two models
+  // share a label, the retired one also shows its model id: the badge alone can't tell two
+  // retired models apart (daatan#2285).
+  const modelsPerLabel = new Map<string, Set<string>>()
+  for (const g of qualifying) {
+    const label = shortLabel(g.model, g.mode)
+    modelsPerLabel.set(label, (modelsPerLabel.get(label) ?? new Set()).add(`${g.model}:${g.mode}`))
+  }
+
   const members: MemberLeaderboardRow[] = qualifying
     .map((g) => {
+      const isRetired = !isSentinel(g.model) && !isRosterMember(g.model, g.mode)
+      const short = shortLabel(g.model, g.mode)
       const baseLabel =
-        g.model === ORACLE_MEMBER
-          ? 'Oracul'
-          : g.model === MARKET_MEMBER
-            ? 'Market'
-            : panelSeriesLabel(g.model, g.mode)
+        isRetired && (modelsPerLabel.get(short)?.size ?? 0) > 1 ? `${short} · ${g.model}` : short
       const pv = g.promptVersion
       const ambiguous = pv != null && (versionsPerMember.get(`${g.model}:${g.mode}`) ?? 0) > 1
       return {
@@ -97,6 +111,7 @@ export async function getAiLeaderboard(minCount = 5): Promise<AiLeaderboard> {
         isOracle: g.model === ORACLE_MEMBER,
         isMarket: g.model === MARKET_MEMBER,
         isControl: isControlModel(g.model),
+        isRetired,
       }
     })
     .sort((a, b) => a.avgBrier - b.avgBrier)

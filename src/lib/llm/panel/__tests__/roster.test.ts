@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { GROUNDED_PANEL_MEMBERS, PANEL_MEMBERS, isControlModel, panelMemberLabel } from '../roster'
+import { GROUNDED_PANEL_MEMBERS, PANEL_MEMBERS, isControlModel, isRosterMember, panelMemberLabel, panelSeriesLabel } from '../roster'
 
 /** `{ region = ..., model = "..." }` entries of `local.panel_bedrock_models`. */
 function grantedBedrockModels(): Set<string> {
@@ -28,6 +28,22 @@ describe('roster', () => {
     expect(controls).toHaveLength(1)
     expect(controls[0].mode).toBe('ungrounded')
     expect(GROUNDED_PANEL_MEMBERS.some((m) => m.control)).toBe(false)
+  })
+
+  // The leaderboard keeps a current member's plain label and suffixes only retired rows
+  // (daatan#2285), which tells rows apart only while no two current members share one.
+  it('gives every current member a label of its own within its mode', () => {
+    for (const roster of [PANEL_MEMBERS, GROUNDED_PANEL_MEMBERS]) {
+      const labels = roster.map((m) => panelSeriesLabel(m.model, m.mode))
+      expect(new Set(labels).size).toBe(labels.length)
+    }
+  })
+
+  it('isRosterMember matches (model, mode), not the model alone', () => {
+    expect(isRosterMember('google/gemini-3.5-flash-lite', 'ungrounded')).toBe(true)
+    expect(isRosterMember('google/gemini-3.5-flash-lite', 'grounded-indexer')).toBe(true)
+    expect(isRosterMember('mistral.mistral-large-3-675b-instruct', 'grounded-indexer')).toBe(false)
+    expect(isRosterMember('google/gemini-2.5-flash', 'ungrounded')).toBe(false)
   })
 
   it('the current control and its retired predecessors are all controls; Gemini is not', () => {

@@ -3,8 +3,7 @@ import {
   panelSeriesLabel,
   panelSeriesColor,
   isControlModel,
-  PANEL_MEMBERS,
-  GROUNDED_PANEL_MEMBERS,
+  isRosterMember,
 } from '@/lib/llm/panel/roster'
 
 /** One member's time series for the chart: only its real, non-abstained estimates. */
@@ -74,12 +73,8 @@ export async function getPanelSeries(predictionId: string): Promise<PanelMemberS
   // mark the retired series, so two "Qwen" lines stay distinguishable in the legend.
   const labelCounts = new Map<string, number>()
   for (const s of byMember.values()) labelCounts.set(s.label, (labelCounts.get(s.label) ?? 0) + 1)
-  const rosters = [...PANEL_MEMBERS, ...GROUNDED_PANEL_MEMBERS]
   for (const s of byMember.values()) {
-    if (
-      (labelCounts.get(s.label) ?? 0) > 1 &&
-      !rosters.some((m) => m.model === s.model && m.mode === s.mode)
-    ) {
+    if ((labelCounts.get(s.label) ?? 0) > 1 && !isRosterMember(s.model, s.mode)) {
       s.label = `${s.label} (legacy)`
     }
   }

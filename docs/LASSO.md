@@ -554,4 +554,11 @@ Open, roughly in order of value:
   `(model, mode, promptVersion)` (`ai-panel-leaderboard.ts`), so a prompt change forks a member's board row instead of
   silently averaging two incomparable series — closing the gap §6 warns about. Rows
   are labelled with a fingerprint suffix only when a model actually spans versions.
+- **A retired member keeps its board row, marked** (daatan#2285). The short label is keyed
+  by model prefix, so a member and its replacement share one (two "Gemini" rows:
+  `google/gemini-2.5-flash` and `google/gemini-3.5-flash-lite`). A row whose (model, mode)
+  is off the current roster gets a translated "retired" badge, and where another model
+  shares its label it also shows its model id (`Gemini · google/gemini-2.5-flash`), so two
+  retired models with one label read apart too. The current member keeps the plain label.
+  The forecast chart marks the same case as `(legacy)` (`ai-panel-read.ts`).
 - OpenRouter prices were verified live 2026-07-09/11; they move.
