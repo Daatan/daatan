@@ -147,7 +147,14 @@ function splitByline(raw: string): string[] {
   return parts.map(p => p.trim()).filter(Boolean)
 }
 
-function toAuthorRow(e: OracleAuthorShadowEntry): AuthorLeaderboardRow {
+type AttributedEntry = OracleAuthorShadowEntry & { outlet_name: string }
+
+/** A byline retro scored with no outlet (`outlet_name` null or blank) has no author row: the
+ *  board identifies a person by (byline, outlet), and `/authors/[author]/[outlet]` needs the
+ *  outlet. The outlets view drops the same rows (`aggregateByOutlet`). daatan#2407. */
+const hasOutlet = (e: OracleAuthorShadowEntry): e is AttributedEntry => !!e.outlet_name?.trim()
+
+function toAuthorRow(e: AttributedEntry): AuthorLeaderboardRow {
   return {
     id: e.id,
     author: e.author,
@@ -175,7 +182,7 @@ export function aggregateByOutlet(entries: OracleAuthorShadowEntry[]): OutletLea
   const groups = new Map<string, OracleAuthorShadowEntry[]>()
   for (const e of entries) {
     // Un-attributed ledger rows (null/blank outlet_name, see #1835) aren't an outlet.
-    if (!e.outlet_name?.trim()) continue
+    if (!hasOutlet(e)) continue
     const key = canonicalOutlet(e.outlet_name)
     const list = groups.get(key) ?? []
     list.push(e)
@@ -420,7 +427,7 @@ export async function getSourceLeaderboard(
   const data = await getAuthorShadowLeaderboard(undefined, tag)
   const entries = data?.authors ?? []
 
-  const allAuthors = mergeAuthorRows(expandJointBylines(entries.map(toAuthorRow)))
+  const allAuthors = mergeAuthorRows(expandJointBylines(entries.filter(hasOutlet).map(toAuthorRow)))
   const allOutlets = sortRows(aggregateByOutlet(entries), sortBy)
   const shownAuthors = allAuthors.filter(r => r.predictions >= minPredictions)
   const authorRows = sortRows(options.sideCounts ? await sideCountsOrNull(shownAuthors, tag) : shownAuthors, sortBy)
@@ -455,6 +462,6 @@ async function sideCountsOrNull(rows: AuthorLeaderboardRow[], tag?: string): Pro
  */
 export async function getAuthorShadowRowsForOutlet(outletName: string): Promise<AuthorLeaderboardRow[]> {
   const data = await getAuthorShadowLeaderboard({ source: 'admin-outlet-detail' })
-  const entries = (data?.authors ?? []).filter(e => canonicalOutlet(e.outlet_name) === canonicalOutlet(outletName))
+  const entries = (data?.authors ?? []).filter(hasOutlet).filter(e => canonicalOutlet(e.outlet_name) === canonicalOutlet(outletName))
   return sortRows(entries.map(toAuthorRow), 'skillConservative')
 }
