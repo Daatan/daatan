@@ -187,6 +187,18 @@ describe('expressFlowReducer', () => {
       expect(editFormOf(s)).toBeNull()
       expect(reviewDraft(s)?.detailsText).toBe('More context')
     })
+
+    it('applyEdit takes only the form\'s fields from the edit; the rest comes from the draft as it is now', () => {
+      const now: GeneratedPrediction = { ...draft, probabilitySuggestion: 42, probabilityReasoning: 'Fresh', definedness: null }
+      const staleCopy: GeneratedPrediction = {
+        ...draft, probabilitySuggestion: null, probabilityReasoning: '', definedness: unclear,
+        detailsText: 'Edited', tags: ['Edited'], resolveByDatetime: '2027-06-30T23:59:59Z',
+      }
+      expect(applyEdit(now, staleCopy)).toMatchObject({
+        probabilitySuggestion: 42, probabilityReasoning: 'Fresh', definedness: null,
+        detailsText: 'Edited', tags: ['Edited'], resolveByDatetime: '2027-06-30T23:59:59Z',
+      })
+    })
   })
 
   describe('#1784: an edited claim drops the stale estimate', () => {
@@ -257,6 +269,23 @@ describe('expressFlowReducer', () => {
       expect(done.isRechecking).toBe(false)
       expect(reviewDraft(done)?.definedness).toBeNull()
       expect(run(start(), { type: 'recheckStarted' }, { type: 'recheckFinished', definedness: null }).phase).toEqual({ kind: 'input' })
+    })
+
+    // daatan#2405: Save used to restore the snapshot Edit took, putting the old verdict back.
+    it('a re-check that lands while the author edits again is kept by the Save', () => {
+      const saved = run(editing({ ...draft, definedness: unclear }),
+        { type: 'editChanged', patch: { claimText: 'Clearer claim' } },
+        { type: 'editSaved' },
+        { type: 'recheckStarted' },
+      )
+      const s = run(saved,
+        { type: 'editStarted' },
+        { type: 'editChanged', patch: { detailsText: 'More context' } },
+        { type: 'recheckFinished', definedness: null },
+        { type: 'editSaved' },
+      )
+      expect(reviewDraft(s)).toMatchObject({ claimText: 'Clearer claim', detailsText: 'More context', definedness: null })
+      expect(publishDisabled(s)).toBe(false)
     })
 
     it('Publish is blocked by an enforced unclear claim until the re-check is used, and while it runs', () => {
@@ -344,32 +373,56 @@ describe('expressFlowReducer', () => {
   })
 
   describe('#2195: guess and publish in flight', () => {
+    const guessed = (claimText = draft.claimText) =>
+      ({ type: 'guessSucceeded', claimText, probability: 42, reasoning: 'Coin flip' }) as const
+
     it('Publish is disabled while a guess runs, and the guess lands on the draft', () => {
       const s = run(inReview({ ...draft, probabilitySuggestion: null }), { type: 'errorShown', message: 'old' }, { type: 'guessStarted' })
       expect(s).toMatchObject({ isGuessing: true, error: '' })
       expect(publishDisabled(s)).toBe(true)
-      const done = run(s, { type: 'guessSucceeded', probability: 42, reasoning: 'Coin flip' }, { type: 'guessSettled' })
+      const done = run(s, guessed(), { type: 'guessSettled' })
       expect(reviewDraft(done)).toMatchObject({ probabilitySuggestion: 42, probabilityReasoning: 'Coin flip' })
       expect(publishDisabled(done)).toBe(false)
     })
 
-    it('a guess still running across a Regenerate keeps the new draft unpublishable, then fills it', () => {
+    // daatan#2405: it used to fill the new draft with the old claim's estimate.
+    it('a guess still running across a Regenerate keeps the new draft unpublishable, then is dropped', () => {
       const second = { ...draft, claimText: 'Second draft', probabilitySuggestion: null }
       const s = run(inReview(), { type: 'guessStarted' }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: second, originalLang: null })
       expect(publishDisabled(s)).toBe(true)
-      const done = run(s, { type: 'guessSucceeded', probability: 42, reasoning: 'r' }, { type: 'guessSettled' })
-      expect(reviewDraft(done)).toMatchObject({ claimText: 'Second draft', probabilitySuggestion: 42 })
+      const done = run(s, guessed(draft.claimText), { type: 'guessSettled' })
+      expect(reviewDraft(done)).toEqual(second)
+      expect(publishDisabled(done)).toBe(false)
+    })
+
+    it('a guess for a claim that a Regenerate kept word for word still lands', () => {
+      const second = { ...draft, detailsText: 'Other context', probabilitySuggestion: null }
+      const s = run(inReview(), { type: 'guessStarted' }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: second, originalLang: null })
+      expect(reviewDraft(run(s, guessed()))?.probabilitySuggestion).toBe(42)
+    })
+
+    it('a guess that lands after a Save changed the claim is dropped (#1784)', () => {
+      const s = run(inReview({ ...draft, probabilitySuggestion: null }),
+        { type: 'guessStarted' },
+        { type: 'editStarted' },
+        { type: 'editChanged', patch: { claimText: 'At least 4 of the seven' } },
+        { type: 'editSaved' },
+        guessed(draft.claimText),
+      )
+      expect(reviewDraft(s)).toMatchObject({ claimText: 'At least 4 of the seven', probabilitySuggestion: null, probabilityReasoning: '' })
     })
 
     it('Start over clears the guess flag (the component aborts the request)', () => {
       expect(run(inReview(), { type: 'guessStarted' }, { type: 'startedOver' }).isGuessing).toBe(false)
     })
 
-    it('a guess that lands mid-edit updates the shown draft but not the open edit', () => {
-      const s = run(editing({ ...draft, probabilitySuggestion: null }), { type: 'guessSucceeded', probability: 42, reasoning: 'r' })
+    // daatan#2405: Save used to restore the snapshot Edit took, dropping the guess.
+    it('a guess that lands mid-edit is kept by a Save that leaves the claim unchanged, and dropped by one that changes it', () => {
+      const s = run(editing({ ...draft, probabilitySuggestion: null }), { type: 'editChanged', patch: { detailsText: 'More context' } }, guessed())
       expect(reviewDraft(s)?.probabilitySuggestion).toBe(42)
-      expect(editFormOf(s)?.probabilitySuggestion).toBeNull()
-      expect(reviewDraft(run(s, { type: 'editSaved' }))?.probabilitySuggestion).toBeNull()
+      expect(reviewDraft(run(s, { type: 'editSaved' }))).toMatchObject({ detailsText: 'More context', probabilitySuggestion: 42 })
+      const claimEdited = run(s, { type: 'editChanged', patch: { claimText: 'Another claim' } }, { type: 'editSaved' })
+      expect(reviewDraft(claimEdited)).toMatchObject({ claimText: 'Another claim', probabilitySuggestion: null })
     })
 
     it('publish: started clears the error; a failure shows it and frees the buttons', () => {
@@ -419,9 +472,11 @@ describe('expressFlowReducer', () => {
       expect(run(review, { type: 'marketSuggested', match }, { type: 'marketDismissed' }).marketSuggestion).toBeNull()
     })
 
-    it('an offer outlives a Regenerate (only Start over drops it)', () => {
-      const s = run({ ...inReview(), marketSuggestion: match }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: draft, originalLang: null })
-      expect(s.marketSuggestion).toBe(match)
+    // daatan#2405: it used to outlive a Regenerate and sit on a draft it was not looked up for.
+    it('a new run drops the offer: it was looked up for the previous draft', () => {
+      const s = run({ ...inReview(), marketSuggestion: match }, { type: 'generateStarted', message: 'm' })
+      expect(s.marketSuggestion).toBeNull()
+      expect(run(s, { type: 'draftReady', generated: draft, originalLang: null }).marketSuggestion).toBeNull()
     })
   })
 })

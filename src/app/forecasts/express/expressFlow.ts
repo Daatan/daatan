@@ -114,7 +114,7 @@ export type FlowPhase =
       kind: 'review'
       generated: GeneratedPrediction
       // The draft being edited — a copy of `generated` taken when editing starts.
-      // Null when not editing.
+      // Null when not editing. Save takes only the form's fields from it (applyEdit).
       editForm: GeneratedPrediction | null
       // Non-null when the user typed in a non-English language: the preview/edit is shown in
       // that language; the English canonical is re-derived on create (createForecast).
@@ -128,13 +128,14 @@ export interface ExpressFlowState {
   // Shown on the input, error and review steps (not on the stepper).
   error: string
   // daatan#2069: a high-similarity market offered on the review screen when the
-  // input didn't already link one. Outlives Regenerate; Start over clears it.
+  // input didn't already link one. It was looked up for one draft, so a new run drops it.
   marketSuggestion: MarketMatch | null
   // #2166: the one re-check the author gets — a picked option or a hand edit. After it, a
   // claim that is still unclear can be published anyway (the override is logged).
   definednessRechecked: boolean
-  // Requests in flight. They are not tied to a phase: a guess or re-check lands on
-  // whichever draft is under review when it returns, and blocks Publish until then.
+  // Requests in flight. They are not tied to a phase, and block Publish until they return:
+  // a re-check lands on whichever draft is under review then, and a guess only on a draft
+  // that still has the claim it was asked about.
   isGuessing: boolean
   isRechecking: boolean
   isPublishing: boolean
@@ -167,7 +168,7 @@ export type ExpressFlowAction =
   | { type: 'recheckStarted' }
   | { type: 'recheckFinished'; definedness: GeneratedPrediction['definedness'] }
   | { type: 'guessStarted' }
-  | { type: 'guessSucceeded'; probability: number | null; reasoning: string }
+  | { type: 'guessSucceeded'; claimText: string; probability: number | null; reasoning: string }
   | { type: 'guessSettled' }
   | { type: 'publishStarted' }
   | { type: 'publishFailed'; message: string }
@@ -239,9 +240,14 @@ export function publishDisabled(state: ExpressFlowState): boolean {
   return state.isGuessing || definednessBlocksPublish || state.isRechecking
 }
 
-// The generated draft with the author's edits applied: flags computed for the
-// generated claim are carried, recomputed or dropped depending on what changed.
-export function applyEdit(generated: GeneratedPrediction, editForm: GeneratedPrediction): GeneratedPrediction {
+// The fields the edit form changes.
+type EditableFields = Pick<GeneratedPrediction, 'claimText' | 'resolveByDatetime' | 'detailsText' | 'resolutionRules' | 'tags' | 'options'>
+
+// The draft under review with the author's edits applied. Only the form's fields come
+// from the edit; the rest is the draft as it is now, so a guess or re-check that landed
+// mid-edit is kept (daatan#2405). Flags computed for the generated claim are carried,
+// recomputed or dropped depending on what changed.
+export function applyEdit(generated: GeneratedPrediction, editForm: EditableFields): GeneratedPrediction {
   // A flagged year stays suspect until it's gone from both the claim and the
   // date — an edit that leaves it in place hasn't fixed it. Any year the
   // author types themselves is grounded by definition, so filtering the
@@ -268,14 +274,18 @@ export function applyEdit(generated: GeneratedPrediction, editForm: GeneratedPre
   // changes it answers a different question (#1784). Null = "no estimate":
   // the author can re-guess, or the server-side creation estimate fills it.
   const claimChanged = editForm.claimText !== generated.claimText
-  const probabilitySuggestion = claimChanged ? null : editForm.probabilitySuggestion
-  const probabilityReasoning = claimChanged ? '' : editForm.probabilityReasoning
+  const probabilitySuggestion = claimChanged ? null : generated.probabilitySuggestion
+  const probabilityReasoning = claimChanged ? '' : generated.probabilityReasoning
   // The direction and strength verdicts were for the generated claim and rules; once the
   // author rewrites either, they no longer apply.
   const rulesChanged = claimChanged || editForm.resolutionRules !== generated.resolutionRules
   const rulesDirection = rulesChanged ? null : generated.rulesDirection
   const rulesStrength = rulesChanged ? null : generated.rulesStrength
-  return { ...editForm, ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength }
+  const { claimText, resolveByDatetime, detailsText, resolutionRules, tags, options } = editForm
+  return {
+    ...generated, claimText, resolveByDatetime, detailsText, resolutionRules, tags, options,
+    ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength,
+  }
 }
 
 // #2166 escape hatch: an unclear claim the author rewrote is checked once more.
@@ -309,7 +319,7 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
       return { ...state, error: action.message }
 
     case 'generateStarted':
-      return { ...state, error: '', phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
+      return { ...state, error: '', marketSuggestion: null, phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
     case 'streamProgress': {
       const current = state.phase.kind === 'generating' ? state.phase : null
       // finalizing only moves the stepper row; outside a run there's nothing to move.
@@ -416,11 +426,12 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
 
     case 'guessStarted':
       return { ...state, isGuessing: true, error: '' }
-    // Lands on the draft under review now; an open edit keeps its own copy.
+    // An estimate answers the claim it was asked about (#1784): after a re-draft or a
+    // saved claim edit it is dropped. An open edit's Save keeps it (applyEdit).
     case 'guessSucceeded':
-      return onReviewDraft(state, review => ({
-        generated: { ...review.generated, probabilitySuggestion: action.probability, probabilityReasoning: action.reasoning },
-      }))
+      return onReviewDraft(state, review => review.generated.claimText === action.claimText
+        ? { generated: { ...review.generated, probabilitySuggestion: action.probability, probabilityReasoning: action.reasoning } }
+        : {})
     case 'guessSettled':
       return { ...state, isGuessing: false }
 
