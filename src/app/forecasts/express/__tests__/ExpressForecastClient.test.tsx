@@ -1123,9 +1123,9 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     })
   })
 
-  // Pins current behaviour: the retry reads skipSources from the render the click
-  // happened in, so the first retry still asks for sources.
-  it('Create without sources: the retry request still carries skipSources false; the choice sticks for the next run', async () => {
+  // daatan#2405: the retry used to read skipSources from the render the click happened
+  // in, so it still asked for sources.
+  it('Create without sources: the retry asks for a draft without sources; the choice sticks for the next run', async () => {
     const fetchSpy = fakeFetch({ [GENERATE]: [
       () => streamOf({
         stage: 'error', error: 'NO_ARTICLES_FOUND', message: 'Nothing found',
@@ -1141,7 +1141,7 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
 
     const runs = callsTo(fetchSpy, GENERATE)
     expect(bodyOf(runs[0])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
-    expect(bodyOf(runs[1])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
+    expect(bodyOf(runs[1])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: true })
 
     await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
     expect(screen.getByRole('checkbox')).toBeChecked()
@@ -1150,9 +1150,9 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     expect(bodyOf(callsTo(fetchSpy, GENERATE)[2]).skipSources).toBe(true)
   })
 
-  // Pins current behaviour: Rewrite with AI puts the edited claim in the input box, but
-  // the delayed generate reads the input from the render the click happened in.
-  it('Rewrite with AI: re-generates from the original input and drops the edits', async () => {
+  // daatan#2405: a delayed generate used to read the input from the render the click
+  // happened in, so the draft came from the original input and the edits were lost.
+  it('Rewrite with AI: re-generates from the edited claim, which is left in the input box', async () => {
     const fetchSpy = fakeFetch({ [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' })] })
     renderWithIntl(<ExpressForecastClient userId="u" />)
     await generate('original user input')
@@ -1161,10 +1161,9 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
     fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Edited claim text' } })
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: ef.rewriteWithAi })) })
-    expect(screen.queryByText('Confirm & Publish')).not.toBeInTheDocument()
 
     expect(await screen.findByText('Second draft')).toBeInTheDocument()
-    expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'original user input', skipSources: false })
+    expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'Edited claim text', skipSources: false })
     expect(screen.queryByText(ef.saveChanges)).not.toBeInTheDocument()
 
     await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
@@ -1215,35 +1214,58 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     expect(callsTo(fetchSpy, '/api/forecasts')).toHaveLength(0)
   })
 
-  // Pins current behaviour (daatan#2069 suggestion): Regenerate does not drop the old
-  // draft's market suggestion, so a new draft with no match of its own still shows it.
-  it('Regenerate re-runs the same input and keeps the previous market suggestion', async () => {
+  describe('market suggestion across a Regenerate (daatan#2069)', () => {
     const match = {
       externalMarketId: 'm1', provider: 'POLYMARKET', providerLabel: 'Polymarket',
       question: 'Old market question?', yesProbability: 40, url: 'https://polymarket.com/x', score: 90,
     }
-    const fetchSpy = fakeFetch({
-      [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' }), complete(draft)],
-      [SUGGEST]: [() => json({ match }), () => json({ match: null }), () => json({ match: null })],
+
+    // daatan#2405: the old draft's suggestion used to stay on a new draft with no match of its own.
+    it('Regenerate re-runs the same input and drops the previous draft\'s market suggestion', async () => {
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' }), complete(draft)],
+        [SUGGEST]: [() => json({ match }), () => json({ match: null }), () => json({ match: null })],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />, { ...NO_MARKETS, externalMarkets: true })
+      await generate()
+      await screen.findByText('Old market question?')
+
+      await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
+      expect(await screen.findByText('Second draft')).toBeInTheDocument()
+      await vi.waitFor(() => expect(callsTo(fetchSpy, SUGGEST)).toHaveLength(2))
+      expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
+      expect(screen.queryByText('Old market question?')).not.toBeInTheDocument()
+
+      await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
+      await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
+      await screen.findByText('Confirm & Publish')
+      expect(screen.queryByText('Old market question?')).not.toBeInTheDocument()
     })
-    renderWithIntl(<ExpressForecastClient userId="u" />, { ...NO_MARKETS, externalMarkets: true })
-    await generate()
-    await screen.findByText('Old market question?')
 
-    await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
-    expect(await screen.findByText('Second draft')).toBeInTheDocument()
-    await vi.waitFor(() => expect(callsTo(fetchSpy, SUGGEST)).toHaveLength(2))
-    expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'Bitcoin will hit 100k', skipSources: false })
-    expect(screen.getByText('Old market question?')).toBeInTheDocument()
+    it('a lookup for the old draft that lands while the new one is generating is dropped', async () => {
+      const oldLookup = pending()
+      const secondRun = pending()
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete(draft), secondRun.reply],
+        [SUGGEST]: [oldLookup.reply, () => json({ match: null })],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />, { ...NO_MARKETS, externalMarkets: true })
+      await generate()
+      await screen.findByText('Confirm & Publish')
 
-    await act(async () => { fireEvent.click(screen.getAllByText(ef.startOver)[0]) })
-    await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
-    await screen.findByText('Confirm & Publish')
-    expect(screen.queryByText('Old market question?')).not.toBeInTheDocument()
+      await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
+      await act(async () => { oldLookup.resolve(json({ match })) })
+      await act(async () => { secondRun.resolve(streamOf({ stage: 'complete', data: { ...draft, claimText: 'Second draft' } })) })
+
+      expect(await screen.findByText('Second draft')).toBeInTheDocument()
+      await vi.waitFor(() => expect(callsTo(fetchSpy, SUGGEST)).toHaveLength(2))
+      expect(screen.queryByText('Old market question?')).not.toBeInTheDocument()
+    })
   })
 
   describe('guess in flight (#2195)', () => {
-    it('survives a Regenerate: the new draft stays unpublishable until the guess lands, which then fills it', async () => {
+    // daatan#2405: the old claim's estimate used to land on the new draft (#1784 class).
+    it('survives a Regenerate: the new draft stays unpublishable until the guess lands, which is then dropped as being for the old claim', async () => {
       const guess = pending()
       fakeFetch({
         [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' })],
@@ -1260,14 +1282,14 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       expect(screen.getByText(ef.waitForGuess)).toBeInTheDocument()
 
       await act(async () => { guess.resolve(json({ probability: 42, reasoning: 'Coin flip' })) })
-      expect(await screen.findByText('42%')).toBeInTheDocument()
+      await vi.waitFor(() => expect(publishButton()).not.toBeDisabled())
       expect(screen.getByText('Second draft')).toBeInTheDocument()
-      expect(publishButton()).not.toBeDisabled()
+      expect(screen.getByText(ef.guessChances)).toBeInTheDocument()
+      expect(screen.queryByText('42%')).not.toBeInTheDocument()
     })
 
-    // Pins current behaviour: Edit snapshots the draft, so a guess that lands while
-    // editing is lost when Save keeps the claim unchanged.
-    it('a guess that lands mid-edit is dropped by a Save that leaves the claim unchanged', async () => {
+    // daatan#2405: Edit used to snapshot the whole draft, so Save dropped a guess that landed mid-edit.
+    it('a guess that lands mid-edit is kept by a Save that leaves the claim unchanged', async () => {
       const guess = pending()
       fakeFetch({ [GENERATE]: [complete(draft)], [GUESS]: [guess.reply] })
       renderWithIntl(<ExpressForecastClient userId="u" />)
@@ -1276,11 +1298,31 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
 
       await act(async () => { fireEvent.click(screen.getByText(ef.guessChances)) })
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+      fireEvent.change(screen.getByLabelText('Context'), { target: { value: 'More context' } })
       await act(async () => { guess.resolve(json({ probability: 42, reasoning: 'Coin flip' })) })
       await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
 
-      expect(screen.queryByText('42%')).not.toBeInTheDocument()
+      expect(screen.getByText('42%')).toBeInTheDocument()
+      expect(screen.getByText('More context')).toBeInTheDocument()
+      expect(publishButton()).not.toBeDisabled()
+    })
+
+    it('a guess that lands mid-edit is dropped by a Save that changes the claim (#1784)', async () => {
+      const guess = pending()
+      fakeFetch({ [GENERATE]: [complete(draft)], [GUESS]: [guess.reply] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText('Confirm & Publish')
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.guessChances)) })
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+      fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Bitcoin closes a day above $100k' } })
+      await act(async () => { guess.resolve(json({ probability: 42, reasoning: 'Coin flip' })) })
+      await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+
+      expect(screen.getByText('Bitcoin closes a day above $100k')).toBeInTheDocument()
       expect(screen.getByText(ef.guessChances)).toBeInTheDocument()
+      expect(screen.queryByText('42%')).not.toBeInTheDocument()
     })
 
     it('a failed guess shows the guess error on the review screen and frees Publish', async () => {
@@ -1412,6 +1454,34 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Another edit' } })
       await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
       expect(callsTo(fetchSpy, DEFINEDNESS)).toHaveLength(1)
+    })
+
+    // daatan#2405: Edit used to snapshot the whole draft, so Save put back the verdict
+    // the re-check had just replaced.
+    it('a re-check that lands while the author edits again is kept by the Save', async () => {
+      const recheck = pending()
+      fakeFetch({
+        [GENERATE]: [complete({ ...draft, definedness: unclear })],
+        [DEFINEDNESS]: [recheck.reply],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText(unclear.question)
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.definednessEditMyself)) })
+      fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Bitcoin closes a day above $100k' } })
+      await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+      expect(screen.getByText(ef.definednessRechecking)).toBeInTheDocument()
+
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
+      fireEvent.change(screen.getByLabelText('Context'), { target: { value: 'More context' } })
+      await act(async () => { recheck.resolve(json({ definedness: null })) })
+      await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
+
+      expect(screen.getByText('More context')).toBeInTheDocument()
+      expect(publishButton()).toHaveTextContent('Confirm & Publish')
+      expect(publishButton()).not.toBeDisabled()
+      expect(screen.queryByText(unclear.question)).not.toBeInTheDocument()
     })
 
     it('Regenerate gives the author a fresh re-check', async () => {

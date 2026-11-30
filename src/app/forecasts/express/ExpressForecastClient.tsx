@@ -195,9 +195,11 @@ export default function ExpressForecastClient({
     }
   }
 
-  // Reads userInput and skipSources from the render it was created in.
-  const handleGenerate = async (inputOverride?: string) => {
-    const input = inputOverride ?? userInput
+  // A handler sees the state of the render it was created in, not what it dispatched just
+  // before calling this, so a caller that changes the input or skipSources passes the new
+  // value (daatan#2405).
+  const handleGenerate = async (request: { input: string; skipSources: boolean } = { input: userInput, skipSources }) => {
+    const { input } = request
     if (!input.trim() || input.length < 5) {
       dispatch({ type: 'errorShown', message: t('minCharError') })
       return
@@ -207,9 +209,11 @@ export default function ExpressForecastClient({
     // text) is honored as the news anchor server-side, so flag it here too.
     const isUrl = /https?:\/\/[^\s]+/i.test(input)
 
+    // A market lookup still running for the previous draft must not land on the next one.
+    suggestionRequest.current++
     dispatch({ type: 'generateStarted', message: t('checkingMsg') })
 
-    const result = await streamExpressDraft({ userInput: input, skipSources }, handleDraftEvent)
+    const result = await streamExpressDraft({ userInput: input, skipSources: request.skipSources }, handleDraftEvent)
     if (!result.ok) {
       const { error } = result
       // A failed request shows its own message; a refused one, the generic one.
@@ -246,7 +250,7 @@ export default function ExpressForecastClient({
   const handlePickDefinednessOption = (option: string) => {
     handleUserInputChange(option)
     dispatch({ type: 'definednessOptionPicked' })
-    void handleGenerate(option)
+    void handleGenerate({ input: option, skipSources })
   }
 
   const recheckDefinedness = async (draft: GeneratedPrediction) => {
@@ -269,16 +273,13 @@ export default function ExpressForecastClient({
 
   const handleSkipSourcesAndRetry = () => {
     dispatch({ type: 'skipSourcesRetry' })
-    handleGenerate()
+    void handleGenerate({ input: userInput, skipSources: true })
   }
 
   const handleRegenerateFromEdit = () => {
     if (editForm?.claimText) {
       dispatch({ type: 'rewriteRequested', claimText: editForm.claimText })
-      // Delay to ensure state update before triggering
-      setTimeout(() => {
-        handleGenerate()
-      }, 50)
+      void handleGenerate({ input: editForm.claimText, skipSources })
     }
   }
 
@@ -291,8 +292,8 @@ export default function ExpressForecastClient({
 
     const result = await guessChances(generated, controller.signal)
     if (result.ok) {
-      // Applied to the draft under review when it lands: the user may have edited fields while the guess ran.
-      dispatch({ type: 'guessSucceeded', probability: result.data.probability, reasoning: result.data.reasoning })
+      // Lands on the draft under review only if it still has the claim the guess was asked about.
+      dispatch({ type: 'guessSucceeded', claimText: generated.claimText, probability: result.data.probability, reasoning: result.data.reasoning })
     } else if (!controller.signal.aborted) {
       log.error({ err: result.error }, 'Guess chances error')
       dispatch({ type: 'errorShown', message: t('guessError') })
