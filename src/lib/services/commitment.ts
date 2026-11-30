@@ -7,7 +7,7 @@ import { aiSourceFromSnapshot, type AiSource } from '@/lib/services/ai-source'
 import { createLogger } from '@/lib/logger'
 import type { ServiceResult } from '@/lib/types/service'
 import { marketDisplayProbability } from '@/lib/market-display'
-import { publishedForecastWhere } from '@/lib/forecast-visibility'
+import { isForecastViewableByVisitor, publishedForecastWhere, type VisitorContext } from '@/lib/forecast-visibility'
 
 const log = createLogger('commitment-service')
 
@@ -293,7 +293,11 @@ export const emitCreateCommitmentSideEffects = (
   })
 }
 
-export type CreateCommitmentTxOptions = { tx: Prisma.TransactionClient }
+export type CreateCommitmentOptions = {
+  tx?: Prisma.TransactionClient
+  /** Only a forecast this visitor may view (`forecast-visibility.ts`); any other is a 404, the same as an unknown id. */
+  visibleTo?: VisitorContext
+}
 
 /**
  * Create a new commitment on a prediction.
@@ -304,7 +308,7 @@ export async function createCommitment(
   userId: string,
   predictionId: string,
   data: CreateCommitmentData,
-  options?: CreateCommitmentTxOptions,
+  options?: CreateCommitmentOptions,
 ): Promise<ServiceResult<CommitmentRow>> {
   const db = options?.tx ?? prisma
 
@@ -331,7 +335,9 @@ export async function createCommitment(
     }),
   ])
 
-  if (!prediction) return { ok: false, error: 'Prediction not found', status: 404 }
+  if (!prediction || (options?.visibleTo && !isForecastViewableByVisitor(prediction, options.visibleTo))) {
+    return { ok: false, error: 'Prediction not found', status: 404 }
+  }
   if (!user) return { ok: false, error: 'User not found', status: 404 }
 
   const eligibilityError = validateCommitEligibility(prediction, userId)

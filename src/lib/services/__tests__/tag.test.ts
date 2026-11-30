@@ -19,7 +19,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 
 describe('getTagBySlug', () => {
-  it('returns the tag with its prediction count when found', async () => {
+  it('returns the tag with its count of forecasts an anonymous visitor may view', async () => {
     mockFindUnique.mockResolvedValue({
       id: 'tag1',
       name: 'Chess',
@@ -32,7 +32,12 @@ describe('getTagBySlug', () => {
     expect(result).toEqual({ id: 'tag1', name: 'Chess', slug: 'chess', count: 5 })
     expect(mockFindUnique).toHaveBeenCalledWith({
       where: { slug: 'chess' },
-      select: { id: true, name: true, slug: true, _count: { select: { predictions: true } } },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        _count: { select: { predictions: { where: { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } } } } },
+      },
     })
   })
 

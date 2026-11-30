@@ -17,7 +17,7 @@ import { auditResolveByDatetime, auditClaimDeadlineMismatch } from '@/lib/servic
 import { notifySearchEngines } from '@/lib/services/indexnow'
 import { recordEstimate } from '@/lib/services/context'
 import { findForecastView } from '@/lib/services/forecast-view'
-import { isPrivilegedVisitor, UNPUBLISHED_STATUSES, type VisitorContext } from '@/lib/forecast-visibility'
+import { isPrivilegedVisitor, PUBLISHED_FORECAST_SQL, type VisitorContext } from '@/lib/forecast-visibility'
 import {
   normalizeForecastToEnglish,
   translatePredictionToAllLocales,
@@ -555,14 +555,13 @@ export async function findSimilarForecasts({
         )`
     : Prisma.empty
 
-  const published = Prisma.sql`p."isPublic" AND p.status::text NOT IN (${Prisma.join([...UNPUBLISHED_STATUSES])})`
   const visibilityGate = !visibleTo || isPrivilegedVisitor(visibleTo)
     ? Prisma.empty
     : visibleTo.userId
       ? Prisma.sql`
-        AND (p."authorId" = ${visibleTo.userId} OR (${published}))`
+        AND (p."authorId" = ${visibleTo.userId} OR (${PUBLISHED_FORECAST_SQL}))`
       : Prisma.sql`
-        AND ${published}`
+        AND ${PUBLISHED_FORECAST_SQL}`
 
   const rows = await prisma.$queryRaw<SimilarRow[]>(
     Prisma.sql`
@@ -734,7 +733,7 @@ export async function getPredictionOwnershipInfo(id: string) {
 export async function getPredictionBasicInfo(id: string) {
   return prisma.prediction.findUnique({
     where: { id },
-    select: { id: true, claimText: true, authorId: true, slug: true },
+    select: { id: true, claimText: true, authorId: true, slug: true, isPublic: true, status: true },
   })
 }
 

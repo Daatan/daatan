@@ -25,6 +25,17 @@ interface ProfilePageProps {
   searchParams: Promise<{ tag?: string; tab?: string; page?: string }>
 }
 
+/** The profile's forecast and commitment counts, over forecasts an anonymous visitor may view: what the profile lists. */
+function publicProfileCounts() {
+  const published = publishedForecastWhere()
+  return {
+    select: {
+      predictions: { where: published },
+      commitments: { where: { prediction: published } },
+    },
+  }
+}
+
 export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
   const { id } = await params
   const user = await prisma.user.findFirst({
@@ -34,12 +45,7 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
       name: true,
       username: true,
       isPublic: true,
-      _count: {
-        select: {
-          predictions: { where: publishedForecastWhere() },
-          commitments: { where: { prediction: publishedForecastWhere() } },
-        },
-      },
+      _count: publicProfileCounts(),
     },
   })
 
@@ -127,7 +133,7 @@ async function loadPublicProfile({ id, selectedTag, tab, page }: { id: string; s
         sigma: true,
         eloRating: true,
         createdAt: true,
-        _count: { select: { predictions: true, commitments: true } },
+        _count: publicProfileCounts(),
       },
     })
 

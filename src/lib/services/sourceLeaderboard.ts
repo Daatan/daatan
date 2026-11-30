@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { PUBLISHED_FORECAST_SQL } from '@/lib/forecast-visibility'
 import { createLogger } from '@/lib/logger'
 import { getAuthorShadowLeaderboard, type OracleAuthorShadowEntry } from '@/lib/services/oracle'
 import { compareSideRate } from '@/lib/utils/side-rate'
@@ -361,8 +362,7 @@ async function attachSideCounts(rows: AuthorLeaderboardRow[], tag?: string): Pro
       AND e.status = 'COMPLETE'
       AND (e.author IS NOT NULL OR e.person_name IS NOT NULL)
       AND COALESCE(e.outlet_name, e.source) = ANY(${outlets})
-      AND p."isPublic" = true
-      AND p.status NOT IN ('DRAFT', 'PENDING_APPROVAL')
+      AND ${PUBLISHED_FORECAST_SQL}
       AND NOT EXISTS (SELECT 1 FROM retro_simulations r WHERE r.prediction_id = e."predictionId")
       ${tag ? Prisma.sql`AND EXISTS (
         SELECT 1 FROM "_PredictionToTag" pt JOIN tags t ON t.id = pt."B"

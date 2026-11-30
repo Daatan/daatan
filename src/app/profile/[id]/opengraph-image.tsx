@@ -1,5 +1,6 @@
 import { ImageResponse } from 'next/og'
 import { prisma } from '@/lib/prisma'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
 
 export const alt = 'DAATAN User Profile'
@@ -16,7 +17,12 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       username: true,
       image: true,
       eloRating: true,
-      _count: { select: { predictions: true, commitments: true } },
+      _count: {
+        select: {
+          predictions: { where: publishedForecastWhere() },
+          commitments: { where: { prediction: publishedForecastWhere() } },
+        },
+      },
     },
   })
 

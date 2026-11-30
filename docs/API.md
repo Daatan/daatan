@@ -131,7 +131,7 @@ Reject a bot `PENDING_APPROVAL` forecast → VOID. Creates `BotRejectedTopic`.
 ---
 
 ### `POST /api/forecasts/[id]/commit` — Auth
-Create or update a commitment on a forecast.
+Create or update a commitment on a forecast. A forecast the caller may not view (same rule as `GET /api/forecasts/[id]`) is a 404, the same as an unknown id. Its author, an admin or an approver gets the usual answers: only the author may stake on a `PENDING_APPROVAL` forecast (403 for anyone else who can view it), and only `ACTIVE` or `PENDING_APPROVAL` forecasts take commitments (400).
 
 **Body**
 
@@ -416,7 +416,7 @@ Public feed of recent commitments. `?limit=` (default 20, max 50). Returns `{ ac
 List comments. Accepts `predictionId` query param. With or without it, comments on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`) are left out.
 
 ### `POST /api/comments` — Auth
-Create a comment.
+Create a comment. A forecast the caller may not view (same rule as `GET /api/forecasts/[id]`) is a 404, the same as an unknown forecast.
 
 ### `PATCH /api/comments/[id]` — Auth
 Edit a comment (author only).
@@ -425,13 +425,13 @@ Edit a comment (author only).
 Delete a comment (author or admin).
 
 ### `POST /api/comments/[id]/react` — Auth
-Add or update the current user's reaction (emoji) on a comment.
+Add or update the current user's reaction (emoji) on a comment. An unknown or deleted comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
 
 ### `DELETE /api/comments/[id]/react` — Auth
 Remove the current user's reaction.
 
 ### `POST /api/comments/[id]/translate`
-LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed). An unknown comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
+LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed). An unknown or deleted comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
 
 ---
 
@@ -511,7 +511,7 @@ Skill history (μ, σ, μ−3σ) over time for a user. Public. No UI calls it: i
 ## Tags
 
 ### `GET /api/tags`
-List all tags with usage counts. Public.
+List all tags with usage counts. Public. A tag's `count` is its number of forecasts an anonymous visitor may view (`publishedForecastWhere`, `src/lib/forecast-visibility.ts`), whoever asks; tags are ordered by it, then by name. The tag page (`/tags/[slug]`) is a 404 when that count is 0.
 
 ### `POST /api/tags` — Admin
 Create a tag. **Body** `{ name }` (1–50 chars). `201` with the created tag.

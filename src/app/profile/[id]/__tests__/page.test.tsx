@@ -125,6 +125,22 @@ describe('profile/[id] page generateMetadata', () => {
   })
 })
 
+describe('profile/[id] page header counts', () => {
+  it('counts only what the profile lists (forecasts an anonymous visitor may view)', async () => {
+    vi.clearAllMocks()
+    mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', image: null, website: null, _count: { predictions: 0, commitments: 0 } })
+    mockTagFindMany.mockResolvedValue([])
+
+    await PublicProfilePage({ params: Promise.resolve({ id: 'alice' }), searchParams: Promise.resolve({}) })
+
+    const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
+    const query = mockFindFirst.mock.calls[0][0]
+    expect(query.select._count).toEqual({
+      select: { predictions: { where: published }, commitments: { where: { prediction: published } } },
+    })
+  })
+})
+
 describe('profile/[id] page tag list', () => {
   it('counts only forecasts the profile lists (an anonymous visitor may view them)', async () => {
     mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', image: null, website: null })

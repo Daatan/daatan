@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { isForecastViewableByVisitor, publishedForecastWhere, visibleForecastWhere } from '../forecast-visibility'
+import { isForecastViewableByVisitor, PUBLISHED_FORECAST_SQL, publishedForecastWhere, visibleForecastWhere } from '../forecast-visibility'
 
 const baseForecast = {
   isPublic: true,
@@ -97,5 +97,14 @@ describe('visibleForecastWhere', () => {
         }
       }
     }
+  })
+})
+
+describe('PUBLISHED_FORECAST_SQL', () => {
+  it('is publishedForecastWhere as a raw-SQL condition on the `p` alias', () => {
+    const where = publishedForecastWhere()
+    expect(PUBLISHED_FORECAST_SQL.text).toBe('p."isPublic" AND p.status::text NOT IN ($1,$2)')
+    expect(where.isPublic).toBe(true)
+    expect(PUBLISHED_FORECAST_SQL.values).toEqual((where.status as { notIn: string[] }).notIn)
   })
 })

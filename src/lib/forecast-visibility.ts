@@ -1,4 +1,4 @@
-import type { Prisma, PredictionStatus } from '@prisma/client'
+import { Prisma, type PredictionStatus } from '@prisma/client'
 
 /**
  * Statuses where the forecast hasn't been published to the public yet.
@@ -45,6 +45,11 @@ export function isForecastViewableByVisitor(
 export function publishedForecastWhere(): Prisma.PredictionWhereInput {
   return { isPublic: true, status: { notIn: [...UNPUBLISHED_STATUSES] } }
 }
+
+/**
+ * `publishedForecastWhere` as a raw-SQL condition, for queries that alias `predictions` as `p`.
+ */
+export const PUBLISHED_FORECAST_SQL = Prisma.sql`p."isPublic" AND p.status::text NOT IN (${Prisma.join([...UNPUBLISHED_STATUSES])})`
 
 /**
  * The same rule as `isForecastViewableByVisitor`, as a Prisma filter for list queries.

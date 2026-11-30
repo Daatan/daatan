@@ -17,6 +17,7 @@ import { NextRequest } from 'next/server'
 import { GET as getComments, POST as createComment } from '@/app/api/comments/route'
 import { PATCH as updateComment, DELETE as deleteComment } from '@/app/api/comments/[id]/route'
 import { POST as addReaction, DELETE as removeReaction } from '@/app/api/comments/[id]/react/route'
+import { resetRateLimitStore } from '@/lib/rate-limit'
 
 // Mock authOptions for backward compatibility if any middleware/helper needs it
 vi.mock('@/lib/auth', () => ({
@@ -166,6 +167,8 @@ describe('Comments API', () => {
         claimText: 'Test prediction',
         authorId: 'author1',
         slug: 'test-prediction',
+        isPublic: true,
+        status: 'ACTIVE',
       } as any)
 
       vi.mocked(prisma.comment.create).mockResolvedValue({
@@ -236,6 +239,76 @@ describe('Comments API', () => {
       const response = await createComment(request, { params: Promise.resolve({}) } as any)
 
       expect(response.status).toBe(400)
+    })
+  })
+
+  describe('POST /api/comments — visibility rule', () => {
+    const forecast = { id: 'pred1', claimText: 'Test prediction', authorId: 'author-1', slug: 'test-prediction', isPublic: true, status: 'ACTIVE' }
+    const sessions = {
+      'another user': { user: { id: 'other-1', role: 'USER' } },
+      owner: { user: { id: 'author-1', role: 'USER' } },
+      admin: { user: { id: 'admin-1', role: 'ADMIN' } },
+      approver: { user: { id: 'approver-1', role: 'APPROVER' } },
+    }
+    const post = () =>
+      createComment(
+        new NextRequest('http://localhost/api/comments', {
+          method: 'POST',
+          body: JSON.stringify({ text: 'New comment', predictionId: 'cm7g45u1l0001y999z999z99x' }),
+        }),
+        { params: Promise.resolve({}) } as any,
+      )
+
+    beforeEach(async () => {
+      resetRateLimitStore()
+      const { prisma } = await import('@/lib/prisma')
+      vi.mocked(prisma.comment.create).mockResolvedValue({
+        id: 'comment1',
+        text: 'New comment',
+        author: { id: 'u', name: 'Test User', username: 'testuser', image: null, rs: 100 },
+        reactions: [],
+        _count: { replies: 0 },
+      } as any)
+    })
+
+    it('reads the visibility fields of the forecast', async () => {
+      const { prisma } = await import('@/lib/prisma')
+      mockAuth.mockResolvedValue(sessions['another user'])
+      vi.mocked(prisma.prediction.findUnique).mockResolvedValue(forecast as any)
+      const res = await post()
+      expect(res.status).toBe(201)
+      expect(vi.mocked(prisma.prediction.findUnique).mock.calls[0][0]).toMatchObject({
+        select: { isPublic: true, status: true, authorId: true },
+      })
+    })
+
+    describe.each([
+      ['a draft', { status: 'DRAFT' }],
+      ['a pending-approval forecast', { status: 'PENDING_APPROVAL' }],
+      ['an unlisted forecast', { isPublic: false }],
+    ])('on %s', (_label, overrides) => {
+      it('is a 404 for another user, the same as an unknown forecast', async () => {
+        const { prisma } = await import('@/lib/prisma')
+        mockAuth.mockResolvedValue(sessions['another user'])
+        vi.mocked(prisma.prediction.findUnique).mockResolvedValue(null)
+        const unknown = await post()
+        vi.mocked(prisma.prediction.findUnique).mockResolvedValue({ ...forecast, ...overrides } as any)
+        const res = await post()
+
+        expect(res.status).toBe(404)
+        expect(await res.json()).toEqual(await unknown.json())
+        expect(mockCheckContent).not.toHaveBeenCalled()
+        expect(prisma.comment.create).not.toHaveBeenCalled()
+      })
+
+      it.each(['owner', 'admin', 'approver'] as const)('creates the comment for the %s', async (who) => {
+        const { prisma } = await import('@/lib/prisma')
+        mockAuth.mockResolvedValue(sessions[who])
+        vi.mocked(prisma.prediction.findUnique).mockResolvedValue({ ...forecast, ...overrides } as any)
+        const res = await post()
+        expect(res.status).toBe(201)
+        expect(prisma.comment.create).toHaveBeenCalled()
+      })
     })
   })
 
@@ -419,8 +492,8 @@ describe('Comments API', () => {
       } as any)
 
       vi.mocked(prisma.comment.findUnique).mockResolvedValue({
-        id: 'comment1',
         deletedAt: null,
+        prediction: { isPublic: true, status: 'ACTIVE', authorId: 'author1' },
       } as any)
 
       vi.mocked(prisma.commentReaction.upsert).mockResolvedValue({
@@ -463,6 +536,87 @@ describe('Comments API', () => {
       const response = await addReaction(request, { params: Promise.resolve({ id: 'comment1' }) })
 
       expect(response.status).toBe(401)
+    })
+  })
+
+  describe('POST /api/comments/[id]/react — visibility rule', () => {
+    const forecast = { isPublic: true, status: 'ACTIVE', authorId: 'author-1' }
+    const sessions = {
+      'another user': { user: { id: 'other-1', role: 'USER' } },
+      owner: { user: { id: 'author-1', role: 'USER' } },
+      admin: { user: { id: 'admin-1', role: 'ADMIN' } },
+      approver: { user: { id: 'approver-1', role: 'APPROVER' } },
+    }
+    const react = () =>
+      addReaction(
+        new NextRequest('http://localhost/api/comments/comment1/react', {
+          method: 'POST',
+          body: JSON.stringify({ type: 'LIKE' }),
+        }),
+        { params: Promise.resolve({ id: 'comment1' }) },
+      )
+
+    beforeEach(async () => {
+      const { prisma } = await import('@/lib/prisma')
+      vi.mocked(prisma.commentReaction.upsert).mockResolvedValue({ id: 'reaction1', type: 'LIKE' } as any)
+    })
+
+    it("reads the comment's deletion time and its forecast's visibility fields", async () => {
+      const { prisma } = await import('@/lib/prisma')
+      mockAuth.mockResolvedValue(sessions['another user'])
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue({ deletedAt: null, prediction: forecast } as any)
+      await react()
+      expect(prisma.comment.findUnique).toHaveBeenCalledWith({
+        where: { id: 'comment1' },
+        select: { deletedAt: true, prediction: { select: { isPublic: true, status: true, authorId: true } } },
+      })
+    })
+
+    it('is a 404 for an unknown or deleted comment', async () => {
+      const { prisma } = await import('@/lib/prisma')
+      mockAuth.mockResolvedValue(sessions.owner)
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue(null)
+      expect((await react()).status).toBe(404)
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue({ deletedAt: new Date(), prediction: forecast } as any)
+      expect((await react()).status).toBe(404)
+      expect(prisma.commentReaction.upsert).not.toHaveBeenCalled()
+    })
+
+    it('accepts a reaction on a comment on no forecast', async () => {
+      const { prisma } = await import('@/lib/prisma')
+      mockAuth.mockResolvedValue(sessions['another user'])
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue({ deletedAt: null, prediction: null } as any)
+      expect((await react()).status).toBe(200)
+    })
+
+    describe.each([
+      ['a draft', { status: 'DRAFT' }],
+      ['a pending-approval forecast', { status: 'PENDING_APPROVAL' }],
+      ['an unlisted forecast', { isPublic: false }],
+    ])('a comment on %s', (_label, overrides) => {
+      it('is a 404 for another user, the same as an unknown comment', async () => {
+        const { prisma } = await import('@/lib/prisma')
+        mockAuth.mockResolvedValue(sessions['another user'])
+        vi.mocked(prisma.comment.findUnique).mockResolvedValue(null)
+        const unknown = await react()
+        vi.mocked(prisma.comment.findUnique).mockResolvedValue({ deletedAt: null, prediction: { ...forecast, ...overrides } } as any)
+        const res = await react()
+
+        expect(res.status).toBe(404)
+        expect(await res.json()).toEqual(await unknown.json())
+        expect(prisma.commentReaction.upsert).not.toHaveBeenCalled()
+      })
+
+      it.each(['owner', 'admin', 'approver'] as const)('accepts the reaction from the %s', async (who) => {
+        const { prisma } = await import('@/lib/prisma')
+        mockAuth.mockResolvedValue(sessions[who])
+        vi.mocked(prisma.comment.findUnique).mockResolvedValue({ deletedAt: null, prediction: { ...forecast, ...overrides } } as any)
+        const res = await react()
+        expect(res.status).toBe(200)
+        expect(prisma.commentReaction.upsert).toHaveBeenCalledWith(
+          expect.objectContaining({ where: { userId_commentId: { userId: sessions[who].user.id, commentId: 'comment1' } } }),
+        )
+      })
     })
   })
 
