@@ -1296,6 +1296,61 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     })
   })
 
+  describe('rules-strength hint (#1885)', () => {
+    const weaker = {
+      verdict: 'weaker' as const,
+      kind: 'announcement',
+      yesTrigger: 'CoinMarketCap announces a $100k print',
+      fixedRules: 'Resolved YES if CoinMarketCap shows a daily close above $100k',
+    }
+
+    it('names the weaker event, leaves Publish enabled, and swaps in the stricter rules on one click', async () => {
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete({ ...draft, rulesStrength: weaker })],
+        '/api/forecasts': [() => json({ id: 'p1' }, 201)],
+        '/api/forecasts/p1/publish': [() => json({ id: 'p1' })],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText(ef.rulesStrengthTitle)
+      expect(screen.getByText(ef.rulesStrengthYesTrigger.replace('{trigger}', weaker.yesTrigger))).toBeInTheDocument()
+      expect(screen.getByText(weaker.fixedRules)).toBeInTheDocument()
+      expect(publishButton()).not.toBeDisabled()
+
+      await act(async () => { fireEvent.click(screen.getByText(ef.rulesStrengthUseStricter)) })
+      expect(screen.queryByText(ef.rulesStrengthTitle)).not.toBeInTheDocument()
+      expect(screen.getByText(weaker.fixedRules)).toBeInTheDocument()
+      expect(screen.queryByText(draft.resolutionRules)).not.toBeInTheDocument()
+
+      await act(async () => { fireEvent.click(publishButton()) })
+      await vi.waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/forecasts/p1?newly_created=true'))
+      expect(bodyOf(callsTo(fetchSpy, '/api/forecasts')[0]).resolutionRules).toBe(weaker.fixedRules)
+    })
+
+    it('keeping the rules publishes them unchanged', async () => {
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete({ ...draft, rulesStrength: weaker })],
+        '/api/forecasts': [() => json({ id: 'p1' }, 201)],
+        '/api/forecasts/p1/publish': [() => json({ id: 'p1' })],
+      })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText(ef.rulesStrengthTitle)
+
+      await act(async () => { fireEvent.click(publishButton()) })
+      await vi.waitFor(() => expect(mockRouter.push).toHaveBeenCalledWith('/forecasts/p1?newly_created=true'))
+      expect(bodyOf(callsTo(fetchSpy, '/api/forecasts')[0]).resolutionRules).toBe(draft.resolutionRules)
+    })
+
+    it('shows no hint for rules the judge passed', async () => {
+      fakeFetch({ [GENERATE]: [complete({ ...draft, rulesStrength: { ...weaker, verdict: 'ok', fixedRules: '' } })] })
+      renderWithIntl(<ExpressForecastClient userId="u" />)
+      await generate()
+      await screen.findByText(draft.claimText)
+      expect(screen.queryByText(ef.rulesStrengthTitle)).not.toBeInTheDocument()
+    })
+  })
+
   describe('claim definedness (#2166)', () => {
     it('an enforced unclear claim blocks Publish; picking a reading re-drafts from it and allows Publish anyway, logging the override first', async () => {
       const fetchSpy = fakeFetch({

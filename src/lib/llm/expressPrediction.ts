@@ -183,9 +183,10 @@ export interface ExpressPredictionResult {
   // rules are rewritten before the author sees them; `direction: 'inverted'` means the
   // rewrite failed and the review screen warns. Null for MULTIPLE_CHOICE.
   rulesDirection: Omit<RulesDirectionOutcome, 'rules'> | null
-  // #1803 (shadow): whether the rules accept an event weaker than the claim's. Recorded
-  // on the attempt only — never changes the rules or the review screen. Null for
-  // MULTIPLE_CHOICE.
+  // #1803: whether the rules accept an event weaker than the claim's. Recorded on the
+  // attempt; since #1885 a `weaker` verdict is also an advisory hint on the review screen
+  // (the event YES would already count, and a one-click swap to `fixedRules`). Never
+  // changes the rules by itself or blocks publishing. Null for MULTIPLE_CHOICE.
   rulesStrength: RulesStrengthOutcome | null
   // #2166: whether the claim has a deciding term with two common readings, or rules that
   // contradict it. `verdict: 'unclear'` blocks publishing on the review screen until the
@@ -520,8 +521,8 @@ async function applyRulesDirection(prediction: ParsedPrediction): Promise<Expres
 }
 
 /**
- * #1803 shadow: starts after the direction check (it may have rewritten the rules) and
- * runs beside localization so it adds no wall-clock in the common case.
+ * #1803: starts after the direction check (it may have rewritten the rules) and runs
+ * beside localization so it adds no wall-clock in the common case.
  */
 function startRulesStrength(prediction: ParsedPrediction): Promise<RulesStrengthOutcome | null> {
   if (prediction.outcomeType !== 'BINARY') return Promise.resolve(null)
@@ -563,7 +564,32 @@ async function checkRulesAndLocalize(prediction: ParsedPrediction, userInput: st
       localized = null
     }
   }
-  return { rulesDirection, localized, rulesStrength: await rulesStrengthP, definedness: await definednessP }
+  const rulesStrength = await rulesStrengthP
+  if (localized && rulesStrength?.verdict === 'weaker') {
+    localized = { ...localized, rulesStrength: await localizeRulesStrength(rulesStrength, localized.language, stageTimings) }
+  }
+  return { rulesDirection, localized, rulesStrength, definedness: await definednessP }
+}
+
+/**
+ * #1885: the judge reads the English pair, so its hint is translated for a localized preview.
+ * Only flagged drafts pay for it (10 of 43 on prod, 5 of them non-Latin). Fail-open: null
+ * shows the hint in English without its swap, so English rules never land in the draft.
+ */
+async function localizeRulesStrength(
+  outcome: RulesStrengthOutcome,
+  language: string,
+  stageTimings: StageTimings,
+): Promise<LocalizedForecast['rulesStrength']> {
+  try {
+    const [yesTrigger, fixedRules] = await timed(stageTimings, 'rulesStrengthTranslateMs', () => Promise.all(
+      [outcome.yesTrigger, outcome.fixedRules].map(text => (text ? callGeminiTranslate(text, language) : Promise.resolve(''))),
+    ))
+    return { yesTrigger: yesTrigger.trim(), fixedRules: fixedRules.trim() }
+  } catch (err) {
+    log.warn({ err }, 'rules-strength hint not translated; shown without the swap')
+    return null
+  }
 }
 
 export async function generateExpressPrediction(

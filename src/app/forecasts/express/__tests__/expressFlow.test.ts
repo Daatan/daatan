@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
 import {
   expressFlowReducer, initExpressFlow, stepOf, reviewDraft, publishDisabled, applyEdit, editNeedsDefinednessRecheck,
-  type ExpressFlowAction, type ExpressFlowState, type GeneratedPrediction,
+  weakerRules, reviewDisplay, type ExpressFlowAction, type ExpressFlowState, type GeneratedPrediction,
 } from '../expressFlow'
 
 const draft: GeneratedPrediction = {
@@ -270,6 +270,76 @@ describe('expressFlowReducer', () => {
     it('Regenerate (definednessRecheckReset) gives a fresh re-check', () => {
       const s = run({ ...inReview(), definednessRechecked: true }, { type: 'definednessRecheckReset' })
       expect(s.definednessRechecked).toBe(false)
+    })
+  })
+
+  describe('#1885: rules-strength hint', () => {
+    const weaker = {
+      verdict: 'weaker' as const,
+      kind: 'announcement',
+      yesTrigger: 'CoinMarketCap announces a $100k print',
+      fixedRules: 'Resolved YES if CoinMarketCap shows a daily close above $100k',
+    }
+    const flagged = { ...draft, rulesStrength: weaker }
+
+    it('shows the hint only on a weaker verdict that names an event', () => {
+      expect(weakerRules(flagged)).toEqual({ yesTrigger: weaker.yesTrigger, fixedRules: weaker.fixedRules })
+      expect(weakerRules({ ...draft, rulesStrength: { ...weaker, verdict: 'ok' } })).toBeNull()
+      expect(weakerRules({ ...draft, rulesStrength: { ...weaker, verdict: 'error' } })).toBeNull()
+      expect(weakerRules({ ...flagged, rulesStrength: { ...weaker, yesTrigger: '' } })).toBeNull()
+      expect(weakerRules(draft)).toBeNull()
+      expect(weakerRules(null)).toBeNull()
+    })
+
+    it('leaves the swap out when there is no rewrite, or it is the rules already shown', () => {
+      expect(weakerRules({ ...flagged, rulesStrength: { ...weaker, fixedRules: '' } })?.fixedRules).toBe('')
+      expect(weakerRules({ ...flagged, resolutionRules: weaker.fixedRules })?.fixedRules).toBe('')
+    })
+
+    it('gives way to the inverted-rules warning', () => {
+      expect(weakerRules({ ...flagged, rulesDirection: { direction: 'inverted' } })).toBeNull()
+    })
+
+    it('never blocks Publish', () => {
+      expect(publishDisabled(inReview(flagged))).toBe(false)
+    })
+
+    it('the swap takes the stricter rules and drops both rules verdicts', () => {
+      const s = run(inReview({ ...flagged, rulesDirection: { direction: 'consistent' } }), { type: 'stricterRulesApplied' })
+      expect(reviewDraft(s)).toMatchObject({ resolutionRules: weaker.fixedRules, rulesStrength: null, rulesDirection: null })
+      expect(weakerRules(reviewDraft(s))).toBeNull()
+    })
+
+    it('the swap does nothing without a rewrite', () => {
+      const s = inReview({ ...flagged, rulesStrength: { ...weaker, fixedRules: '' } })
+      expect(run(s, { type: 'stricterRulesApplied' })).toEqual(s)
+    })
+
+    it('applyEdit drops the verdict when the claim or rules change, and keeps it otherwise', () => {
+      expect(applyEdit(flagged, { ...flagged, claimText: 'x' }).rulesStrength).toBeNull()
+      expect(applyEdit(flagged, { ...flagged, resolutionRules: 'x' }).rulesStrength).toBeNull()
+      expect(applyEdit(flagged, { ...flagged, detailsText: 'x' }).rulesStrength).toEqual(weaker)
+    })
+
+    describe('reviewDisplay', () => {
+      const HE = { language: 'he', claimText: 'טענה', detailsText: 'הקשר', resolutionRules: 'כללים', options: [] }
+
+      it('returns an English draft as is', () => {
+        expect(reviewDisplay(flagged)).toBe(flagged)
+      })
+
+      it('shows the localized text and the translated hint', () => {
+        const shown = reviewDisplay({ ...flagged, localized: { ...HE, rulesStrength: { yesTrigger: 'הכרזה', fixedRules: 'כללים מחמירים' } } })
+        expect(shown).toMatchObject({ claimText: 'טענה', detailsText: 'הקשר', resolutionRules: 'כללים' })
+        expect(weakerRules(shown)).toEqual({ yesTrigger: 'הכרזה', fixedRules: 'כללים מחמירים' })
+      })
+
+      it('an untranslated hint stays, in English, without the swap', () => {
+        for (const rulesStrength of [null, undefined]) {
+          const shown = reviewDisplay({ ...flagged, localized: { ...HE, rulesStrength } })
+          expect(weakerRules(shown)).toEqual({ yesTrigger: weaker.yesTrigger, fixedRules: '' })
+        }
+      })
     })
   })
 

@@ -302,7 +302,7 @@ An LLM-fallback run stores `oracleSnapshot = null` and no interval. The block sh
 *   `POST /api/forecasts/[id]/context` — step 3 "AI probability" in the context analysis route.
 *   `POST /api/forecasts/express/guess` — the express forecast guess endpoint.
 
-In both routes, Oracul is tried first; if it returns `null`, the existing `guessChances` path runs unchanged.
+In both routes, Oracul is tried first; if it returns `null`, the express guess endpoint runs `guessChances`. The context route runs it only for a forecast's first estimate: where an estimate already exists, the run stores no number and the published one stands (daatan#2151).
 
 ### Configuration
 

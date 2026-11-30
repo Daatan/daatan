@@ -11,14 +11,26 @@
  *
  * **Precision over recall.** A wrong bar makes rule 2 report contradictions
  * that are not in the claim, and a missing bar only makes it abstain. So every
- * ambiguity returns null with a reason: two bars in one sentence, "4 of the
- * seven", a bare year, a time span, a bar with no unit. The reasons are
- * logged, and the miss rate is what decides whether an LLM fallback is worth
- * its cost (not in this slice).
+ * ambiguity returns null with a reason: two bars in one sentence, a bare year,
+ * a time span, a bar whose unit the sentence never names. The reasons are
+ * logged as `question_quantity_miss`. No LLM fallback: Mark, 2026-11-29, unless
+ * an estimate starts reading rule 2.
  *
  * Conventions, fixed here so a reader does not have to infer them:
  * - "reach", "hit", "cross" and "reach or exceed" mean `>=`. The bar itself
- *   counts, which is how these questions resolve.
+ *   counts, which is how these questions resolve. So do the verbs with no
+ *   comparator, "earn", "achieve" and "attain" ("earn 30,000 shekels"), and
+ *   "reach/achieve a <noun> of N" ("a FIDE standard rating of 2800", "a net
+ *   worth of $1 trillion"), where the noun is the unit when N has none. Not
+ *   when the noun names an extreme or a rank ("a low of $50,000", "a record
+ *   of 80%", "a ranking of 5"): a low falls to N and a rank wins at or below
+ *   it, so `>=` would point the wrong way. Those keep the comparator-less
+ *   reading and stay unparsed.
+ * - "At least 4 of the seven Millennium Prize Problems" counts the subset:
+ *   `>= 4 Millennium Prize Problems`. With no noun after "of the seven" it
+ *   stays unparsed (`k_of_n`).
+ * - A bare count ("will exceed 25,000") takes its unit from "the number of X"
+ *   earlier in the sentence ("immigrants"). Without one it stays `no_unit`.
  * - "over", "more than", "exceed" and "above" mean `>`.
  * - A currency symbol becomes an ISO code (`$` → `USD`). A magnitude stays in
  *   the unit, unscaled ("$1 trillion" → `1 / "trillion USD"`), matching how
@@ -26,9 +38,8 @@
  *   Neither side is normalised, so a scale mismatch makes retro's unit check
  *   abstain rather than guess.
  * - A negated bar ("will not exceed $100") is left unparsed (`negated`).
- * - Rank phrasing ("top 10"), comparatives with no number ("more popular
- *   than…") and verbs with no comparator ("earn 30,000 shekels") have no bar,
- *   so they return null.
+ * - Rank phrasing ("top 10") and comparatives with no number ("more popular
+ *   than…") have no bar, so they return null.
  *
  * A pure function of the exact string sent to retro as `question`.
  */
@@ -67,7 +78,7 @@ const PREFIX_COMPARATORS: Array<[RegExp, Comparator]> = [
   [/at\s+least/, '>='],
   [/no\s+(?:less|fewer)\s+than/, '>='],
   [/a\s+minimum\s+of/, '>='],
-  [/(?:reach(?:es)?|hit(?:s)?|cross(?:es)?(?:\s+the)?|(?:rise|climb)s?\s+to)/, '>='],
+  [/(?:reach(?:es)?|hit(?:s)?|cross(?:es)?(?:\s+the)?|(?:rise|climb)s?\s+to|earn(?:s)?|achieve(?:s)?|attain(?:s)?)/, '>='],
   [/at\s+most/, '<='],
   [/no\s+(?:more|higher)\s+than/, '<='],
   [/a\s+maximum\s+of/, '<='],
@@ -109,6 +120,21 @@ const UNIT_STOP = new Set([
   'according', 'between', 'among', 'is', 'are', 'was', 'be', 'that', 'which', 'with',
   'mark', 'level', 'threshold',
 ])
+
+// "reach a FIDE standard rating of 2800", "achieve a net worth of $1 trillion": the
+// bar sits after "of", and the noun before it names what is measured.
+const VERB_OF_BAR = /(?:^|[^\w])(?:reach(?:es)?|achieve(?:s)?|attain(?:s)?|hit(?:s)?|earn(?:s)?)\s+(?:a|an|the)\s+((?:[A-Za-z][\w'-]*\s+){0,3}?[A-Za-z][\w'-]*)\s+of\s+$/i
+
+// "4 of the seven …", "2 out of 5 …": the bar counts a subset of what follows.
+// The direction of "reach a low of N" or "achieve a ranking of N" is not `>=`.
+const EXTREME_OR_RANK = /\b(?:lows?|highs?|peaks?|bottoms?|tops?|max(?:imum)?|min(?:imum)?|records?|troughs?|floors?|ceilings?|rank(?:ing)?s?|positions?|places?|seeds?|standings?)\b/i
+const K_OF_N = /^\s+(?:out\s+)?of\s+(?:the\s+)?(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i
+
+/** The noun of "the number of X" before the bar: the unit of a bare count. */
+function countedSubject(before: string): string | null {
+  const m = /\bnumber\s+of(?=\s)/i.exec(before)
+  return m ? unitAfter(before.slice(m.index + m[0].length), null).unit || null : null
+}
 
 const TIME_UNITS = /^(?:years?|months?|weeks?|days?|hours?|minutes?|seconds?|decades?|centuries)$/
 
@@ -195,7 +221,9 @@ export function parseQuestionQuantity(question: string): QuestionQuantityParse {
 
     const before = text.slice(0, start)
     const afterNumber = text.slice(end)
-    let comparator = prefixComparator(before)
+    const verbMatch = VERB_OF_BAR.exec(before)
+    const verbOf = verbMatch && !EXTREME_OR_RANK.test(verbMatch[1]) ? verbMatch : null
+    let comparator = prefixComparator(before) ?? (verbOf ? '>=' : null)
 
     let value = parseNumber(numRaw)
     if (!Number.isFinite(value)) continue
@@ -227,6 +255,8 @@ export function parseQuestionQuantity(question: string): QuestionQuantityParse {
       } else {
         unit = u.unit
       }
+      // A bar with no unit of its own measures the noun the sentence already named.
+      if (unit === '') unit = verbOf?.[1] ?? countedSubject(before) ?? ''
       if (magnitude && unit) unit = `${magnitude} ${unit}`
     }
 
@@ -244,10 +274,14 @@ export function parseQuestionQuantity(question: string): QuestionQuantityParse {
       sawNegated = true
       continue
     }
-    // "At least 4 of the seven problems": the bar counts a subset, not a quantity.
-    if (/^\s+(?:out\s+)?of\s+(?:the\s+)?(?:\d|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/i.test(afterNumber)) {
-      sawKOfN = true
-      continue
+    // "At least 4 of the seven problems": the unit is what the subset is taken from.
+    const kOfN = K_OF_N.exec(afterNumber)
+    if (kOfN) {
+      unit = unitAfter(afterNumber.slice(kOfN[0].length), null).unit
+      if (unit === '') {
+        sawKOfN = true
+        continue
+      }
     }
     if (!currency && !percent && !magnitude && unit === '' && Number.isInteger(value) && value >= 1900 && value <= 2100) {
       sawYear = true
