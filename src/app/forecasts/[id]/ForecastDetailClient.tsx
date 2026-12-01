@@ -48,7 +48,7 @@ import { AwaitingResolutionAdmin } from './_forecast/AwaitingResolutionAdmin'
 import { SettledLatchAdmin } from './_forecast/SettledLatchAdmin'
 import { RevertResolutionAdmin } from './_forecast/RevertResolutionAdmin'
 import { EvidencePoolAdmin } from './_forecast/EvidencePoolAdmin'
-import { firstEstimateDeadline, useFirstEstimatePoll } from './_forecast/useFirstEstimatePoll'
+import { endsFirstEstimateWait, firstEstimateDeadline, useFirstEstimatePoll } from './_forecast/useFirstEstimatePoll'
 import { communityProbability } from '@/lib/forecast-math'
 import { latestMarketReading, marketDisplayProbability, marketLineName, trackedOutcomeLabel } from '@/lib/market-display'
 import { formatDisplayDate, isDeadlineToday } from '@/lib/utils/date'
@@ -243,7 +243,7 @@ export default function ForecastDetailClient({
   const firstEstimateDeadlineMs = prediction
     ? firstEstimateDeadline(
         prediction,
-        firstEstimateArrived || aiEstimate != null || (initialContextSnapshots?.length ?? 0) > 0,
+        firstEstimateArrived || aiEstimate != null || (initialContextSnapshots?.some(endsFirstEstimateWait) ?? false),
         nowMs,
       )
     : null
@@ -259,7 +259,7 @@ export default function ForecastDetailClient({
   })
   // The server counted an empty pool before the estimate landed; until the refresh
   // brings props computed after it, the count is unknown, not zero.
-  const evidenceCount = firstEstimateArrived && (initialContextSnapshots?.length ?? 0) === 0
+  const evidenceCount = firstEstimateArrived && !initialContextSnapshots?.some(endsFirstEstimateWait)
     ? null
     : usableEvidenceCount
 
