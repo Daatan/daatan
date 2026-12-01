@@ -225,6 +225,18 @@ describe('strip-snapshot-sources.sh (daatan#2434)', () => {
     expect(archives('20261102T000000Z')).toEqual([])
   })
 
+  it('refuses an empty RESTORE instead of running a fresh strip', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+
+    const { code, out } = run({ RESTORE: '' })
+    expect(code).not.toBe(0)
+    expect(out).toContain('RESTORE is set but empty')
+    expect(hasSources((await blobs()).get(s0.id))).toBe(true)
+    expect(archives()).toEqual([])
+  })
+
   it('skips a row whose blob changed after it was archived', async () => {
     const p = await makePrediction()
     const s0 = await snap(p.id, T(0), [src('a')])

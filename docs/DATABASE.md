@@ -273,7 +273,7 @@ What it guarantees:
 | `VACUUM_FULL` | `0` | `1` returns the freed space to the disk (ACCESS EXCLUSIVE lock, 10 s lock timeout, 5 tries) |
 | `BATCH` | `500` | rows per transaction |
 | `STATE_ROOT` | `$HOME/strip-runs` | per-run id lists and progress. Re-running with the same `CUTOFF` resumes |
-| `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`) |
+| `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`). Set but empty is refused, so an unfilled `RESTORE=$NAME` can't turn into a fresh strip |
 | `DB_CONTAINER` / `DB_NAME` / `S3_BACKUP_BUCKET` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` / `daatan-db-backups-staging-272007598366` |
 
 **The one-off backfill (Mark runs it).** Before you start:

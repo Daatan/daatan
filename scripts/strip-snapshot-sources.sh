@@ -39,6 +39,7 @@ APPLY="${APPLY:-0}"
 VACUUM_FULL="${VACUUM_FULL:-0}"
 BATCH="${BATCH:-500}"
 CUTOFF="${CUTOFF:-$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)}"
+RESTORE_GIVEN="${RESTORE+yes}"
 RESTORE="${RESTORE:-}"
 S3_BUCKET="${S3_BACKUP_BUCKET:-daatan-db-backups-272007598366}"
 ARCHIVE_PREFIX="${ARCHIVE_PREFIX:-archive/context-snapshot-sources}"
@@ -50,6 +51,8 @@ STATE_ROOT="${STATE_ROOT:-${HOME:-/root}/strip-runs}" # small files only: id lis
 LOCK_FILE="${STRIP_LOCK_FILE:-/var/lock/daatan-db-backup.lock}"
 
 die() { echo "❌ $*" >&2; exit 1; }
+# `RESTORE=$NAME` with an empty $NAME would otherwise run a fresh strip, not a restore.
+[ -n "$RESTORE" ] || [ -z "$RESTORE_GIVEN" ] || die "RESTORE is set but empty: give the archive object name, or unset it"
 
 [[ "$CUTOFF" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
   || die "CUTOFF must look like 2026-12-01T12:00:00Z (got '$CUTOFF')"
@@ -76,7 +79,8 @@ q() {
 archive_exists() {
   if [ -n "$ARCHIVE_DIR" ]; then [ -e "$ARCHIVE_DIR/$1" ]; return; fi
   local n
-  n=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$ARCHIVE_PREFIX/$1" --query KeyCount --output text) \
+  # Not `--query KeyCount`: CLI v2 auto-paginates and keeps only Contents, so it prints "None".
+  n=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$ARCHIVE_PREFIX/$1" --query 'length(Contents || `[]`)' --output text) \
     || die "cannot list s3://$S3_BUCKET/$ARCHIVE_PREFIX/"
   [[ "$n" =~ ^[0-9]+$ ]] || die "unexpected S3 listing answer '$n'"
   [ "$n" != 0 ]
