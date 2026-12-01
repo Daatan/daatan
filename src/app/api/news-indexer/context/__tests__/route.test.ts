@@ -301,10 +301,16 @@ describe('POST /api/news-indexer/context', () => {
     vi.mocked(getOraculForecast).mockResolvedValue({ forecast: ORACLE_WITH_SOURCE, logId: null } as never)
 
     await POST(post('test-secret'))
+    const stored = (vi.mocked(saveNewsIndexerMatch).mock.calls[0][0].oracleSnapshot as unknown as {
+      sources: { url: string }[]
+    }).sources
     expect(vi.mocked(notifyNewsArticleMatched).mock.calls[0][4]).toEqual({
       evidencePoolArticleId: 'epa-1',
       contextSnapshotId: 'snap-1',
+      // The trigger article's own entry of the stored pool (daatan#2434), exactly as stored.
+      matchedSource: stored.find((s) => s.url === 'https://bbc.com/news/x'),
     })
+    expect(vi.mocked(notifyNewsArticleMatched).mock.calls[0][4]?.matchedSource).toMatchObject({ url: 'https://bbc.com/news/x' })
   })
 
   it('passes a null rating arg when the trigger pool row could not be resolved', async () => {

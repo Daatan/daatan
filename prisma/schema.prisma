@@ -653,6 +653,10 @@ model ContextSnapshot {
   // [-1,1] stance scale is converted before storage (see stanceToPercent). Only the
   // per-source `stance`/`certainty` inside `sources[]` stay on the raw Oracle scale.
   // Null when the LLM-fallback path was taken or Oracle is not configured.
+  // `sources` is kept only on each forecast's newest snapshot with a non-empty pool, and
+  // is removed from older rows (daatan#2434), with the full blobs archived to S3 first. The
+  // scalars stay on every row, and the trigger keeps `sourcesSummary`/`sourcesDelta` as they
+  // were, so history readers use those, never `oracleSnapshot.sources` of an older row.
   oracleSnapshot Json? @map("oracle_snapshot")
   // Scalar mirrors of the three things read paths pull out of `oracleSnapshot`
   // (query audit 2026-09-05). The column is ~1 GB of TOAST on prod; every
@@ -716,7 +720,7 @@ model ContextSnapshot {
   meta          Json?
 
   // F17 (daatan#1236): true when this write's probability moved by at least
-  // MATERIAL_CHANGE_PTS from the current evidence anchor (or there is no prior
+  // EVIDENCE_ANCHOR_PTS (3, daatan#2073; was MATERIAL_CHANGE_PTS = 1) from the current evidence anchor (or there is no prior
   // anchor yet) — i.e. it carries new information. A push whose only article
   // was gatekeeper-rejected recomputes the same, unchanged pool and writes the
   // same probability again; that write still happens (audit trail, no
@@ -1162,12 +1166,15 @@ enum NumberFeedbackField {
 // one article/push; this table restores that 1:1 mapping for rating purposes). Created
 // at SEND time, before any tap, so a frozen reference to what was actually shown
 // survives however long the message sits unrated. `contextSnapshotId` points at the
-// ContextSnapshot this same push created (saveNewsIndexerMatch) — stance/relevance/
-// authorLean/factSignal/evidenceClass/credibilityWeight/probability/ciLow/ciHigh are
-// all reachable through its `oracleSnapshot` JSON, and ContextSnapshot rows are never
-// mutated after creation, so this stays a true point-in-time reference even if
-// EvidencePoolArticle itself is later re-extracted. `snapshotSimilarity` (the embedding
-// match %) is captured directly since it isn't persisted anywhere else.
+// ContextSnapshot this same push created (saveNewsIndexerMatch): its `oracleSnapshot`
+// scalars (probability/ciLow/ciHigh/articlesUsed) are never rewritten. `matchedSource` is
+// the rated article's own `oracleSnapshot.sources[]` entry as sent (stance/relevance/
+// authorLean/factSignal/evidenceClass/credibilityWeight…), copied here because the
+// snapshot's `sources` is removed once a newer snapshot carries the pool (daatan#2434), so
+// this stays a true point-in-time reference even if EvidencePoolArticle itself is later
+// re-extracted. Null on prompts the #2434 backfill hasn't reached, and when the article
+// isn't in the pool the push stored. `snapshotSimilarity` (the embedding match %) is
+// captured directly since it isn't persisted anywhere else.
 model ArticleRatingPrompt {
   id                    String              @id @default(cuid())
   evidencePoolArticleId String
@@ -1175,6 +1182,7 @@ model ArticleRatingPrompt {
   predictionId          String // denormalized — lets "all prompts for prediction X" skip a join
   contextSnapshotId     String?             @map("context_snapshot_id") // ContextSnapshot has no back-relation; plain id
   snapshotSimilarity    Float?              @map("snapshot_similarity")
+  matchedSource         Json?               @map("matched_source")
 
   messageChatId String @map("message_chat_id")
   messageId     Int    @map("message_id")

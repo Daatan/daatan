@@ -901,8 +901,9 @@ const NEWS_INDEXER_REASONING = 'TruthMachine Oracle (news-indexer match)'
  * second signature change on top of the dedup-removal. `contextSnapshotId` is
  * the created row's id — the manual number-rating feedback loop (daatan#1223)
  * references it as a frozen, point-in-time source for the numbers a Telegram
- * rating-prompt message showed, since ContextSnapshot rows are never mutated
- * after creation.
+ * rating-prompt message showed. Its scalars are never rewritten; its `sources` is
+ * removed once a newer snapshot carries the pool (daatan#2434), so the prompt keeps
+ * the rated article's entry itself (`ArticleRatingPrompt.matchedSource`).
  */
 export async function saveNewsIndexerMatch(
   input: SaveNewsIndexerMatchInput,
@@ -942,7 +943,9 @@ export async function listContextSnapshots(predictionId: string) {
 export async function getLatestOracleSnapshot(predictionId: string) {
   return prisma.contextSnapshot.findFirst({
     where: { predictionId, oracleSnapshot: { not: Prisma.DbNull }, ...NOT_CLOCK },
-    orderBy: { createdAt: 'desc' },
+    // id breaks a createdAt tie the same way the daatan#2434 strip does, so two
+    // near-simultaneous pushes can't hand back the twin whose `sources` was removed.
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     select: { oracleSnapshot: true, createdAt: true },
   })
 }
