@@ -76,7 +76,8 @@ q() {
 archive_exists() {
   if [ -n "$ARCHIVE_DIR" ]; then [ -e "$ARCHIVE_DIR/$1" ]; return; fi
   local n
-  n=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$ARCHIVE_PREFIX/$1" --query KeyCount --output text) \
+  # Not `--query KeyCount`: CLI v2 auto-paginates and keeps only Contents, so it prints "None".
+  n=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$ARCHIVE_PREFIX/$1" --query 'length(Contents || `[]`)' --output text) \
     || die "cannot list s3://$S3_BUCKET/$ARCHIVE_PREFIX/"
   [[ "$n" =~ ^[0-9]+$ ]] || die "unexpected S3 listing answer '$n'"
   [ "$n" != 0 ]
