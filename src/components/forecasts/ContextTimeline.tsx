@@ -131,6 +131,8 @@ export type Snapshot = {
   externalReasoning?: string | null
   oracleSnapshot?: OracleSnapshot | null
   insufficientData?: boolean
+  /** The writer (`EstimateOrigin`); `'creation'` is the draft probability saved with the forecast. */
+  origin?: string | null
 }
 
 type NewsAnchor = {

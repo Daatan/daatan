@@ -182,6 +182,64 @@ describe('ForecastDetailClient — waiting for the first Oracul estimate (daatan
     expect(contextCalls(fetchMock)).toBe(0)
     expect(screen.getByTestId('ai-no-sources-yet')).toBeInTheDocument()
   })
+
+  // The express flow saves its draft probability with the forecast: an `origin: 'creation'`
+  // snapshot and a `confidence`, both there before the Oracul runs. Shaped on the rows prod
+  // wrote for one such forecast on 2026-12-01, newest first.
+  describe('created with a draft probability', () => {
+    const draft = snapshot({
+      id: 'draft',
+      createdAt: '2026-11-26T10:12:54.800Z',
+      externalProbability: 75,
+      externalReasoning: 'Initial estimate at forecast creation',
+      oracleSnapshot: null,
+      origin: 'creation',
+    })
+    const oracul = snapshot({ id: 'oracul', origin: 'backfill' })
+    const data = makePrediction({ confidence: 75 })
+
+    it('waits past the draft and picks the Oracul estimate up when it lands', async () => {
+      let timeline: unknown[] = [draft]
+      const fetchMock = mockFetch(data, () => timeline)
+      await renderPage(data, { initialContextSnapshots: [draft] })
+      expect(screen.getByText(`${enMessages.forecast.legendAI} 75%`)).toBeInTheDocument()
+
+      await advance(FIRST_ESTIMATE_POLL_MS)
+      expect(contextCalls(fetchMock)).toBe(1)
+      expect(refresh).not.toHaveBeenCalled()
+      expect(screen.getByText(`${enMessages.forecast.legendAI} 75%`)).toBeInTheDocument()
+
+      timeline = [oracul, draft]
+      await advance(FIRST_ESTIMATE_POLL_MS)
+      expect(screen.getByText(`${enMessages.forecast.legendAI} 59%`)).toBeInTheDocument()
+      expect(refresh).toHaveBeenCalledTimes(1)
+
+      await advance(FIRST_ESTIMATE_POLL_MS * 3)
+      expect(contextCalls(fetchMock)).toBe(2)
+    })
+
+    it('does not call the Oracul number unevidenced off the pre-estimate pool count', async () => {
+      mockFetch(data, () => [oracul, draft])
+      const { rerender } = await renderPage(data, { initialContextSnapshots: [draft], usableEvidenceCount: 0 })
+      await advance(FIRST_ESTIMATE_POLL_MS)
+      expect(screen.getByText(`${enMessages.forecast.legendAI} 59%`)).toBeInTheDocument()
+      expect(screen.queryByTestId('unevidenced-notice')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('ai-how-estimated')).not.toBeInTheDocument()
+
+      await act(async () => {
+        rerender(page(data, { usableEvidenceCount: 3, initialContextSnapshots: [oracul, draft] }))
+      })
+      expect(screen.getByTestId('ai-how-estimated')).toHaveTextContent('Based on 3 sources')
+    })
+
+    it('a page opened after the estimate landed does not poll', async () => {
+      const landed = makePrediction({ confidence: 59 })
+      const fetchMock = mockFetch(landed, () => [oracul, draft])
+      await renderPage(landed, { initialContextSnapshots: [oracul, draft] })
+      await advance(FIRST_ESTIMATE_POLL_MS * 3)
+      expect(contextCalls(fetchMock)).toBe(0)
+    })
+  })
 })
 
 describe('firstEstimateDeadline', () => {
@@ -192,9 +250,13 @@ describe('firstEstimateDeadline', () => {
     expect(firstEstimateDeadline(p, false, NOW)).toBe(deadline)
   })
 
+  it('a draft confidence alone does not end the wait (daatan#2347)', () => {
+    const withDraft = makePrediction({ confidence: 75 }) as Parameters<typeof firstEstimateDeadline>[0]
+    expect(firstEstimateDeadline(withDraft, false, NOW)).toBe(deadline)
+  })
+
   it.each([
-    ['already estimated', { ...p, confidence: 40 }, false],
-    ['has a snapshot', p, true],
+    ['has an estimate', p, true],
     ['multiple choice', { ...p, outcomeType: 'MULTIPLE_CHOICE' }, false],
     ['private', { ...p, isPublic: false }, false],
     ['not active', { ...p, status: 'PENDING_APPROVAL' }, false],

@@ -43,6 +43,7 @@ async function getInitialContextSnapshots(predictionId: string): Promise<Context
     externalReasoning: s.externalReasoning,
     oracleSnapshot: (s.oracleSnapshot as ContextSnapshot['oracleSnapshot']) ?? null,
     insufficientData: s.insufficientData,
+    origin: s.origin,
   })))
 }
 
