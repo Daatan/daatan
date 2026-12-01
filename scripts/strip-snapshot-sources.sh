@@ -39,6 +39,7 @@ APPLY="${APPLY:-0}"
 VACUUM_FULL="${VACUUM_FULL:-0}"
 BATCH="${BATCH:-500}"
 CUTOFF="${CUTOFF:-$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)}"
+RESTORE_GIVEN="${RESTORE+yes}"
 RESTORE="${RESTORE:-}"
 S3_BUCKET="${S3_BACKUP_BUCKET:-daatan-db-backups-272007598366}"
 ARCHIVE_PREFIX="${ARCHIVE_PREFIX:-archive/context-snapshot-sources}"
@@ -50,6 +51,8 @@ STATE_ROOT="${STATE_ROOT:-${HOME:-/root}/strip-runs}" # small files only: id lis
 LOCK_FILE="${STRIP_LOCK_FILE:-/var/lock/daatan-db-backup.lock}"
 
 die() { echo "❌ $*" >&2; exit 1; }
+# `RESTORE=$NAME` with an empty $NAME would otherwise run a fresh strip, not a restore.
+[ -n "$RESTORE" ] || [ -z "$RESTORE_GIVEN" ] || die "RESTORE is set but empty: give the archive object name, or unset it"
 
 [[ "$CUTOFF" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
   || die "CUTOFF must look like 2026-12-01T12:00:00Z (got '$CUTOFF')"
