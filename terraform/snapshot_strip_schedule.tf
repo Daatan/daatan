@@ -4,9 +4,9 @@
 # Every context_snapshots row used to carry its forecast's whole Oracul pool
 # (`oracle_snapshot.sources`): 14 of the 15 GB database on 2026-12-01, which
 # filled prod's disk (daatan#2421). The one-off run that day took the table to
-# about 1 GB. Without a repeat, new rows would grow it by an estimated
-# 0.15-0.3 GB a day: 450-900 rows a day in the week to 2026-12-01, at about
-# 350 KB of pool each.
+# about 1 GB. Without a repeat, new rows would grow it by about 0.8 GB a day:
+# the APPLY=0 dry run at 23:15 UTC on 2026-12-01 found 169 new rows holding
+# 190 MB in the 5.5 h since the backfill's cutoff.
 #
 # EventBridge Scheduler sends an SSM Run Command (AWS-RunShellScript) to the
 # prod instance at 10:00 UTC, midway between the 04:00 and 16:00 DB backups.

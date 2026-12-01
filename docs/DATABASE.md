@@ -254,9 +254,10 @@ may write the whole bucket (checked live on 2026-12-01). The script's header lis
 **It runs daily on prod** at 10:00 UTC, midway between the 04:00 and 16:00 backups
 (`terraform/snapshot_strip_schedule.tf`, EventBridge Scheduler → SSM, since v1.93.5). The run uses
 `APPLY=1 STRIP_NOTIFY=1`, with no `VACUUM FULL`: plain `VACUUM` lets the table reuse the space
-it frees. Each run should archive a few hundred rows in a few minutes. That is an estimate: the
-2026-12-01 average blob gives 80–160 MB a day in S3, but pools grow, so check it against the
-first archives. How you hear about it:
+it frees. Each run should archive several hundred rows in a few minutes: about 0.8 GB of pools a
+day, going by a dry run on 2026-12-01 (169 rows holding 190 MB in 5.5 h). The backfill's archive
+came to about half its freed size gzipped (6.7 GB for 38,233 rows), so S3 should grow by about
+0.4 GB a day. Check both against the first daily archives. How you hear about it:
 
 - a failure posts `[production] Snapshot strip FAILED` with the reason to the **clean**
   Telegram channel;
@@ -274,8 +275,8 @@ Some failures send no alert, because the script never sees them:
 The watchdog catches these only once the newest archive is 3 days old. A kill after the archive
 step even leaves a fresh archive, so the watchdog stays quiet. The SSM history shows all of them.
 Find past runs in the SSM command history under the comment `Daily snapshot strip`. Archives are
-kept indefinitely (Mark, 2026-12-02). The estimate is $1–1.5 a month of S3 after a year.
-Measure it again once real daily archives exist.
+kept indefinitely (Mark, 2026-12-02): at 0.4 GB a day that is about 150 GB, or $3–4 a month of
+S3 Standard, after a year.
 
 What it guarantees:
 
