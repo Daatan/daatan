@@ -580,6 +580,12 @@ kept, and every backup is restore-verified in a throwaway, memory-capped contain
   Uploads must carry a checksum header, which AWS CLI v2 ≥ 2.23 sends by default. Enabling
   Object Lock on a bucket is permanent; the retention rule itself can be changed or removed.
   Staging's bucket is not locked. No cross-region copy (B2/B3 not chosen).
+- **The lock has one more user.** The daily snapshot-pool strip at 10:00 UTC
+  (`terraform/snapshot_strip_schedule.tf`, daatan#2434) takes the same lock, and so do its
+  manual runs. A backup that fires during one skips its slot, so start manual runs well clear of
+  04:00 and 16:00. The strip writes to `archive/context-snapshot-sources/` in this bucket. The
+  lifecycle rule doesn't touch that prefix; only `backups/` objects expire. Runbook: `docs/DATABASE.md`
+  "Stripping superseded snapshot pools".
 - **Run one now:** `gh workflow run backup.yml` (manual dispatch stays available).
 - **Checking the schedule:** the 04:00/16:00 objects in S3 and the SSM command history for
   comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's

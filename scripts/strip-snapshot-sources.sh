@@ -40,6 +40,11 @@
 #
 # Runs ON the prod box as root, via SSM, like backup-db.sh. Takes the backup lock, so it never
 # overlaps a backup or a restore check (and a backup that fires meanwhile skips its slot).
+#
+# Daily: terraform/snapshot_strip_schedule.tf runs it at 10:00 UTC with STRIP_NOTIFY=1. Then a
+# failure posts to the clean Telegram channel, a finished run posts one line to the noisy one, and
+# a held lock is a failure rather than a skip (no backup runs at that hour). Run dirs older than
+# 14 days are pruned from STATE_ROOT: a run only resumes under its own CUTOFF.
 # Runbook: docs/DATABASE.md "Stripping superseded snapshot pools".
 set -euo pipefail
 
@@ -59,8 +64,40 @@ DB_NAME="${DB_NAME:-daatan}"
 DB_USER="${DB_USER:-daatan}"
 STATE_ROOT="${STATE_ROOT:-${HOME:-/root}/strip-runs}" # small files only: id lists, progress
 LOCK_FILE="${STRIP_LOCK_FILE:-/var/lock/daatan-db-backup.lock}"
+STRIP_NOTIFY="${STRIP_NOTIFY:-0}"
 
-die() { echo "❌ $*" >&2; exit 1; }
+# Also kept in ERR_FILE, so the failure alert can quote a die() from inside a $(...) subshell.
+ERR_FILE=$(mktemp "${TMPDIR:-/tmp}/strip-err.XXXXXX")
+die() { echo "❌ $*" >&2; echo "$*" >> "$ERR_FILE"; exit 1; }
+
+# telegram <clean|noisy> <text>, only with STRIP_NOTIFY=1. Credentials come from ~/app/.env, read
+# in a subshell as backup-db.sh does; clean falls back to noisy. Never fails the run.
+telegram() {
+  [ "$STRIP_NOTIFY" = 1 ] && [ -f "$HOME/app/.env" ] || return 0
+  (
+    set +eu
+    # shellcheck disable=SC1091
+    source "$HOME/app/.env" >/dev/null 2>&1
+    [ -n "${TELEGRAM_BOT_TOKEN:-}" ] && [ -n "${TELEGRAM_CHAT_ID:-}" ] || exit 0
+    chat="$TELEGRAM_CHAT_ID"
+    [ "$1" = clean ] && chat="${TELEGRAM_CLEAN_CHAT_ID:-$TELEGRAM_CHAT_ID}"
+    curl -s -m 20 -X POST "https://api.telegram.org/bot$TELEGRAM_BOT_TOKEN/sendMessage" \
+      --data-urlencode "chat_id=$chat" --data-urlencode "text=$2" >/dev/null
+  ) || true
+}
+
+on_exit() {
+  local rc=$?
+  [ -z "${RESTORE_TMP:-}" ] || rm -rf "$RESTORE_TMP"
+  if [ "$rc" -ne 0 ]; then
+    telegram clean "🚨 [production] Snapshot strip FAILED (exit $rc, cutoff ${CUTOFF:-?})
+$(tail -n 1 "$ERR_FILE")
+Nothing is stripped before its archive is verified; the next run takes what is left. Full output: SSM command history, comment \"Daily snapshot strip\"."
+  fi
+  rm -f "$ERR_FILE"
+}
+trap on_exit EXIT
+
 # `RESTORE=$NAME` with an empty $NAME would otherwise run a fresh strip, not a restore.
 [ -n "$RESTORE" ] || [ -z "$RESTORE_GIVEN" ] || die "RESTORE is set but empty: give the archive object name, or unset it"
 
@@ -76,6 +113,8 @@ LIST="$STATE/strip.tsv" # id <TAB> md5(oracle_snapshot::text), oldest first
 command -v flock >/dev/null || die "flock is not on PATH ($PATH)" # else the lock below reads as busy
 exec 9>"$LOCK_FILE"
 if ! flock -n 9; then
+  [ "$STRIP_NOTIFY" = 1 ] \
+    && die "$LOCK_FILE was held at $(date -u +%H:%M) UTC, outside the backup windows (a stuck backup or restore check?); nothing done"
   echo "STRIP_SKIPPED: a DB backup or restore verification holds $LOCK_FILE; nothing done"
   exit 0
 fi
@@ -169,11 +208,10 @@ if [ -n "$RESTORE" ]; then
     exit 0
   fi
   check_disk
-  RESTORE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/strip-restore.XXXXXX")
-  trap 'rm -rf "$RESTORE_TMP"' EXIT
+  RESTORE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/strip-restore.XXXXXX") # removed by on_exit
   RESTORE_FAILED="$RESTORE_TMP/failed"
   { declare -f q die check_disk restore_chunk restore_chunk_sql; echo restore_chunk; } > "$RESTORE_TMP/chunk.sh"
-  export DB_CONTAINER DB_USER DB_NAME CUTOFF TEMP_FILE_LIMIT MIN_FREE_GB RESTORE_FAILED
+  export DB_CONTAINER DB_USER DB_NAME CUTOFF TEMP_FILE_LIMIT MIN_FREE_GB RESTORE_FAILED ERR_FILE
   # awk pipes each BATCH lines into its own bash, and close() waits for that bash: one chunk at a
   # time, in order, stopping at the first failure. Not split --filter: uutils split (CI's
   # ubuntu-26.04, and Ubuntu's default from 26.04) runs the filters concurrently.
@@ -388,5 +426,13 @@ if [ "$VACUUM_FULL" = 1 ]; then
     sleep 30
   done
 fi
-echo "   $(sizes)"
+SIZES=$(sizes)
+echo "   $SIZES"
+find "$STATE_ROOT" -mindepth 1 -maxdepth 1 -type d -regextype posix-extended -regex '.*/[0-9]{8}T[0-9]{6}Z' \
+  -mtime +14 -exec rm -rf {} + || echo "   could not prune run dirs older than 14 days from $STATE_ROOT"
+if [ "$ROWS" -gt 0 ]; then
+  telegram noisy "🧹 Snapshot strip: ${STRIPPED:-0} rows archived and stripped, ${SKIPPED:-0} skipped (cutoff $CUTOFF, $(cat "$STATE/archive.name" 2>/dev/null)). $SIZES"
+else
+  telegram noisy "🧹 Snapshot strip: nothing new before $CUTOFF. $SIZES"
+fi
 echo "✅ done"

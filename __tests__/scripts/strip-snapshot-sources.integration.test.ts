@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { spawnSync } from 'child_process'
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { chmodSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
 import { gunzipSync, gzipSync } from 'zlib'
@@ -42,6 +42,30 @@ function run(env: Record<string, string> = {}) {
     },
   })
   return { code: r.status, out: `${r.stdout}${r.stderr}` }
+}
+
+/**
+ * STRIP_NOTIFY=1 as the daily schedule runs it: a HOME whose app/.env names a noisy and a clean
+ * chat, and a `curl` on PATH that records each call instead of reaching Telegram.
+ */
+function notifyEnv() {
+  const home = path.join(dir, 'home')
+  const bin = path.join(dir, 'bin')
+  const log = path.join(dir, 'curl.log')
+  mkdirSync(path.join(home, 'app'), { recursive: true })
+  mkdirSync(bin)
+  writeFileSync(path.join(home, 'app/.env'), 'TELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=noisy\nTELEGRAM_CLEAN_CHAT_ID=clean\n')
+  writeFileSync(path.join(bin, 'curl'), `#!/bin/sh\nprintf '%s\\n' "$@" >> '${log}'\necho '---END---' >> '${log}'\n`)
+  chmodSync(path.join(bin, 'curl'), 0o755)
+  const sent = () =>
+    (existsSync(log) ? readFileSync(log, 'utf8') : '')
+      .split('---END---\n')
+      .filter(Boolean)
+      .map((call) => ({
+        chat: call.match(/^chat_id=(.*)$/m)?.[1],
+        text: call.slice(call.indexOf('text=') + 'text='.length).trimEnd(),
+      }))
+  return { env: { STRIP_NOTIFY: '1', HOME: home, PATH: `${bin}:${process.env.PATH}` }, sent }
 }
 
 type Src = { url: string; sourceName: string; stance: number; author: null; publishedAt: null }
@@ -335,6 +359,82 @@ describe('strip-snapshot-sources.sh (daatan#2434)', () => {
     expect(out).toContain('GB free for Postgres (MIN_FREE_GB=1000000); stopping')
     expect(hasSources((await blobs()).get(s0.id))).toBe(true)
     expect(archives()).toEqual([])
+  })
+
+  it('with STRIP_NOTIFY=1, posts one line to the noisy channel when a run finishes', async () => {
+    const p = await makePrediction()
+    await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    const n = notifyEnv()
+
+    const { code, out } = run(n.env)
+    expect(code, out).toBe(0)
+    const [msg, ...more] = n.sent()
+    expect(more).toEqual([])
+    expect(msg.chat).toBe('noisy')
+    expect(msg.text).toContain('🧹 Snapshot strip: 1 rows archived and stripped, 0 skipped')
+    expect(msg.text).toContain(archives()[0])
+
+    const again = run({ ...n.env, CUTOFF: '2026-11-02T00:00:00Z' })
+    expect(again.code).toBe(0)
+    expect(n.sent()[1]).toMatchObject({ chat: 'noisy' })
+    expect(n.sent()[1].text).toContain('nothing new before 2026-11-02T00:00:00Z')
+  })
+
+  it('with STRIP_NOTIFY=1, a failure posts its reason to the clean channel', async () => {
+    const p = await makePrediction()
+    await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    const n = notifyEnv()
+
+    const { code } = run({ ...n.env, MIN_FREE_GB: '1000000' })
+    expect(code).not.toBe(0)
+    const [msg, ...more] = n.sent()
+    expect(more).toEqual([])
+    expect(msg.chat).toBe('clean')
+    expect(msg.text).toContain('Snapshot strip FAILED (exit 1, cutoff 2026-11-01T12:00:00Z)')
+    expect(msg.text).toContain('GB free for Postgres (MIN_FREE_GB=1000000); stopping')
+  })
+
+  it('skips on a held lock by hand, but fails and alerts on the schedule', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    const n = notifyEnv()
+    // flock(1) holds the lock while the script runs; -o keeps its descriptor from the script.
+    const held = (env: Record<string, string>) => {
+      const r = spawnSync('flock', ['-o', path.join(dir, 'lock'), 'bash', SCRIPT], {
+        encoding: 'utf8',
+        env: { ...process.env, APPLY: '1', CUTOFF, DB_CONTAINER: 'daatan-postgres-test', DB_USER: 'daatan_test',
+               DB_NAME: 'daatan_test', ARCHIVE_DIR: dir, STATE_ROOT: dir, STRIP_LOCK_FILE: path.join(dir, 'lock'), ...env },
+      })
+      return { code: r.status, out: `${r.stdout}${r.stderr}` }
+    }
+
+    const byHand = held({})
+    expect(byHand.code).toBe(0)
+    expect(byHand.out).toContain('STRIP_SKIPPED')
+
+    const scheduled = held(n.env)
+    expect(scheduled.code).not.toBe(0)
+    expect(n.sent()).toHaveLength(1)
+    expect(n.sent()[0].chat).toBe('clean')
+    expect(n.sent()[0].text).toContain('outside the backup windows')
+    expect(hasSources((await blobs()).get(s0.id))).toBe(true)
+    expect(archives()).toEqual([])
+  })
+
+  it('prunes run dirs older than 14 days, and nothing else', async () => {
+    const old = path.join(dir, '20261001T000000Z')
+    const recent = path.join(dir, '20261030T000000Z')
+    const other = path.join(dir, 'keep-me')
+    for (const d of [old, recent, other]) mkdirSync(d)
+    spawnSync('touch', ['-d', '20 days ago', old, other])
+
+    expect(run().code).toBe(0)
+    expect(existsSync(old)).toBe(false)
+    expect(existsSync(recent)).toBe(true)
+    expect(existsSync(other)).toBe(true)
   })
 
   it('refuses to run before migration 20261201120000 is applied', async () => {
