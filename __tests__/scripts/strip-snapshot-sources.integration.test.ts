@@ -3,7 +3,7 @@ import { spawnSync } from 'child_process'
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import path from 'path'
-import { gunzipSync } from 'zlib'
+import { gunzipSync, gzipSync } from 'zlib'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 
@@ -37,6 +37,7 @@ function run(env: Record<string, string> = {}) {
       ARCHIVE_DIR: dir,
       STATE_ROOT: dir,
       STRIP_LOCK_FILE: path.join(dir, 'lock'),
+      MIN_FREE_GB: '0', // the guard has its own test; the tmpfs size is the host's business
       ...env,
     },
   })
@@ -173,7 +174,7 @@ describe('strip-snapshot-sources.sh (daatan#2434)', () => {
     for (const l of lines) expect(l.oracle_snapshot).toEqual(before.get(l.id))
 
     // Undo: the archived blobs go back, and their mirrors re-derive to the same values.
-    const restore = run({ RESTORE: archives()[0] })
+    const restore = run({ RESTORE: archives()[0], BATCH: '3' }) // 7 lines: three transactions
     expect(restore.out).toContain('restored 7 of 7 rows')
     expect(restore.code).toBe(0)
     expect(await blobs()).toEqual(before)
@@ -272,6 +273,68 @@ describe('strip-snapshot-sources.sh (daatan#2434)', () => {
       await prisma.$executeRawUnsafe('DROP TRIGGER zz_test_bump_mean ON context_snapshots')
       await prisma.$executeRawUnsafe('DROP FUNCTION test_bump_mean()')
     }
+  })
+
+  // 2026-12-01 on prod: the archive query's ORDER BY made Postgres build every blob as text and
+  // sort them in pgsql_tmp, which filled the disk. Here any sort or buffering of these blobs
+  // spills past a 1 MB temp_file_limit, so the archive passes only if nothing ever does.
+  it('archives blobs bigger than work_mem without temp files', async () => {
+    const p = await makePrediction()
+    const long = (i: number) => ({ ...src(`https://big.example/${i}`), title: 'x'.repeat(1000) })
+    await snap(p.id, T(0), Array.from({ length: 2000 }, (_, i) => long(i)))
+    await snap(p.id, T(1), Array.from({ length: 2000 }, (_, i) => long(i + 5000)))
+    await snap(p.id, T(2), [src('a')])
+    const before = await blobs()
+
+    await prisma.$executeRawUnsafe(`ALTER DATABASE daatan_test SET work_mem = '64kB'`)
+    await prisma.$executeRawUnsafe(`ALTER DATABASE daatan_test SET temp_file_limit = '1MB'`)
+    try {
+      const strip = run({ BATCH: '2', TEMP_FILE_LIMIT: '1MB' })
+      expect(strip.out).toContain('stripped 2 rows; 0 skipped')
+      expect(strip.code).toBe(0)
+      expect(archived()).toHaveLength(2)
+
+      // Restoring a blob runs the mirror trigger, whose jsonb_array_elements over its sources
+      // spills that one blob's array: bounded by the largest blob, not by the run.
+      const restore = run({ RESTORE: archives()[0], BATCH: '1', TEMP_FILE_LIMIT: '16MB' })
+      expect(restore.out).toContain('restored 2 of 2 rows')
+      expect(restore.code).toBe(0)
+      expect(await blobs()).toEqual(before)
+    } finally {
+      await prisma.$executeRawUnsafe(`ALTER DATABASE daatan_test RESET work_mem`)
+      await prisma.$executeRawUnsafe(`ALTER DATABASE daatan_test RESET temp_file_limit`)
+    }
+  })
+
+  it('stops a restore at the first failed chunk, keeping the chunks before it', async () => {
+    const p = await makePrediction()
+    for (let i = 0; i < 4; i++) await snap(p.id, T(i), [src(`s${i}`)])
+    await snap(p.id, T(10), [src('newest')])
+    expect(run().code).toBe(0)
+
+    const lines = gunzipSync(readFileSync(path.join(dir, archives()[0]))).toString('utf8').split('\n').filter(Boolean)
+    expect(lines).toHaveLength(4)
+    const ids = lines.map((l) => (JSON.parse(l) as { id: string }).id)
+    const broken = `${RUN_ID}-20990101T000000Z.jsonl.gz`
+    writeFileSync(path.join(dir, broken), gzipSync([lines[0], lines[1], '{"id": broken', lines[2], lines[3], ''].join('\n')))
+
+    const { code, out } = run({ RESTORE: broken, BATCH: '2' }) // [0 1] [bad 2] [3]
+    expect(code).not.toBe(0)
+    expect(out).toContain('restore stopped at a failed chunk, after restoring 2 rows')
+    const now = await blobs()
+    expect(ids.map((id) => hasSources(now.get(id)))).toEqual([true, true, false, false])
+  })
+
+  it('stops before archiving when Postgres is short of disk', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+
+    const { code, out } = run({ MIN_FREE_GB: '1000000' })
+    expect(code).not.toBe(0)
+    expect(out).toContain('GB free for Postgres (MIN_FREE_GB=1000000); stopping')
+    expect(hasSources((await blobs()).get(s0.id))).toBe(true)
+    expect(archives()).toEqual([])
   })
 
   it('refuses to run before migration 20261201120000 is applied', async () => {

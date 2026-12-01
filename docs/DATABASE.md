@@ -265,13 +265,25 @@ What it guarantees:
 - **It never overlaps a backup or the restore check.** It takes the backup lock. A backup that
   fires while it runs skips its slot.
 - **It writes nothing big to the local disk.** Only small id lists go to `STATE_ROOT`.
+- **It can't fill Postgres' disk.** The first prod run (v1.93.2, 2026-12-01) did: its archive
+  query had an `ORDER BY`, so Postgres built every blob as text and sorted them all in
+  `pgsql_tmp`, from 57% to 100% of the disk in 8 minutes. It failed with nothing stripped. Since
+  v1.93.4:
+  - no query sorts or buffers blobs: the archive is one `COPY ... TO STDOUT` per `BATCH` ids,
+    by primary key, streamed to S3;
+  - every session runs with `temp_file_limit` = `TEMP_FILE_LIMIT`, so a query that tries to
+    spill more fails on its own;
+  - each archive, strip and restore chunk first checks that Postgres' volume has `MIN_FREE_GB`
+    free, and stops if not.
 
 | env | default | meaning |
 |---|---|---|
 | `APPLY` | `0` | `0` is a dry run: counts only, writes nothing |
 | `CUTOFF` | 1 hour ago | `YYYY-MM-DDTHH:MM:SSZ`; rows created later are not touched |
 | `VACUUM_FULL` | `0` | `1` returns the freed space to the disk (ACCESS EXCLUSIVE lock, 10 s lock timeout, 5 tries) |
-| `BATCH` | `500` | rows per transaction |
+| `BATCH` | `500` | ids per archive `COPY`, rows per strip transaction and per restore transaction |
+| `TEMP_FILE_LIMIT` | `1GB` | `temp_file_limit` for every session (needs a superuser role, as prod's is) |
+| `MIN_FREE_GB` | `5` | stop before any chunk when Postgres' volume has less free |
 | `STATE_ROOT` | `$HOME/strip-runs` | per-run id lists and progress. Re-running with the same `CUTOFF` resumes |
 | `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`). Set but empty is refused, so an unfilled `RESTORE=$NAME` can't turn into a fresh strip |
 | `DB_CONTAINER` / `DB_NAME` / `S3_BACKUP_BUCKET` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` / `daatan-db-backups-staging-272007598366` |
@@ -293,8 +305,9 @@ step.
    - Each run uses the staging values from the table:
      `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DB_CONTAINER=daatan-postgres-staging --setenv=DB_NAME=daatan_staging --setenv=S3_BACKUP_BUCKET=daatan-db-backups-staging-272007598366 <env> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
      (`--wait --pipe` prints the output into the SSM command's own).
-   - First a dry run with no `<env>`, then `--setenv=APPLY=1 --setenv=VACUUM_FULL=1`, then
-     `--setenv=APPLY=1 --setenv=RESTORE=<the archive it printed>`.
+   - First a dry run with no `<env>`, then `--setenv=APPLY=1 --setenv=VACUUM_FULL=1 --setenv=BATCH=2`,
+     then `--setenv=APPLY=1 --setenv=BATCH=2 --setenv=RESTORE=<the archive it printed>`.
+     `BATCH=2` makes staging's few rows go through many archive, strip and restore chunks.
    - Then check the staging forecast pages.
 2. **Dry-run on prod**, in the same form with no `<env>` (prod values are the defaults). The dry
    run also checks that `aws`, `docker` and `flock` are on the path and that the archive prefix
@@ -324,7 +337,9 @@ step.
    - the next backup in S3, which should be much smaller.
 
 **Undoing it:** `RESTORE=<archive object name> APPLY=1` on the same script. A blob that carries
-`sources` again re-derives the same mirrors; the integration test checks exactly that.
+`sources` again re-derives the same mirrors; the integration test checks exactly that. It runs
+`BATCH` rows per transaction; a failed chunk stops it, the chunks before it stay restored, and
+running it again is safe.
 The archive is under Object Lock (GOVERNANCE, 14 days), and the bucket's lifecycle rule expires
 only `backups/`, so archives stay.
 
