@@ -205,7 +205,7 @@ v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
 | `origin` | which path wrote it: `creation` \| `analyze` \| `news-indexer` \| `backfill` \| `republish` (admin re-publish from the existing pool, `POST /api/admin/forecasts/republish`, `forecast-republish.ts`, daatan#1508) \| `clock`; **null = pre-funnel row** (guess from `externalReasoning` marker strings) |
 | `kind` | pricing semantics: `evidence` (default) vs `clock` (daily glide requote). Clock rows are excluded from the public timeline, the glide anchor, and push dedup (`NOT_CLOCK` filters) |
 | `articlesUsed` | Oracul evidence volume; null on legacy/LLM-fallback/clock rows |
-| `oracleSnapshot` | full Oracle payload (see scale table above); null on the LLM-fallback path. `sources` is kept only on each forecast's newest row with a non-empty pool: older rows lose the key once a newer one carries the pool, after the full blobs are archived to S3 (daatan#2434; it was 14 of the 15 GB on 2026-12-01). Read history from `sourcesSummary`/`sourcesDelta`, never from an older row's `oracleSnapshot.sources` |
+| `oracleSnapshot` | full Oracle payload (see scale table above); null on the LLM-fallback path. `sources` is kept only on the newest row with a non-empty pool per (forecast, `kind`, `insufficientData`): older rows lose the key once their blobs are archived to S3 by `scripts/strip-snapshot-sources.sh` (daatan#2434, runbook below; the copies were 14 of the 15 GB on 2026-12-01). Read history from `sourcesSummary`/`sourcesDelta`, never from an older row's `oracleSnapshot.sources` |
 | `oracleSettled` / `oracleMean` / `sourcesSummary` | scalar mirrors of `oracleSnapshot.settled`, `.mean` (when a JSON number) and `.sources` reduced to `{author, sourceName, stance, url, publishedAt}` (query audit 2026-09-05), so read paths stop detoasting the whole blob. **Derived by the DB, never written by app code**: the `BEFORE INSERT OR UPDATE OF oracle_snapshot` trigger `context_snapshot_mirrors` (migration `20260905000000`) fills them on every write, whoever writes, except that an UPDATE removing the `sources` key from an existing blob keeps the row's `sourcesSummary`/`sourcesDelta` and leaves its successor's delta alone (migration `20261201120000`, daatan#2434). The partial index `context_snapshots_settled_pin_idx ("predictionId", "createdAt" DESC) WHERE oracle_settled` lives in migration SQL only |
 | `sourcesDelta` | `sourcesSummary` as a change against the previous evidence snapshot of the same prediction — `{ base, upsert, removed }`, keyed by url (daatan#2158). Derived by the same trigger (migration `20261112000000`, backfilled by `20261112000001`), never written by app code; null when a url is missing/duplicated and on non-evidence rows. elections reads it instead of the whole re-listed pool, falling back to `sourcesSummary` when `base` isn't the row it just applied; daatan's article-dots query (`getArticleDotRows`, daatan#2300) reads each url's first sighting off it with the same fallback |
 | `materialChange` | F17 (daatan#1236): false when this write's probability moved less than `EVIDENCE_ANCHOR_PTS` (3, daatan#2073; was 1) from the current evidence anchor — the row is still written, but excluded from anchor selection so it can't reset the glide clock. It also leaves `Prediction.confidence`/band untouched when a clock row was written since the anchor, so the published number stays at the glide (daatan#2047). Default true (historical rows stay anchor-eligible) |
@@ -241,6 +241,92 @@ Supporting tables: `context_timings` (per-analyze phase latencies),
 chain, failure reason, LLM-fallback flag, and — for FORECAST/LLM calls, once
 retro reports it — per-call LLM token usage (`promptTokens`…`cacheWriteTokens`,
 docs#57 item 3) — the observability layer for the search/forecast chain).
+
+### Stripping superseded snapshot pools (daatan#2434)
+
+`scripts/strip-snapshot-sources.sh` removes `oracle_snapshot.sources` from every row created
+before `CUTOFF` that a newer row has superseded. It keeps the newest non-empty pool per
+(forecast, `kind`, `insufficientData`). First it streams those blobs to a new object,
+`s3://daatan-db-backups-272007598366/archive/context-snapshot-sources/<cutoff>-<written at>.jsonl.gz`.
+`deploy.yml` ships the script to `~/app/scripts` on prod and staging. The prod instance role
+may write the whole bucket (checked live on 2026-12-01). The script's header lists the steps.
+
+What it guarantees:
+
+- **The mirrors survive.** It aborts unless migration `20261201120000` (the trigger guard) is
+  in place. Each batch fingerprints `sources_summary`, `sources_delta`, `oracle_mean` and
+  `oracle_settled` before and after inside its own transaction, and rolls back and stops on
+  any difference. The whole pre-cutoff history is fingerprinted again at the end.
+- **Only archived rows are stripped.** The archive's id list is verified before any strip, and
+  an existing archive object is never overwritten. A blob that changed after it was listed is
+  skipped (md5 check) and the next run takes it.
+- **Rating prompts keep their article.** Each prompt's own `sources[]` entry is copied into
+  `article_rating_prompts.matched_source` first.
+- **It never overlaps a backup or the restore check.** It takes the backup lock. A backup that
+  fires while it runs skips its slot.
+- **It writes nothing big to the local disk.** Only small id lists go to `STATE_ROOT`.
+
+| env | default | meaning |
+|---|---|---|
+| `APPLY` | `0` | `0` is a dry run: counts only, writes nothing |
+| `CUTOFF` | 1 hour ago | `YYYY-MM-DDTHH:MM:SSZ`; rows created later are not touched |
+| `VACUUM_FULL` | `0` | `1` returns the freed space to the disk (ACCESS EXCLUSIVE lock, 10 s lock timeout, 5 tries) |
+| `BATCH` | `500` | rows per transaction |
+| `STATE_ROOT` | `$HOME/strip-runs` | per-run id lists and progress. Re-running with the same `CUTOFF` resumes |
+| `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`) |
+| `DB_CONTAINER` / `DB_NAME` / `S3_BACKUP_BUCKET` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` / `daatan-db-backups-staging-272007598366` |
+
+**The one-off backfill (Mark runs it).** Before you start:
+
+- The release with migration `20261201120000` must be live, and its pre-migrate dump already
+  deleted. That dump (~7 GB) does not take the backup lock, so tag that release outside
+  04:00–04:40 and 16:00–16:40 UTC, when the restore check already holds a restored copy on the
+  disk.
+- The release with this script must have shipped it.
+
+The real run goes through `systemd-run`, whose environment is not your SSM shell's, so the
+staging rehearsal uses exactly that form. `<env>` below stands for the `--setenv=` flags of the
+step.
+
+1. **Rehearse on staging.**
+   - Turn staging on: `gh workflow run staging-up.yml -R Daatan/daatan`.
+   - Each run uses the staging values from the table:
+     `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DB_CONTAINER=daatan-postgres-staging --setenv=DB_NAME=daatan_staging --setenv=S3_BACKUP_BUCKET=daatan-db-backups-staging-272007598366 <env> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
+     (`--wait --pipe` prints the output into the SSM command's own).
+   - First a dry run with no `<env>`, then `--setenv=APPLY=1 --setenv=VACUUM_FULL=1`, then
+     `--setenv=APPLY=1 --setenv=RESTORE=<the archive it printed>`.
+   - Then check the staging forecast pages.
+2. **Dry-run on prod**, in the same form with no `<env>` (prod values are the defaults). The dry
+   run also checks that `aws`, `docker` and `flock` are on the path and that the archive prefix
+   can be listed.
+   - Go on only if `would strip` is in the tens of thousands of rows and about 13 GB.
+   - Go on only if `have no pool entry for their url` is a handful of prompts at most. The
+     2026-12-01 sample matched 423 of 423, so more than that means the URL join is wrong:
+     stop and look.
+3. **Pick the hour.** Start in a quiet hour that begins **after** the 16:00 UTC (or 04:00)
+   backup and its restore check finish. The first run reads every blob several times (about
+   14 GB), uploads about 6–7 GB and reads it back, so it takes tens of minutes.
+   - The strip rewrites every big row, so it writes a lot of WAL. That is only a disk risk if
+     something keeps the WAL around. On 2026-12-01 there were no replication slots,
+     `archive_mode` was `off` and `max_wal_size` was 1 GB. Re-check before the run:
+     `SELECT count(*) FROM pg_replication_slots; SHOW archive_mode;`.
+   - Watch `df -h /` while it runs.
+4. **Start it detached** (no `--wait`), so the SSM command timeout can't kill it halfway:
+   `systemd-run --collect --unit=strip-sources --setenv=HOME=/root --setenv=APPLY=1 --setenv=VACUUM_FULL=1 --setenv=CUTOFF=<now minus 1 h, fixed> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
+   - Follow it with `journalctl -u strip-sources -f`.
+   - If it stops for any reason, run the same command again with the **same** `CUTOFF`. It resumes.
+5. **Check the result:**
+   - the last log line gives the sizes: `context_snapshots` should be about 13–14 GB smaller;
+   - `df -h /`;
+   - `/api/health`;
+   - a forecast page (sources panel and article dots);
+   - an elections chart;
+   - the next backup in S3, which should be much smaller.
+
+**Undoing it:** `RESTORE=<archive object name> APPLY=1` on the same script. A blob that carries
+`sources` again re-derives the same mirrors; the integration test checks exactly that.
+The archive is under Object Lock (GOVERNANCE, 14 days), and the bucket's lifecycle rule expires
+only `backups/`, so archives stay.
 
 ## Calibration — `calibration_records`
 
