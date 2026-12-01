@@ -489,19 +489,22 @@ if docker run --rm \
     echo "✅ Database schema is up to date — skipping pre-migrate dump"
 else
     DUMP_DIR="$PWD/backups/pre-migrate"
-    DUMP_KEEP="${PRE_MIGRATE_DUMP_KEEP:-2}"
+    # 1, not 2: two ~5.5 GB dumps plus a full-size restore check filled prod's 58 GB root
+    # disk to 100% on 2026-12-01 (daatan#2421). Older restore points live in S3.
+    DUMP_KEEP="${PRE_MIGRATE_DUMP_KEEP:-1}"
     DUMP_FILE="$DUMP_DIR/${ENVIRONMENT}-${EXPECTED_VERSION:-${GIT_COMMIT:0:8}}-$(date -u +%Y%m%dT%H%M%SZ).sql.gz"
     mkdir -p "$DUMP_DIR"
     [ -n "$DB_CONTAINER" ] || abort_before_migrate "Database container not found"
 
-    # Keep DUMP_KEEP dumps in total: prune to DUMP_KEEP-1 before writing the new one.
     mapfile -t OLD_DUMPS < <(ls -1t "$DUMP_DIR"/*.sql.gz 2>/dev/null || true)
+    # Size baseline from the newest dump, read BEFORE pruning: with DUMP_KEEP=1 the prune
+    # removes every old dump, and the free-space and truncation checks below need it.
+    PREV_BYTES=$( [ ${#OLD_DUMPS[@]} -gt 0 ] && stat -c %s "${OLD_DUMPS[0]}" || echo 0)
+    # Keep DUMP_KEEP dumps in total: prune to DUMP_KEEP-1 before writing the new one.
     for old in "${OLD_DUMPS[@]:$((DUMP_KEEP > 0 ? DUMP_KEEP - 1 : 0))}"; do
         rm -f "$old" && echo "   🗑️  Pruned $(basename "$old")"
     done
     rm -f "$DUMP_DIR"/*.part
-    PREV_DUMP=$(ls -1t "$DUMP_DIR"/*.sql.gz 2>/dev/null | head -1 || true)
-    PREV_BYTES=$( [ -n "$PREV_DUMP" ] && stat -c %s "$PREV_DUMP" || echo 0)
 
     # Room for the new dump: twice the previous one, or 3 GiB with no baseline.
     NEED_BYTES=$(( PREV_BYTES > 0 ? PREV_BYTES * 2 : 3 * 1024 * 1024 * 1024 ))

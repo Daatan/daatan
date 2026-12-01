@@ -366,11 +366,15 @@ unreachable) dumps first:
 - **Where:** `~/app/backups/pre-migrate/<env>-<version>-<UTC timestamp>.sql.gz` on the host
   (`pg_dump -U daatan <db> | gzip` via `docker exec` into the postgres container). Staging
   and `next` share the staging DB and the same directory.
-- **Retention:** the newest `PRE_MIGRATE_DUMP_KEEP` (default 2) files; older ones are
-  pruned before each new dump. Prod's dump is ~4.5 GB compressed (the size of the S3
-  backups in November 2026), so 2 dumps hold ~9 GB of the 60 GB root volume (40 GB until daatan#2168, when
-  dumps, images and Postgres filled it). The disk alarm fires at 85% — raise the count only
-  with disk headroom to match. Older restore points live in the S3 backups.
+- **Retention:** the newest `PRE_MIGRATE_DUMP_KEEP` (default 1) files; older ones are
+  pruned before each new dump, so with the default the previous dump is deleted before the
+  new one is written. Prod's dump was ~5.6 GB compressed on 2026-11-24 and grows with the DB.
+  The default was 2 until daatan#2421: two dumps (~11 GB) plus the full-size restore check
+  filled the 58 GB root disk to 100% on 2026-12-01. The disk alarm fires at 85%, so raise
+  the count only when the disk has room for it. Older restore points live in the S3 backups.
+  The size checks below use the newest dump on disk, read before pruning. When no dump is on
+  disk (the first migrating deploy after a manual cleanup), the free-space check falls back
+  to 3 GiB and the truncation check only enforces the 256 KiB floor.
 - **Abort, before migrating or swapping traffic, when:** the postgres container can't be
   found; free disk is under twice the previous dump (3 GiB if there is none); `pg_dump`
   exits non-zero; or the result is under 256 KiB or under half the previous dump. The
