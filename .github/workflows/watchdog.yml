@@ -623,6 +623,9 @@ jobs:
           PREFIX: archive/context-snapshot-sources/
           MAX_AGE_HOURS: 72
         run: |
+          # The default step shell is `bash -e` without pipefail: without this, a failed
+          # `aws` call below reads as jq's success and the empty result as a stale archive.
+          set -o pipefail
           NOW=$(date -u +%s)
           # JSON, not text: with --output text the CLI applies --query to each
           # 1000-key page, and a daily archive passes 1000 keys in ~2.7 years.
