@@ -1,0 +1,279 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { spawnSync } from 'child_process'
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import path from 'path'
+import { gunzipSync } from 'zlib'
+import { Prisma } from '@prisma/client'
+import { prisma } from '@/lib/prisma'
+
+/**
+ * scripts/strip-snapshot-sources.sh (daatan#2434) against the integration Postgres container,
+ * with the archive kept in a temp dir instead of S3.
+ */
+
+const ROOT = path.resolve(__dirname, '../..')
+const SCRIPT = path.join(ROOT, 'scripts/strip-snapshot-sources.sh')
+const CUTOFF = '2026-11-01T12:00:00Z'
+const RUN_ID = '20261101T120000Z'
+const T = (min: number) => new Date(Date.UTC(2026, 10, 1, 0, min)) // T(720) is the cutoff
+
+let dir: string
+beforeEach(() => {
+  dir = mkdtempSync(path.join(tmpdir(), 'strip-sources-'))
+})
+afterEach(() => rmSync(dir, { recursive: true, force: true }))
+
+function run(env: Record<string, string> = {}) {
+  const r = spawnSync('bash', [SCRIPT], {
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      APPLY: '1',
+      CUTOFF,
+      DB_CONTAINER: 'daatan-postgres-test',
+      DB_USER: 'daatan_test',
+      DB_NAME: 'daatan_test',
+      ARCHIVE_DIR: dir,
+      STATE_ROOT: dir,
+      STRIP_LOCK_FILE: path.join(dir, 'lock'),
+      ...env,
+    },
+  })
+  return { code: r.status, out: `${r.stdout}${r.stderr}` }
+}
+
+type Src = { url: string; sourceName: string; stance: number; author: null; publishedAt: null }
+const src = (url: string, stance = 0.5): Src => ({ url, sourceName: 'x.com', stance, author: null, publishedAt: null })
+
+let seq = 0
+async function makePrediction() {
+  seq++
+  const user = await prisma.user.create({ data: { email: `strip${seq}@example.com`, name: `U${seq}`, rs: 100 } })
+  return prisma.prediction.create({
+    data: {
+      claimText: `Claim ${seq}`,
+      authorId: user.id,
+      status: 'ACTIVE',
+      outcomeType: 'BINARY',
+      resolveByDatetime: new Date('2030-01-01'),
+      shareToken: `strip-${seq}-${Date.now()}`,
+      confidence: 50,
+      claimArchetype: 'DIFFUSE',
+    } as Parameters<typeof prisma.prediction.create>[0]['data'],
+  })
+}
+
+async function snap(predictionId: string, at: Date, sources: object[] | null, extra: Record<string, unknown> = {}) {
+  return prisma.contextSnapshot.create({
+    data: {
+      predictionId,
+      summary: 's',
+      sources: [],
+      createdAt: at,
+      oracleSnapshot: sources === null ? Prisma.DbNull : { mean: 40, ciLow: 30, ciHigh: 50, sources },
+      ...extra,
+    } as Parameters<typeof prisma.contextSnapshot.create>[0]['data'],
+  })
+}
+
+const blobs = async () =>
+  new Map(
+    (await prisma.contextSnapshot.findMany({ select: { id: true, oracleSnapshot: true } })).map((r) => [r.id, r.oracleSnapshot]),
+  )
+
+const mirrors = () =>
+  prisma.$queryRaw<unknown[]>`SELECT id, sources_summary::text AS summary, sources_delta::text AS delta,
+                                     oracle_mean AS mean, oracle_settled AS settled
+                              FROM context_snapshots ORDER BY id`
+
+/** Archive objects the run wrote for one cutoff: `<cutoff>-<written at>.jsonl.gz`. */
+const archives = (runId = RUN_ID) => readdirSync(dir).filter((f) => f.startsWith(`${runId}-`) && f.endsWith('.jsonl.gz'))
+
+function archived(): Array<{ id: string; oracle_snapshot: unknown }> {
+  const [file, ...more] = archives()
+  if (more.length) throw new Error(`more than one archive: ${archives()}`)
+  if (!file) return []
+  return gunzipSync(readFileSync(path.join(dir, file)))
+    .toString('utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+}
+
+const hasSources = (blob: unknown) => typeof blob === 'object' && blob !== null && 'sources' in blob
+
+/** The functions as one migration left them; `CREATE OR REPLACE` puts them back. */
+function triggerFunctions(migration: string) {
+  const sql = readFileSync(path.join(ROOT, 'prisma/migrations', migration, 'migration.sql'), 'utf8')
+  return ['context_snapshot_mirrors', 'context_snapshot_delta_successor'].map((fn) => {
+    const m = sql.match(new RegExp(`CREATE OR REPLACE FUNCTION ${fn}\\(\\)[\\s\\S]*?\\nEND \\$\\$;`))
+    if (!m) throw new Error(`${fn} not found in ${migration}`)
+    return m[0]
+  })
+}
+
+describe('strip-snapshot-sources.sh (daatan#2434)', () => {
+  it('archives and strips every superseded pool, keeping the newest per forecast and kind', async () => {
+    const p1 = await makePrediction()
+    const e1 = await snap(p1.id, T(0), [src('a')])
+    const e2 = await snap(p1.id, T(1), [src('a'), src('b')])
+    const twinA = await snap(p1.id, T(2), [src('a'), src('b'), src('c')])
+    const twinB = await snap(p1.id, T(2), [src('a'), src('b'), src('c', 0.9)])
+    const c1 = await snap(p1.id, T(1), [src('a')], { kind: 'clock', origin: 'clock' })
+    const c2 = await snap(p1.id, T(3), [src('a'), src('b')], { kind: 'clock', origin: 'clock' })
+
+    const p2 = await makePrediction()
+    const f1 = await snap(p2.id, T(0), [src('a')])
+    const f2 = await snap(p2.id, T(1), [src('b')])
+    const after = await snap(p2.id, T(800), [src('c')]) // newest, but after the cutoff
+
+    const p3 = await makePrediction()
+    const g1 = await snap(p3.id, T(0), [src('a')]) // newest non-empty pool: kept
+    await snap(p3.id, T(1), [])
+    await snap(p3.id, T(2), null)
+
+    // A prod-sized blob (~3 MB, one archive line) goes through psql, gzip and sed whole.
+    const p4 = await makePrediction()
+    const long = (i: number) => ({ ...src(`https://big.example/${i}`), title: 'x'.repeat(1000) })
+    const big = await snap(p4.id, T(0), Array.from({ length: 3000 }, (_, i) => long(i)))
+    await snap(p4.id, T(1), [src('a')])
+
+    // The twin getLatestOracleSnapshot returns (createdAt desc, id desc) is the one kept.
+    const [{ id: keptTwin }] = await prisma.$queryRaw<{ id: string }[]>`
+      SELECT id FROM context_snapshots WHERE id IN (${twinA.id}, ${twinB.id}) ORDER BY id DESC LIMIT 1`
+    const lostTwin = keptTwin === twinA.id ? twinB.id : twinA.id
+
+    const before = await blobs()
+    const mirrorsBefore = await mirrors()
+
+    const { code, out } = run({ BATCH: '2' }) // 7 rows: four batches
+    expect(out).toContain('stripped 7 rows; 0 skipped')
+    expect(code).toBe(0)
+
+    const stripped = [e1.id, e2.id, lostTwin, c1.id, f1.id, f2.id, big.id]
+    const now = await blobs()
+    for (const [id, blob] of now) {
+      if (stripped.includes(id)) {
+        const { sources: _gone, ...rest } = before.get(id) as Record<string, unknown>
+        expect(blob).toEqual(rest)
+      } else {
+        expect(blob).toEqual(before.get(id))
+      }
+    }
+    expect(hasSources(now.get(keptTwin))).toBe(true)
+    expect(hasSources(now.get(c2.id))).toBe(true)
+    expect(hasSources(now.get(after.id))).toBe(true)
+    expect(hasSources(now.get(g1.id))).toBe(true)
+
+    expect(await mirrors()).toEqual(mirrorsBefore)
+
+    const lines = archived()
+    expect(lines.map((l) => l.id).sort()).toEqual([...stripped].sort())
+    for (const l of lines) expect(l.oracle_snapshot).toEqual(before.get(l.id))
+
+    // Undo: the archived blobs go back, and their mirrors re-derive to the same values.
+    const restore = run({ RESTORE: archives()[0] })
+    expect(restore.out).toContain('restored 7 of 7 rows')
+    expect(restore.code).toBe(0)
+    expect(await blobs()).toEqual(before)
+    expect(await mirrors()).toEqual(mirrorsBefore)
+  })
+
+  it('copies each rating prompt’s article entry into matched_source before the pool goes', async () => {
+    const p = await makePrediction()
+    const old = await snap(p.id, T(0), [src('https://a.example/1', 0.8), src('https://b.example/2')])
+    await snap(p.id, T(1), [src('https://b.example/2')])
+    const inPool = await prisma.evidencePoolArticle.create({
+      data: { predictionId: p.id, url: 'https://a.example/1', urlHash: 'h1', origin: 'news-indexer' },
+    })
+    const notInPool = await prisma.evidencePoolArticle.create({
+      data: { predictionId: p.id, url: 'https://c.example/3', urlHash: 'h3', origin: 'news-indexer' },
+    })
+    const base = { predictionId: p.id, contextSnapshotId: old.id, messageChatId: '-100' }
+    const hit = await prisma.articleRatingPrompt.create({ data: { ...base, evidencePoolArticleId: inPool.id, messageId: 1 } })
+    const miss = await prisma.articleRatingPrompt.create({ data: { ...base, evidencePoolArticleId: notInPool.id, messageId: 2 } })
+
+    const { code, out } = run()
+    expect(code).toBe(0)
+    expect(out).toContain('matched_source filled on 1 prompts (1 have no pool entry for their url)')
+
+    const prompt = (id: string) => prisma.articleRatingPrompt.findUniqueOrThrow({ where: { id } })
+    expect((await prompt(hit.id)).matchedSource).toEqual(src('https://a.example/1', 0.8))
+    expect((await prompt(miss.id)).matchedSource).toBeNull()
+    expect(hasSources((await blobs()).get(old.id))).toBe(false)
+  })
+
+  it('writes nothing on a dry run, and a later run with nothing new is a no-op', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    const before = await blobs()
+
+    const dry = run({ APPLY: '0' })
+    expect(dry.code).toBe(0)
+    expect(dry.out).toContain('would strip 1 rows')
+    expect(await blobs()).toEqual(before)
+    expect(archives()).toEqual([])
+
+    expect(run().code).toBe(0)
+    expect(hasSources((await blobs()).get(s0.id))).toBe(false)
+
+    const again = run({ CUTOFF: '2026-11-02T00:00:00Z' })
+    expect(again.code).toBe(0)
+    expect(again.out).toContain('nothing to strip')
+    expect(archives('20261102T000000Z')).toEqual([])
+  })
+
+  it('skips a row whose blob changed after it was archived', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    // A run that archived s0 with a different blob than it now has.
+    mkdirSync(path.join(dir, RUN_ID))
+    writeFileSync(path.join(dir, RUN_ID, 'strip.tsv'), `${s0.id}\t${'0'.repeat(32)}\n`)
+    writeFileSync(path.join(dir, RUN_ID, 'archive.verified'), '')
+
+    const { code, out } = run()
+    expect(code).toBe(0)
+    expect(out).toContain('stripped 0 rows; 1 skipped')
+    expect(hasSources((await blobs()).get(s0.id))).toBe(true)
+  })
+
+  it('rolls a batch back when the mirrors move inside it', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    // Runs after context_snapshot_mirrors (triggers fire in name order) and moves a mirror.
+    await prisma.$executeRawUnsafe(`
+      CREATE FUNCTION test_bump_mean() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN NEW.oracle_mean := coalesce(NEW.oracle_mean, 0) + 1; RETURN NEW; END $$`)
+    await prisma.$executeRawUnsafe(`
+      CREATE TRIGGER zz_test_bump_mean BEFORE UPDATE ON context_snapshots
+      FOR EACH ROW EXECUTE FUNCTION test_bump_mean()`)
+    try {
+      const { code, out } = run()
+      expect(code).not.toBe(0)
+      expect(out).toContain('the mirrors changed inside the transaction; rolled back')
+      expect(hasSources((await blobs()).get(s0.id))).toBe(true)
+    } finally {
+      await prisma.$executeRawUnsafe('DROP TRIGGER zz_test_bump_mean ON context_snapshots')
+      await prisma.$executeRawUnsafe('DROP FUNCTION test_bump_mean()')
+    }
+  })
+
+  it('refuses to run before migration 20261201120000 is applied', async () => {
+    const p = await makePrediction()
+    const s0 = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('b')])
+    for (const fn of triggerFunctions('20261112000000_context_snapshot_sources_delta')) await prisma.$executeRawUnsafe(fn)
+    try {
+      const { code, out } = run()
+      expect(code).not.toBe(0)
+      expect(out).toContain("migration 20261201120000 is not applied (guards/matched_source: '0 1', want '2 1')")
+      expect(hasSources((await blobs()).get(s0.id))).toBe(true)
+    } finally {
+      for (const fn of triggerFunctions('20261201120000_snapshot_sources_strip_prep')) await prisma.$executeRawUnsafe(fn)
+    }
+  })
+})
