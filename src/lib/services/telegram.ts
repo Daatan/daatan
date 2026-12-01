@@ -2,6 +2,7 @@ import { createLogger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { getAppUrl } from '@/lib/branding'
 import type { NumberFeedbackField } from '@prisma/client'
+import type { EnrichedOracleSource } from '@/lib/services/oracle-snapshot'
 
 const log = createLogger('telegram')
 
@@ -924,7 +925,11 @@ export async function notifyNewsArticleMatched(
   },
   match: { similarity: number; articleCount?: number; poolSize?: number | null; usableSize?: number | null },
   estimate: { probability: number; previous: number | null; ciLow: number | null; ciHigh: number | null },
-  rating?: { evidencePoolArticleId: string; contextSnapshotId: string | null } | null,
+  rating?: {
+    evidencePoolArticleId: string
+    contextSnapshotId: string | null
+    matchedSource?: EnrichedOracleSource | null
+  } | null,
 ): Promise<void> {
   if (isDevEnv()) return
 
@@ -1055,6 +1060,7 @@ export async function notifyNewsArticleMatched(
         evidencePoolArticleId: rating.evidencePoolArticleId,
         predictionId: prediction.id,
         contextSnapshotId: rating.contextSnapshotId,
+        matchedSource: rating.matchedSource ?? undefined,
         snapshotSimilarity: match.similarity,
         messageChatId: chatId,
         messageId: sent.message_id,

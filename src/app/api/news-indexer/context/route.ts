@@ -5,7 +5,12 @@ import { prisma } from '@/lib/prisma'
 import { apiError, handleRouteError } from '@/lib/api-error'
 import { getOraculForecast, isTransportNullReason, type ArticleInput } from '@/lib/services/oracle'
 import { scheduleOraculReask } from '@/lib/services/oracle-backfill'
-import { stanceToPercent, stanceStdToPercent, enrichOracleSources } from '@/lib/services/oracle-snapshot'
+import {
+  stanceToPercent,
+  stanceStdToPercent,
+  enrichOracleSources,
+  type EnrichedOracleSource,
+} from '@/lib/services/oracle-snapshot'
 import { saveNewsIndexerMatch } from '@/lib/services/context'
 import { getArticleMetaByUrl } from '@/lib/services/forecast-sources'
 import {
@@ -334,8 +339,12 @@ export async function POST(request: NextRequest) {
     let wasStored = false
     // The ContextSnapshot this push created (see saveNewsIndexerMatch) — the manual
     // number-rating feedback loop (daatan#1223) references it as a frozen source for
-    // the numbers a rating-prompt message shows, since the row is never mutated later.
+    // the numbers a rating-prompt message shows (its scalars are never rewritten).
     let contextSnapshotId: string | null = null
+    // The trigger article's entry in the pool that snapshot stored. The rating prompt keeps
+    // its own copy, because the snapshot's `sources` is removed once a newer one carries
+    // the pool (daatan#2434).
+    let matchedSource: EnrichedOracleSource | null = null
     // The trigger article's EvidencePoolArticle row (resolved below, after
     // addArticlesToPool writes it) — daatan#1223's rating-prompt message hangs off it.
     let evidencePoolArticleId: string | null = null
@@ -643,6 +652,7 @@ export async function POST(request: NextRequest) {
         })
         wasStored = stored
         contextSnapshotId = snapshotId
+        matchedSource = est.snapshotSources.find((s) => s.url === triggerUrl) ?? null
 
         log.info(
           {
@@ -753,7 +763,7 @@ export async function POST(request: NextRequest) {
         { probability, previous: prediction.confidence, ciLow, ciHigh },
         // Rating buttons (daatan#1223) attach directly to the notification; skipped when the
         // trigger article's pool row couldn't be resolved — nothing to hang the feedback off.
-        evidencePoolArticleId ? { evidencePoolArticleId, contextSnapshotId } : null,
+        evidencePoolArticleId ? { evidencePoolArticleId, contextSnapshotId, matchedSource } : null,
       )
     }
 

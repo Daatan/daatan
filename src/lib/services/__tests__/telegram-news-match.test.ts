@@ -454,11 +454,35 @@ describe('notifyNewsArticleMatched', () => {
         evidencePoolArticleId: 'epa-1',
         predictionId: 'p1',
         contextSnapshotId: 'snap-1',
+        matchedSource: undefined,
         snapshotSimilarity: 0.368,
         messageChatId: '-100',
         messageId: 555,
       },
     })
+  })
+
+  it('persists the rated article\'s pool entry on the prompt (daatan#2434)', async () => {
+    const matchedSource = {
+      sourceId: 's1',
+      sourceName: 'Ynet',
+      url: 'https://x.com/a',
+      stance: 0.4,
+      certainty: 0.7,
+      credibilityWeight: 0.9,
+      claims: ['c'],
+      title: 'T',
+      publishedAt: null,
+      author: null,
+      carriedForward: false,
+    }
+
+    await notifyNewsArticleMatched(PREDICTION, { title: 'T', url: 'https://x.com/a', source: 'Ynet' }, MATCH, ESTIMATE, {
+      ...RATING,
+      matchedSource,
+    })
+
+    expect(mockCreate).toHaveBeenCalledWith({ data: expect.objectContaining({ matchedSource, messageId: 555 }) })
   })
 
   it('sends without buttons and persists nothing when no evidence-pool row was resolved', async () => {
