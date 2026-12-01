@@ -89,6 +89,14 @@
       "schema_hash": null,
       "schema_chars": null
     },
+    "grounded-date-release": {
+      "version": "v1",
+      "hash": "92b4f1c6bbe3bf04",
+      "chars": 1684,
+      "schema": "groundedDateReleaseSchema",
+      "schema_hash": "cfa364ea6edfda3a",
+      "schema_chars": 838
+    },
     "guess-chances": {
       "version": "v2",
       "hash": "6ab8008b423458c8",

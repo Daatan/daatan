@@ -16,6 +16,7 @@ import { callGeminiTranslate, localizeForecastForAuthor, type LocalizedForecast 
 import { getProviderForUrl, resolveMarketByUrl, getLatestMarketPrice, PROVIDER_LABEL } from '../services/external-markets'
 import { findClaimTextDeadlineMismatch } from '../utils/extractDatesFromText'
 import { lookupGroundedEventDate, type GroundedDateLookup, type UnavailableReason } from './groundedDateLookup'
+import { checkGroundedDateRelease, keepsDate, needsReleaseCheck, type DroppedRelease } from './groundedDateRelease'
 import { ensureRulesDirection, type RulesDirectionOutcome } from './rulesDirection'
 import { checkRulesStrength, type RulesStrengthOutcome } from './rulesStrength'
 import { checkClaimDefinedness, type ClaimDefinednessOutcome } from './claimDefinedness'
@@ -234,8 +235,9 @@ export function normalizeDateBasis(value: unknown): DateBasis {
 export type GroundedDateOutcome =
   /** The first draft's date already had a stated basis — no lookup. */
   | { fired: false }
-  /** Looked, and either found no scheduled date or couldn't look (no Vertex, call failed). */
-  | { fired: true; status: 'no_date' }
+  /** Looked, and found no scheduled date. `dropped`: the date it named and the guard discarded
+   *  — one edition of a recurring publication the forecast doesn't pin (daatan#2297). */
+  | { fired: true; status: 'no_date'; dropped?: DroppedRelease }
   /** `reason` added in daatan#2199; attempts recorded before it have none. */
   | { fired: true; status: 'unavailable'; reason?: UnavailableReason }
   /** `adopted`: the re-draft's resolveByDatetime landed on the looked-up day. */
@@ -397,6 +399,17 @@ export async function draftWithGroundedDate(
       articlesText,
       groundedDate: { fired: true, status: 'unavailable', reason: lookup.reason },
       draftSearch: first.search,
+    }
+  }
+
+  // daatan#2297: a near date may be the next edition of a recurring publication the forecast
+  // doesn't pin. Its own timing, so lookupMs keeps measuring the lookup alone (#1890).
+  if (needsReleaseCheck(lookup.date, now)) {
+    const release = await timed(timings, 'releaseCheckMs', () =>
+      checkGroundedDateRelease(userInput, first.prediction.claimText, lookup.event, lookup.date))
+    if (!keepsDate(release)) {
+      const dropped: DroppedRelease = { event: lookup.event, date: lookup.date, release: release === 'open' ? 'open' : 'unknown' }
+      return { prediction: first.prediction, articlesText, groundedDate: { fired: true, status: 'no_date', dropped }, draftSearch: first.search }
     }
   }
 

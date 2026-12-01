@@ -371,3 +371,31 @@ export const topicSuggestSchema: Schema = {
   },
   required: ['stories'],
 }
+
+/**
+ * Paired with the `grounded-date-release` prompt (daatan#2297). `publication` and `editionWords`
+ * come first so the model names what the event is an edition of, and quotes the author's words
+ * that pin it, before it judges. Without the quote it read the edition in the event's own name
+ * as named: 13 of 24 rows for open claims (7 inputs) came back `named` (2026-12-01).
+ */
+export const groundedDateReleaseSchema: Schema = {
+  description: 'Whether the looked-up event is one edition of a regular publication that the forecast does not pin',
+  type: SchemaType.OBJECT,
+  properties: {
+    publication: {
+      type: SchemaType.STRING,
+      description: 'The index, ranking, statistic or periodic report the event is one edition of, or an empty string when it is not one.',
+    },
+    editionWords: {
+      type: SchemaType.STRING,
+      description: 'Words copied from the input or the claim, never from the event, that name which edition decides the forecast, such as "the January 2027 index" or "the next jobs report". An empty string when they name none.',
+    },
+    release: {
+      type: SchemaType.STRING,
+      format: 'enum',
+      enum: ['none', 'named', 'open'],
+      description: 'none: not an edition of a regular publication. named: an edition the input or claim names. open: an edition neither names.',
+    },
+  },
+  required: ['publication', 'editionWords', 'release'],
+}

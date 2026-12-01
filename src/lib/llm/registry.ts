@@ -196,6 +196,14 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     note:
       'Not on the chain: one Vertex call with the googleSearch tool (groundedDateLookup.ts). Timeout measured 4.4–10.4 s (2026-09-18); p50 4.4 s / p90 8.4 s on 28 calls (2026-11-02, #1890). Raised from 10 s (daatan#2199): every `unavailable` in prod 2026-10-16..11-15 (4/4) was this timeout. A thinking cap cost accuracy for ~0.3 s, so the slow tail is cut by the timeout instead.',
   },
+  grounded_date_release: {
+    params: { temperature: 0, reasoningBudget: 0 },
+    timeoutMs: 5_000,
+    note:
+      "daatan#2297: after the grounded lookup finds a date within 100 days, is it one edition of a recurring publication (an index, a jobs report) that the forecast doesn't pin? No search, primary leg only, and `timeoutMs` caps the whole call (groundedDateRelease.ts): on a failure the date is dropped, as on a lookup timeout. Measured 2026-12-01 on 98 labelled cases (31 of them held out): 0 of 64 dates that should stay dropped, 2 of 34 that should go kept; p50 0.8 s / p90 1.3 s / max 1.9 s.",
+    eval: 'scripts/eval-grounded-date-release.ts',
+    evalResult: { model: 'gemini-2.5-flash', ref: 'daatan#2297, 2026-12-01: 96/98' },
+  },
   headline: { params: { temperature: 0 }, eval: 'scripts/check-headline-tense.ts' },
   rules_direction: { params: { temperature: 0 }, eval: 'scripts/check-rules-direction.ts' },
   rules_strength: { params: { temperature: 0 } },
