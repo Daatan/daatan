@@ -15,7 +15,8 @@
 #      any of those still finds its newest pool; with each row's md5(oracle_snapshot);
 #   4. streams exactly those rows, as gzip JSONL, to a new object
 #      s3://$S3_BUCKET/$ARCHIVE_PREFIX/<cutoff>-<now>.jsonl.gz (never over an existing one),
-#      staging nothing on the local disk, then reads it back and checks it holds exactly those ids;
+#      BATCH ids per query and staging nothing on the local disk, then reads it back and checks it
+#      holds exactly those ids;
 #   5. strips exactly the listed ids, BATCH per transaction, skipping any whose blob no longer
 #      has the listed md5 (it changed since; the next run takes it). The mirrors of every row in a
 #      batch are fingerprinted before and after inside the transaction; a difference rolls the
@@ -27,8 +28,15 @@
 # with the same CUTOFF resumes: a verified archive and finished batches are not redone. A later
 # CUTOFF handles only what is new since.
 #
-# RESTORE=<archive object name> APPLY=1 puts the archived blobs back (sources and all); their
-# mirrors re-derive to the same values.
+# RESTORE=<archive object name> APPLY=1 puts the archived blobs back (sources and all), BATCH
+# rows per transaction; their mirrors re-derive to the same values. A failed chunk stops it; the
+# chunks before it stay restored, and running it again is safe.
+#
+# Disk: on 2026-12-01 an ORDER BY in the archive query made Postgres build every blob as text and
+# sort them all in pgsql_tmp, taking prod's disk from 57% to full in 8 minutes. So no query here
+# sorts or buffers blobs (the archive streams through COPY), every session runs with
+# temp_file_limit=TEMP_FILE_LIMIT, and each archive, strip and restore chunk first checks that
+# Postgres has MIN_FREE_GB free.
 #
 # Runs ON the prod box as root, via SSM, like backup-db.sh. Takes the backup lock, so it never
 # overlaps a backup or a restore check (and a backup that fires meanwhile skips its slot).
@@ -38,6 +46,8 @@ set -euo pipefail
 APPLY="${APPLY:-0}"
 VACUUM_FULL="${VACUUM_FULL:-0}"
 BATCH="${BATCH:-500}"
+TEMP_FILE_LIMIT="${TEMP_FILE_LIMIT:-1GB}"
+MIN_FREE_GB="${MIN_FREE_GB:-5}"
 CUTOFF="${CUTOFF:-$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)}"
 RESTORE_GIVEN="${RESTORE+yes}"
 RESTORE="${RESTORE:-}"
@@ -57,6 +67,8 @@ die() { echo "❌ $*" >&2; exit 1; }
 [[ "$CUTOFF" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z$ ]] \
   || die "CUTOFF must look like 2026-12-01T12:00:00Z (got '$CUTOFF')"
 [[ "$BATCH" =~ ^[1-9][0-9]*$ ]] || die "BATCH must be a positive integer"
+[[ "$TEMP_FILE_LIMIT" =~ ^[1-9][0-9]*(kB|MB|GB)$ ]] || die "TEMP_FILE_LIMIT must look like 1GB"
+[[ "$MIN_FREE_GB" =~ ^[0-9]+$ ]] || die "MIN_FREE_GB must be a whole number"
 RUN_ID="${CUTOFF//[-:]/}"
 STATE="$STATE_ROOT/$RUN_ID"
 LIST="$STATE/strip.tsv" # id <TAB> md5(oracle_snapshot::text), oldest first
@@ -69,9 +81,20 @@ if ! flock -n 9; then
 fi
 
 # psql with the cutoff bound as :'cutoff'. "createdAt" is a UTC timestamp without time zone.
+# temp_file_limit is superuser-only; the prod role is one.
 q() {
-  docker exec -i "$DB_CONTAINER" psql -X -At -q -v ON_ERROR_STOP=1 -v cutoff="$CUTOFF" \
-    -U "$DB_USER" -d "$DB_NAME" "$@"
+  docker exec -i -e PGOPTIONS="-c temp_file_limit=$TEMP_FILE_LIMIT" "$DB_CONTAINER" \
+    psql -X -At -q -v ON_ERROR_STOP=1 -v cutoff="$CUTOFF" -U "$DB_USER" -d "$DB_NAME" "$@"
+}
+
+# Stops the run when the volume Postgres writes to has less than MIN_FREE_GB free.
+check_disk() {
+  local kb
+  kb=$(docker exec "$DB_CONTAINER" sh -c 'df -Pk "$PGDATA" | awk "NR == 2 { print \$4 }"') \
+    || die "cannot read free space in $DB_CONTAINER"
+  [[ "$kb" =~ ^[0-9]+$ ]] || die "unexpected free-space answer '$kb'"
+  [ "$((kb / 1048576))" -ge "$MIN_FREE_GB" ] \
+    || die "only $((kb / 1048576)) GB free for Postgres (MIN_FREE_GB=$MIN_FREE_GB); stopping"
 }
 
 # True if the object exists, false if not; any other answer (no credentials, no network) stops
@@ -106,7 +129,7 @@ SQL
 }
 
 # Tools and S3 access, checked in a dry run too, so the dry run proves the real run can start.
-for tool in docker gzip gunzip sed cut split cmp; do
+for tool in docker gzip gunzip sed cut paste split sort cmp awk; do
   command -v "$tool" >/dev/null || die "$tool is not on PATH ($PATH)"
 done
 if [ -z "$ARCHIVE_DIR" ]; then
@@ -115,6 +138,29 @@ if [ -z "$ARCHIVE_DIR" ]; then
     || die "cannot list s3://$S3_BUCKET/$ARCHIVE_PREFIX/ (instance role, region, network?)"
 fi
 
+# One transaction per chunk of archive lines on stdin; prints "<rows restored> <lines>". Raw
+# lines in, one jsonb each: CSV with quote/delimiter bytes that JSON text never contains.
+# A failed chunk leaves RESTORE_FAILED and drains its input, so the feeder never sees a broken
+# pipe; any chunk that still comes after it is only drained.
+restore_chunk() {
+  if [ -e "$RESTORE_FAILED" ]; then cat > /dev/null; return 1; fi
+  # A subshell, so that die (check_disk) still marks the failure.
+  if ! (check_disk && restore_chunk_sql); then touch "$RESTORE_FAILED"; cat > /dev/null; return 1; fi
+}
+
+restore_chunk_sql() {
+  {
+    printf '%s\n' "BEGIN;" "CREATE TEMP TABLE strip_restore (line jsonb) ON COMMIT DROP;" \
+      "COPY strip_restore FROM STDIN WITH (FORMAT csv, QUOTE E'\\x01', DELIMITER E'\\x02');"
+    cat
+    printf '%s\n' '\.' "ANALYZE strip_restore;" \
+      "WITH u AS (UPDATE context_snapshots cs SET oracle_snapshot = r.line -> 'oracle_snapshot'
+                  FROM strip_restore r WHERE cs.id = r.line ->> 'id' RETURNING 1)
+       SELECT (SELECT count(*) FROM u) || ' ' || (SELECT count(*) FROM strip_restore);" \
+      "COMMIT;"
+  } | q
+}
+
 if [ -n "$RESTORE" ]; then
   [[ "$RESTORE" =~ ^[0-9TZ-]+\.jsonl\.gz$ ]] || die "RESTORE takes an archive object name, e.g. 20261201T120000Z-20261201T131502Z.jsonl.gz"
   archive_exists "$RESTORE" || die "no archive $(archive_uri "$RESTORE")"
@@ -122,16 +168,27 @@ if [ -n "$RESTORE" ]; then
     echo "DRY RUN: would restore $(archive_get "$RESTORE" | gunzip | wc -l) rows from $(archive_uri "$RESTORE"). Set APPLY=1."
     exit 0
   fi
-  # Raw lines in, one jsonb each: CSV with quote/delimiter bytes that JSON text never contains.
-  {
-    printf '%s\n' "CREATE TEMP TABLE strip_restore (line jsonb);" \
-      "COPY strip_restore FROM STDIN WITH (FORMAT csv, QUOTE E'\\x01', DELIMITER E'\\x02');"
-    archive_get "$RESTORE" | gunzip
-    printf '%s\n' '\.' \
-      "WITH u AS (UPDATE context_snapshots cs SET oracle_snapshot = r.line -> 'oracle_snapshot'
-                  FROM strip_restore r WHERE cs.id = r.line ->> 'id' RETURNING 1)
-       SELECT '   restored ' || (SELECT count(*) FROM u) || ' of ' || (SELECT count(*) FROM strip_restore) || ' rows';"
-  } | q
+  check_disk
+  RESTORE_TMP=$(mktemp -d "${TMPDIR:-/tmp}/strip-restore.XXXXXX")
+  trap 'rm -rf "$RESTORE_TMP"' EXIT
+  RESTORE_FAILED="$RESTORE_TMP/failed"
+  { declare -f q die check_disk restore_chunk restore_chunk_sql; echo restore_chunk; } > "$RESTORE_TMP/chunk.sh"
+  export DB_CONTAINER DB_USER DB_NAME CUTOFF TEMP_FILE_LIMIT MIN_FREE_GB RESTORE_FAILED
+  # awk pipes each BATCH lines into its own bash, and close() waits for that bash: one chunk at a
+  # time, in order, stopping at the first failure. Not split --filter: uutils split (CI's
+  # ubuntu-26.04, and Ubuntu's default from 26.04) runs the filters concurrently.
+  if counts=$(archive_get "$RESTORE" | gunzip | awk -v n="$BATCH" -v cmd="bash '$RESTORE_TMP/chunk.sh'" '
+                { print | cmd }
+                NR % n == 0 && close(cmd) != 0 { bad = 1; exit 1 }
+                END { if (!bad && NR % n != 0 && close(cmd) != 0) exit 1 }') \
+     && [ ! -e "$RESTORE_FAILED" ]; then
+    ok=1
+  else
+    ok=0
+  fi
+  read -r RESTORED TOTAL <<<"$(awk '{ r += $1; t += $2 } END { print r + 0, t + 0 }' <<<"$counts")"
+  [ "$ok" = 1 ] || die "restore stopped at a failed chunk, after restoring $RESTORED rows; running it again is safe"
+  echo "   restored $RESTORED of $TOTAL rows"
   echo "✅ restored from $(archive_uri "$RESTORE")"
   exit 0
 fi
@@ -231,16 +288,27 @@ SQL
   else
     NAME="$RUN_ID-$(date -u +%Y%m%dT%H%M%SZ).jsonl.gz"
     archive_exists "$NAME" && die "$(archive_uri "$NAME") already exists; not overwriting it"
-    # jsonb prints the shortest key first, so every line starts with {"id": "...". Each line is
-    # one blob (MBs on prod); only gzip, cut and GNU sed ever see it whole.
-    {
-      printf '%s\n' "CREATE TEMP TABLE strip_ids (id text PRIMARY KEY);" "COPY strip_ids FROM STDIN;"
-      cut -f1 "$LIST"
-      printf '%s\n' '\.' '\set FETCH_COUNT 100' \
-        "SELECT jsonb_build_object('id', cs.id, 'predictionId', cs.\"predictionId\", 'createdAt', cs.\"createdAt\",
-                                   'kind', cs.kind, 'oracle_snapshot', cs.oracle_snapshot)::text
-         FROM context_snapshots cs JOIN strip_ids USING (id) ORDER BY cs.\"createdAt\", cs.id;"
-    } | q | gzip | archive_put "$NAME"
+    rm -f "$STATE"/chunk.*
+    cut -f1 "$LIST" | split -l "$BATCH" -d -a 5 - "$STATE/chunk."
+    check_disk
+    # One COPY per chunk of ids, by primary key and never ORDER BY (see "Disk" above). COPY TO
+    # streams rows to psql and on to gzip; a SELECT would sit in psql's memory, and psql's
+    # FETCH_COUNT cursor spills each fetch past work_mem to pgsql_tmp. CSV with quote/delimiter
+    # bytes that JSON text never contains writes each line raw, as RESTORE reads it. jsonb prints
+    # the shortest key first, so every line starts with {"id": "...". Each line is one blob (MBs
+    # on prod); only gzip, cut and GNU sed ever see it whole. Inside `if !` set -e is off, hence
+    # the explicit `|| die`s.
+    if ! for f in "$STATE"/chunk.*; do
+           check_disk
+           q -v ids="{$(paste -sd, "$f")}" <<'SQL' || die "archive query failed on $(basename "$f")"
+COPY (SELECT jsonb_build_object('id', cs.id, 'predictionId', cs."predictionId", 'createdAt', cs."createdAt",
+                                'kind', cs.kind, 'oracle_snapshot', cs.oracle_snapshot)::text
+      FROM context_snapshots cs WHERE cs.id = ANY (:'ids'::text[]))
+  TO STDOUT WITH (FORMAT csv, QUOTE E'\x01', DELIMITER E'\x02');
+SQL
+         done | gzip | archive_put "$NAME"; then
+      die "archiving failed: $(archive_uri "$NAME") is incomplete, not an archive (leave it). Nothing was stripped."
+    fi
     archive_get "$NAME" | gunzip | sed -n 's/^{"id": "\([^"]*\)".*/\1/p' | LC_ALL=C sort > "$STATE/archived.ids"
     cut -f1 "$LIST" | LC_ALL=C sort > "$STATE/listed.ids"
     cmp -s "$STATE/archived.ids" "$STATE/listed.ids" \
@@ -264,15 +332,18 @@ if [ "$ROWS" -gt 0 ]; then
   for f in "$STATE"/batch.*; do
     name=$(basename "$f")
     grep -qx "$name" "$STATE/batches.done" && continue
+    check_disk
     values=$(awk -F'\t' '{ printf "%s('\''%s'\'','\''%s'\'')", (NR > 1 ? "," : ""), $1, $2 }' "$f")
     out=$(q -v values="$values" <<SQL
 BEGIN;
 $MIRROR_FN
 CREATE TEMP TABLE strip_batch (id text PRIMARY KEY, h text NOT NULL) ON COMMIT DROP;
 INSERT INTO strip_batch VALUES :values;
+ANALYZE strip_batch;
 SELECT count(*) FROM (SELECT 1 FROM context_snapshots cs JOIN strip_batch b ON b.id = cs.id FOR UPDATE OF cs) locked \\g /dev/null
 CREATE TEMP TABLE strip_before ON COMMIT DROP AS
   SELECT cs.id, pg_temp.mirror_md5(cs) AS m FROM context_snapshots cs JOIN strip_batch b ON b.id = cs.id;
+ANALYZE strip_before;
 WITH u AS (
   UPDATE context_snapshots cs SET oracle_snapshot = cs.oracle_snapshot - 'sources'
   FROM strip_batch b
