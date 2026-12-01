@@ -251,6 +251,32 @@ before `CUTOFF` that a newer row has superseded. It keeps the newest non-empty p
 `deploy.yml` ships the script to `~/app/scripts` on prod and staging. The prod instance role
 may write the whole bucket (checked live on 2026-12-01). The script's header lists the steps.
 
+**It runs daily on prod** at 10:00 UTC, midway between the 04:00 and 16:00 backups
+(`terraform/snapshot_strip_schedule.tf`, EventBridge Scheduler → SSM, since v1.93.5). The run uses
+`APPLY=1 STRIP_NOTIFY=1`, with no `VACUUM FULL`: plain `VACUUM` lets the table reuse the space
+it frees. Each run should archive a few hundred rows in a few minutes. That is an estimate: the
+2026-12-01 average blob gives 80–160 MB a day in S3, but pools grow, so check it against the
+first archives. How you hear about it:
+
+- a failure posts `[production] Snapshot strip FAILED` with the reason to the **clean**
+  Telegram channel;
+- a finished run posts one `🧹 Snapshot strip:` line to the **noisy** channel;
+- a held backup lock at 10:00 is a failure, not a skip, because no backup should be running then;
+- `watchdog.yml` posts to clean when the newest archive under
+  `archive/context-snapshot-sources/` is more than 3 days old. That catches a schedule that never
+  fires.
+
+Some failures send no alert, because the script never sees them:
+
+- a failure in the SSM wrapper lines (the version check, the copy);
+- SSM killing the run at its 3 h limit.
+
+The watchdog catches these only once the newest archive is 3 days old. A kill after the archive
+step even leaves a fresh archive, so the watchdog stays quiet. The SSM history shows all of them.
+Find past runs in the SSM command history under the comment `Daily snapshot strip`. Archives are
+kept indefinitely (Mark, 2026-12-02). The estimate is $1–1.5 a month of S3 after a year.
+Measure it again once real daily archives exist.
+
 What it guarantees:
 
 - **The mirrors survive.** It aborts unless migration `20261201120000` (the trigger guard) is
@@ -284,11 +310,15 @@ What it guarantees:
 | `BATCH` | `500` | ids per archive `COPY`, rows per strip transaction and per restore transaction |
 | `TEMP_FILE_LIMIT` | `1GB` | `temp_file_limit` for every session (needs a superuser role, as prod's is) |
 | `MIN_FREE_GB` | `5` | stop before any chunk when Postgres' volume has less free |
-| `STATE_ROOT` | `$HOME/strip-runs` | per-run id lists and progress. Re-running with the same `CUTOFF` resumes |
+| `STATE_ROOT` | `$HOME/strip-runs` | per-run id lists and progress. Re-running with the same `CUTOFF` resumes. Run dirs older than 14 days are pruned (the schedule uses `/root/strip-runs`) |
+| `STRIP_NOTIFY` | `0` | `1` (the schedule): Telegram on failure (clean) and on success (noisy), and a held lock fails instead of skipping. Credentials from `~/app/.env` |
 | `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`). Set but empty is refused, so an unfilled `RESTORE=$NAME` can't turn into a fresh strip |
 | `DB_CONTAINER` / `DB_NAME` / `S3_BACKUP_BUCKET` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` / `daatan-db-backups-staging-272007598366` |
 
-**The one-off backfill (Mark runs it).** Before you start:
+**The one-off backfill.** Done on 2026-12-01: 38,233 rows archived (6.74 GB) and stripped in
+3 h 39 min. `context_snapshots` went from 16 GB to 1154 MB and the database from 16 GB to
+1507 MB. The steps below stay as the procedure for any large manual run, such as a catch-up
+after the schedule was off for weeks. Before you start:
 
 - The release with migration `20261201120000` must be live, and its pre-migrate dump already
   deleted. That dump (~7 GB) does not take the backup lock, so tag that release outside

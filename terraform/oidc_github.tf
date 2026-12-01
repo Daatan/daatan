@@ -260,7 +260,9 @@ resource "aws_iam_role_policy" "github_actions_backup_freshness" {
         Action   = ["s3:ListBucket"]
         Resource = aws_s3_bucket.backups.arn
         Condition = {
-          StringLike = { "s3:prefix" = ["backups/*"] }
+          # archive/context-snapshot-sources/: watchdog.yml's snapshot-strip
+          # archive freshness check (snapshot_strip_schedule.tf, daatan#2434).
+          StringLike = { "s3:prefix" = ["backups/*", "archive/context-snapshot-sources/*"] }
         }
       }
     ]

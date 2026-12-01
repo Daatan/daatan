@@ -608,3 +608,85 @@ jobs:
         with:
           path: /tmp/backup-freshness-alerted
           key: ${{ steps.backup_fresh.outputs.alert_key }}
+
+      # Snapshot-strip archive freshness (daatan#2434). The daily strip
+      # (terraform/snapshot_strip_schedule.tf, 10:00 UTC) alerts on its own
+      # failures from the box; this catches it never running at all (schedule
+      # disabled, SSM agent down, an old script on the box). Hundreds of pooled
+      # snapshots land a day, so 3 days with no new archive means either the
+      # strip isn't running or the Oracul wrote no pools: worth a look either
+      # way. One alert per stale newest archive, as for backups above.
+      - name: Check snapshot-strip archive freshness
+        id: strip_fresh
+        env:
+          BUCKET: daatan-db-backups-272007598366
+          PREFIX: archive/context-snapshot-sources/
+          MAX_AGE_HOURS: 72
+        run: |
+          NOW=$(date -u +%s)
+          # JSON, not text: with --output text the CLI applies --query to each
+          # 1000-key page, and a daily archive passes 1000 keys in ~2.7 years.
+          if ! NEWEST=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" \
+                --query 'sort_by(Contents || `[]`, &LastModified)[-1].[Key, LastModified]' \
+                --output json 2>/tmp/strip_s3_err.txt | jq -r 'if . == null then "None None" else join(" ") end'); then
+            ERR=$(head -c 200 /tmp/strip_s3_err.txt | tr '\n' ' ')
+            echo "::warning::Could not list s3://$BUCKET/$PREFIX: $ERR"
+            {
+              echo "state=error"
+              echo "alert_key=strip-freshness-error-$(date -u +%Y%m%d)"
+              echo "detail=$ERR"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          read -r KEY MODIFIED <<< "$NEWEST"
+          if [[ -z "$KEY" || "$KEY" == "None" ]]; then
+            AGE_H=999
+          else
+            AGE_H=$(( (NOW - $(date -u -d "$MODIFIED" +%s)) / 3600 ))
+          fi
+          echo "Newest strip archive: ${KEY:-none} ($MODIFIED), age ${AGE_H} h (limit $MAX_AGE_HOURS h)"
+          if [ "$AGE_H" -ge "$MAX_AGE_HOURS" ]; then
+            {
+              echo "state=stale"
+              echo "alert_key=strip-freshness-stale-${KEY//\//_}"
+              echo "detail=${KEY##*/} is ${AGE_H} h old"
+            } >> "$GITHUB_OUTPUT"
+          else
+            echo "state=fresh" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore strip-freshness alert marker
+        if: steps.strip_fresh.outputs.state == 'stale' || steps.strip_fresh.outputs.state == 'error'
+        id: strip_fresh_cache
+        uses: actions/cache/restore@v6
+        with:
+          path: /tmp/strip-freshness-alerted
+          key: ${{ steps.strip_fresh.outputs.alert_key }}
+
+      - name: Alert via Telegram (strip freshness)
+        if: (steps.strip_fresh.outputs.state == 'stale' || steps.strip_fresh.outputs.state == 'error') && steps.strip_fresh_cache.outputs.cache-hit != 'true'
+        env:
+          STATE: ${{ steps.strip_fresh.outputs.state }}
+          DETAIL: ${{ steps.strip_fresh.outputs.detail }}
+        run: |
+          if [ "$STATE" = stale ]; then
+            CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
+            CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
+            MSG=$(printf '🚨 <b>[production] Snapshot strip: no new archive for 3 days</b>\nNewest: %s\nExpected daily (10:00 UTC). Check the EventBridge schedule daatan-prod-snapshot-strip and the SSM command history (comment "Daily snapshot strip").' "$DETAIL")
+          else
+            CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
+            MSG=$(printf '⚠️ <b>Snapshot-strip freshness check could not list the archive prefix</b>\n%s' "$DETAIL")
+          fi
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            --data-urlencode "chat_id=$CHAT_ID" \
+            --data-urlencode "text=$MSG" \
+            -d "parse_mode=HTML" \
+            -d "disable_web_page_preview=true"
+          mkdir -p /tmp/strip-freshness-alerted && date -u > /tmp/strip-freshness-alerted/at
+
+      - name: Save strip-freshness alert marker
+        if: (steps.strip_fresh.outputs.state == 'stale' || steps.strip_fresh.outputs.state == 'error') && steps.strip_fresh_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: /tmp/strip-freshness-alerted
+          key: ${{ steps.strip_fresh.outputs.alert_key }}
