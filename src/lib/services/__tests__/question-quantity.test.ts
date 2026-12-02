@@ -108,6 +108,11 @@ describe('parseQuestionQuantity — edge cases', () => {
     ['Israel will win at least 4 of the seven.', 'k_of_n'],
     ['The number of registered voters will exceed 7 million by 2027.', { comparator: '>', value: 7, unit: 'million registered voters' }],
     ['Exports will exceed 25,000 by 2027.', 'no_unit'],
+    // daatan#2440: the noun after a postfix comparator.
+    ['The app will have 1,000 or more users by June 2027.', { comparator: '>=', value: 1000, unit: 'users' }],
+    ['The party will win 5 or fewer seats in the next election.', { comparator: '<=', value: 5, unit: 'seats' }],
+    ['The team will score 10 or more by 2027.', 'no_unit'],
+    ['The app will not have 1,000 or more users by June 2027.', 'negated'],
   ])('%s', (question, expected) => {
     const parsed = parseQuestionQuantity(question)
     if (typeof expected === 'string') expect(parsed).toEqual({ quantity: null, reason: expected })
