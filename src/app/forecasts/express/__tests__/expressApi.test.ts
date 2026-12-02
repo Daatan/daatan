@@ -69,13 +69,27 @@ describe('streamExpressDraft', () => {
     expect(result.ok).toBe(true)
   })
 
-  it('splits each chunk on its own: a line split across chunks is logged and skipped, like one that is not JSON', async () => {
+  it('holds a line split across chunks until its newline arrives (#2427); a line that is not JSON is logged and skipped', async () => {
     const done = line({ stage: 'complete', data: draft })
     const { result, events } = await run(chunks(done.slice(0, 30), done.slice(30) + 'not json\n' + line({ stage: 'analyzing' })))
-    expect(events).toEqual([{ stage: 'analyzing' }])
-    expect(logError).toHaveBeenCalledTimes(3)
+    expect(events).toEqual([{ stage: 'complete', data: draft }, { stage: 'analyzing' }])
+    expect(logError).toHaveBeenCalledTimes(1)
     expect(logError).toHaveBeenCalledWith({ err: expect.any(SyntaxError) }, 'Failed to parse stream data')
     expect(result.ok).toBe(true)
+  })
+
+  it('keeps a character whose bytes are split between chunks, and reads a last line with no newline', async () => {
+    const bytes = new TextEncoder().encode(line({ stage: 'searching', data: { message: 'מחפש מקורות' } }) + JSON.stringify({ stage: 'analyzing' }))
+    const cut = bytes.indexOf(0xd7) + 1 // inside the first two-byte Hebrew letter
+    const { events } = await run(new Response(new ReadableStream({
+      start(c) {
+        c.enqueue(bytes.slice(0, cut))
+        c.enqueue(bytes.slice(cut))
+        c.close()
+      },
+    })))
+    expect(events).toEqual([{ stage: 'searching', data: { message: 'מחפש מקורות' } }, { stage: 'analyzing' }])
+    expect(logError).not.toHaveBeenCalled()
   })
 
   it('a throw from onEvent is logged the same way; later lines still arrive', async () => {

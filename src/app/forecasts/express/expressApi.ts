@@ -58,10 +58,11 @@ const postJson = (url: string, body: unknown, signal?: AbortSignal) =>
 
 /**
  * Streams a draft from the user's input. `onEvent` runs for each line as it arrives
- * (the flow starts the market lookup from `complete`). The stream is split into lines
- * one chunk at a time: a line split across chunks fails to parse and is logged and
- * skipped, like one that is not JSON. A throw from `onEvent` is logged the same way.
- * The route closes the stream after `complete` or `error`.
+ * (the flow starts the market lookup from `complete`). A line split across chunks is
+ * held until its newline arrives (#2427), and the bytes are decoded as a stream, so a
+ * character split between chunks survives too. A line that is not JSON is logged and
+ * skipped; a throw from `onEvent` is logged the same way. The route closes the stream
+ * after `complete` or `error`.
  */
 export async function streamExpressDraft(
   input: { userInput: string; skipSources: boolean },
@@ -76,21 +77,24 @@ export async function streamExpressDraft(
     const decoder = new TextDecoder()
     if (!reader) return fail({ kind: 'no_body' as const })
 
+    const emit = (line: string) => {
+      if (!line.trim()) return
+      try {
+        onEvent(JSON.parse(line))
+      } catch (e) {
+        log.error({ err: e }, 'Failed to parse stream data')
+      }
+    }
+    let pending = ''
     while (true) {
       const { done, value } = await reader.read()
       if (done) break
 
-      const chunk = decoder.decode(value)
-      const lines = chunk.split('\n').filter(line => line.trim())
-
-      for (const line of lines) {
-        try {
-          onEvent(JSON.parse(line))
-        } catch (e) {
-          log.error({ err: e }, 'Failed to parse stream data')
-        }
-      }
+      const lines = (pending + decoder.decode(value, { stream: true })).split('\n')
+      pending = lines.pop() ?? ''
+      lines.forEach(emit)
     }
+    emit(pending + decoder.decode())
     return { ok: true, data: null }
   } catch (cause) {
     return requestError(cause)
