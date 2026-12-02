@@ -59,7 +59,7 @@ trap on_exit EXIT
 
 echo "📦 Starting DB backup at $TIMESTAMP"
 
-# Size of the newest existing backup, the baseline for the sanity check below.
+# Size of the newest existing backup, only for the log line below.
 PREV_BYTES=$(aws s3 ls "s3://${S3_BUCKET}/backups/" | sort | tail -1 | awk '{print $3}')
 PREV_BYTES=${PREV_BYTES:-0}
 
@@ -73,13 +73,26 @@ UPLOAD_STARTED=1
 docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" "$DB_NAME" | gzip \
   | aws s3 cp --no-progress - "s3://${S3_BUCKET}/${S3_KEY}"
 
-# A dump that errored early still gzips to a small valid file. Same rule as the
-# pre-migrate dump in blue-green-deploy.sh: under 256 KiB, or under half the previous
-# backup, means something is missing — not that the data shrank.
+# A dump that errored early still gzips to a small valid file: under 256 KiB means
+# something is missing.
 BYTES=$(aws s3api head-object --bucket "$S3_BUCKET" --key "$S3_KEY" --query ContentLength --output text)
-if [ "$BYTES" -lt 262144 ] || [ "$BYTES" -lt $(( PREV_BYTES / 2 )) ]; then
+if [ "$BYTES" -lt 262144 ]; then
   echo "❌ Uploaded dump is $BYTES bytes (previous backup: $PREV_BYTES) — treating it as incomplete"
   exit 1
+fi
+# pg_dump writes this comment at the very end, only once the whole database is out.
+# Reading the object back from S3 also proves the stored gzip decompresses. This
+# replaced "under half the previous backup": size can't tell a cut-off dump from a
+# database that shrank, and the daily snapshot strip (daatan#2434) took the dump from
+# 7.3 GB to 0.7 GB, so the 2026-12-02 04:00 backup was thrown away as incomplete.
+# Matched anywhere in the last 4 KiB: pg_dump 16.10+ adds a `\unrestrict` line after it.
+if ! aws s3 cp --no-progress "s3://${S3_BUCKET}/${S3_KEY}" - | gunzip | tail -c 4096 \
+     | grep -qF -- '-- PostgreSQL database dump complete'; then
+  echo "❌ Uploaded dump ($BYTES bytes) does not decompress to a complete pg_dump — treating it as incomplete"
+  exit 1
+fi
+if [ "$BYTES" -lt $(( PREV_BYTES / 2 )) ]; then
+  echo "ℹ️ Complete, but under half the previous backup ($PREV_BYTES bytes): expected after a snapshot strip"
 fi
 UPLOAD_STARTED=0
 echo "✅ Uploaded s3://${S3_BUCKET}/${S3_KEY} ($(( BYTES / 1048576 )) MiB)"

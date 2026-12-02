@@ -498,7 +498,7 @@ else
 
     mapfile -t OLD_DUMPS < <(ls -1t "$DUMP_DIR"/*.sql.gz 2>/dev/null || true)
     # Size baseline from the newest dump, read BEFORE pruning: with DUMP_KEEP=1 the prune
-    # removes every old dump, and the free-space and truncation checks below need it.
+    # removes every old dump, and the free-space check below needs it.
     PREV_BYTES=$( [ ${#OLD_DUMPS[@]} -gt 0 ] && stat -c %s "${OLD_DUMPS[0]}" || echo 0)
     # Keep DUMP_KEEP dumps in total: prune to DUMP_KEEP-1 before writing the new one.
     for old in "${OLD_DUMPS[@]:$((DUMP_KEEP > 0 ? DUMP_KEEP - 1 : 0))}"; do
@@ -520,11 +520,18 @@ else
         abort_before_migrate "pg_dump failed"
     fi
     DUMP_BYTES=$(stat -c %s "$DUMP_FILE.part")
-    # An empty or errored dump gzips to well under 256 KiB; a real one is MBs. A dump
-    # under half the previous one means something is missing, not that data shrank.
-    if [ "$DUMP_BYTES" -lt 262144 ] || [ "$DUMP_BYTES" -lt $(( PREV_BYTES / 2 )) ]; then
+    # An empty or errored dump gzips to well under 256 KiB; a real one is MBs. Past that,
+    # completeness is pg_dump's closing comment, not the size: the daily snapshot strip
+    # (daatan#2434) legitimately shrinks the DB, so "under half the previous dump" would
+    # abort a deploy over a dump that is fine. Same check as backup-db.sh.
+    if [ "$DUMP_BYTES" -lt 262144 ]; then
         rm -f "$DUMP_FILE.part"
         abort_before_migrate "Dump is suspiciously small ($DUMP_BYTES bytes; previous $PREV_BYTES)"
+    fi
+    if ! ( set -o pipefail
+           gunzip -c "$DUMP_FILE.part" | tail -c 4096 | grep -qF -- '-- PostgreSQL database dump complete' ); then
+        rm -f "$DUMP_FILE.part"
+        abort_before_migrate "Dump ($DUMP_BYTES bytes) does not decompress to a complete pg_dump"
     fi
     mv "$DUMP_FILE.part" "$DUMP_FILE"
     echo "✅ Pre-migrate dump: $(basename "$DUMP_FILE") ($((DUMP_BYTES / 1048576)) MiB, $(( $(date +%s) - DUMP_START ))s)"
