@@ -247,13 +247,20 @@ export function parseQuestionQuantity(question: string): QuestionQuantityParse {
     } else {
       const u = unitAfter(afterNumber, currency)
       consumed = u.consumed
-      const first = u.unit.split(' ')[0]?.toLowerCase() ?? ''
+      let noun = u.unit
+      // "1,000 or more users" (#2440): the comparator sits between the number and its noun.
+      // `consumed` stays 0, so the comparator itself is still read below.
+      if (noun === '' && currency === null) {
+        const postfixMatch = POSTFIX_COMPARATORS.map(([re]) => re.exec(afterNumber)).find((pm) => pm !== null)
+        if (postfixMatch) noun = unitAfter(afterNumber.slice(postfixMatch[0].length), null).unit
+      }
+      const first = noun.split(' ')[0]?.toLowerCase() ?? ''
       if (currency) {
-        unit = u.unit ? `${currency} ${u.unit}` : currency
+        unit = noun ? `${currency} ${noun}` : currency
       } else if (CURRENCY_WORDS[first]) {
-        unit = [CURRENCY_WORDS[first], ...u.unit.split(' ').slice(1)].join(' ')
+        unit = [CURRENCY_WORDS[first], ...noun.split(' ').slice(1)].join(' ')
       } else {
-        unit = u.unit
+        unit = noun
       }
       // A bar with no unit of its own measures the noun the sentence already named.
       if (unit === '') unit = verbOf?.[1] ?? countedSubject(before) ?? ''
