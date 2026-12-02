@@ -372,14 +372,14 @@ unreachable) dumps first:
   The default was 2 until daatan#2421: two dumps (~11 GB) plus the full-size restore check
   filled the 58 GB root disk to 100% on 2026-12-01. The disk alarm fires at 85%, so raise
   the count only when the disk has room for it. Older restore points live in the S3 backups.
-  The size checks below use the newest dump on disk, read before pruning. When no dump is on
-  disk (the first migrating deploy after a manual cleanup), the free-space check falls back
-  to 3 GiB and the truncation check only enforces the 256 KiB floor.
+  The free-space check below uses the newest dump on disk, read before pruning. When no dump
+  is on disk (the first migrating deploy after a manual cleanup), it falls back to 3 GiB.
 - **Abort, before migrating or swapping traffic, when:** the postgres container can't be
   found; free disk is under twice the previous dump (3 GiB if there is none); `pg_dump`
-  exits non-zero; or the result is under 256 KiB or under half the previous dump. The
-  half-size guard can trip after a legitimately large data deletion — delete the older
-  dumps in the directory and redeploy.
+  exits non-zero; the result is under 256 KiB; or it does not decompress to pg_dump's
+  closing `-- PostgreSQL database dump complete` comment. Size alone no longer counts: until
+  v1.93.7 a dump under half the previous one also aborted, which the daily snapshot strip
+  (daatan#2434) would trip on a dump that was fine.
 - **Cost:** the status check is one short container run (seconds). The dump itself only
   happens on migration deploys; on prod it took about 9.5 min in v1.66.38 and grows with
   the DB. It runs inside the 25 min wait in `.github/actions/ssm-deploy`. If a deploy
@@ -549,7 +549,11 @@ kept, and every backup is restore-verified in a throwaway, memory-capped contain
 - **Streamed, nothing staged on disk.** `backup-db.sh` pipes `pg_dump | gzip | aws s3 cp -`
   straight to S3 (daatan#2168: staging the ~4 GB dump in `/tmp` failed every backup for ~42 h
   once the root disk filled). A failed `pg_dump` fails the run and the partial object is
-  removed; so is a result under 256 KiB or under half the newest existing backup.
+  removed; so is a result under 256 KiB, or one that, read back from S3, does not decompress to
+  pg_dump's closing `-- PostgreSQL database dump complete` comment. Until v1.93.7 the check was
+  "under half the newest existing backup" instead. After the 2026-12-01 snapshot strip
+  (daatan#2434) took the dump from 7.3 GB to 0.7 GB, that rule threw away the 2026-12-02 04:00
+  backup as incomplete. The deleted object stays as a noncurrent version under Object Lock.
   `backup.yml` waits up to 25 min for the dump and 55 min for the restore verification, and
   fails if either runs out. Each wait runs on its own 60-min AWS session: the job re-assumes
   the role before the verify step, because the role's `MaxSessionDuration` is 3600 s and the
