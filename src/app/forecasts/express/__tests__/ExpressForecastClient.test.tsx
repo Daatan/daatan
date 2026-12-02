@@ -1583,21 +1583,18 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     expect(mockRouter.push).not.toHaveBeenCalled()
   })
 
-  // Pins current behaviour: each chunk is split into lines on its own, so a line that
-  // straddles two chunks is dropped (logged), and the next whole line still lands.
-  it('a stream line split across chunks is dropped; later lines still land', async () => {
+  it('a stream line split across chunks still lands (#2427)', async () => {
     const line = (e: unknown) => JSON.stringify(e) + '\n'
     const done = line({ stage: 'complete', data: draft })
     fakeFetch({ [GENERATE]: [() => new Response(new ReadableStream({
       start(c) {
         c.enqueue(new TextEncoder().encode(done.slice(0, 40)))
-        c.enqueue(new TextEncoder().encode(done.slice(40) + line({ stage: 'searching', data: { message: 'Searching far and wide' } })))
+        c.enqueue(new TextEncoder().encode(done.slice(40)))
         c.close()
       },
     }), { status: 200 })] })
     renderWithIntl(<ExpressForecastClient userId="u" />)
     await generate()
-    expect(await screen.findByText('Searching far and wide')).toBeInTheDocument()
-    expect(screen.queryByText(draft.claimText)).not.toBeInTheDocument()
+    expect(await screen.findByText(draft.claimText)).toBeInTheDocument()
   })
 })
