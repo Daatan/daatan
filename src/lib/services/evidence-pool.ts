@@ -776,6 +776,7 @@ const POOL_RECOMPUTE_SELECT = {
   source: true,
   title: true,
   publishedDate: true,
+  publishedDateSource: true,
   personId: true,
   personName: true,
   outletId: true,
@@ -1281,6 +1282,14 @@ export async function recomputeFromPool(
           // move the number.
           url: a.url,
           outlet: a.outletName,
+          source_id: a.source ?? a.outletId ?? undefined,
+          evidence_class: a.evidenceClass ?? undefined,
+          fact_signal: a.factSignal ?? undefined,
+          event_actors: a.eventActors ?? undefined,
+          event_target: a.eventTarget ?? undefined,
+          is_occurrence: a.isOccurrence ?? undefined,
+          verified: a.verified ?? undefined,
+          published_date_source: a.publishedDateSource ?? undefined,
         })),
         // The claim being recomputed — the gate is the first rule that is
         // semantic rather than arithmetic, so without it retro skips with

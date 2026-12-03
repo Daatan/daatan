@@ -109,6 +109,10 @@ const articleItemSchema = z.object({
   personName: z.string().nullable().optional(),
   outletName: z.string().nullable().optional(),
   author: z.string().nullable().optional(),
+  /** Optional frozen Titan v2 1024-d embedding forwarded by news-indexer when
+   *  PUSH_INCLUDE_EMBEDDING=true. Accepted here so enabling the flag never 400s
+   *  while persistence format (halfvec vs burst_cluster_id) is finalized. */
+  embedding: z.array(z.number()).length(1024).nullable().optional(),
 })
 
 // Accepts two shapes:

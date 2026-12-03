@@ -960,6 +960,40 @@ describe('recomputeFromPool', () => {
       expect(out?.mean).toBe(AGGREGATE.mean)
     })
   })
+
+  it('forwards persisted metadata and shadow fields to /pool/aggregate', async () => {
+    findMany.mockResolvedValue([
+      poolArticle({
+        id: 'art-wire',
+        source: 'reuters.com',
+        outletId: 'outlet-1',
+        publishedDate: '2026-07-23T14:30:00Z',
+        publishedDateSource: 'feed',
+        evidenceClass: 'reported_fact',
+        factSignal: 0.75,
+        eventActors: 'Central Bank',
+        eventTarget: 'Interest Rate',
+        isOccurrence: true,
+        verified: true,
+      }),
+    ] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => AGGREGATE } as never)
+
+    await recomputeFromPool('pred-1', null, null)
+
+    const body = JSON.parse(mockOraculFetch.mock.calls[0][2]?.body as string)
+    expect(body.sources[0]).toMatchObject({
+      published_date: '2026-07-23T14:30:00Z',
+      published_date_source: 'feed',
+      source_id: 'reuters.com',
+      evidence_class: 'reported_fact',
+      fact_signal: 0.75,
+      event_actors: 'Central Bank',
+      event_target: 'Interest Rate',
+      is_occurrence: true,
+      verified: true,
+    })
+  })
 })
 
 describe('pushCredibilityFeedback', () => {
