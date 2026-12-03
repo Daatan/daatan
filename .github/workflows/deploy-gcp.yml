@@ -1,0 +1,254 @@
+name: Deploy to Google Cloud (rehearsal)
+
+# Daatan/platform#71: deploy the daatan app to the `daatan-staging` VM on Google Compute
+# Engine. Manual only, and additive: deploy.yml (AWS) is untouched and still deploys
+# staging.daatan.com on every merge. Public DNS keeps pointing at AWS until the drain, so the
+# deploy is verified on the VM itself (infra/gcp/vm-bootstrap.sh pins the hostnames to
+# 127.0.0.1 there). Runbook and what is not covered yet: docs/GCP_MIGRATION.md.
+#
+# Images are built here and pushed to Artifact Registry rather than copied from ECR: a copy
+# would need AWS credentials in the path that is meant to leave AWS. The build reads the
+# BuildKit cache deploy.yml's app build writes (cache-from only; one writer per scope).
+#
+# Every job that authenticates declares `environment: staging`: the Workload Identity
+# provider admits main, v* tags, or a staging/production environment, so this also lets a
+# branch be dispatched. No AWS credentials are used anywhere in this workflow.
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: 'Target environment (staging only until the GCP rehearsal is signed off)'
+        required: true
+        default: staging
+        type: choice
+        options:
+          - staging
+      stop_after_minutes:
+        description: 'Power the VM off this many minutes after a successful deploy (0 = leave it to the nightly 03:00 UTC stop)'
+        required: false
+        default: '0'
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  GCP_PROJECT: daatan
+  GCP_ZONE: europe-west3-a
+  AR_REPO: europe-west3-docker.pkg.dev/daatan/daatan
+  WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+  WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
+
+concurrency:
+  group: deploy-gcp-${{ inputs.environment }}
+  cancel-in-progress: false
+
+jobs:
+  build-app-image:
+    name: Build & Push App Image (Artifact Registry)
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: App version
+        id: version
+        run: echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Docker credentials for Artifact Registry
+        run: gcloud auth configure-docker "${AR_REPO%%/*}" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+
+      # Build args match deploy.yml's build-app-image, so this is the same image ECR gets.
+      - name: Build and push to Artifact Registry
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          tags: ${{ env.AR_REPO }}/daatan-app:sha-${{ github.sha }}
+          cache-from: type=gha
+          build-args: |
+            NEXT_PUBLIC_APP_VERSION=${{ steps.version.outputs.version }}
+            GIT_COMMIT=${{ github.sha }}
+            DATABASE_URL=postgresql://placeholder
+            NEXTAUTH_URL=https://daatan.com
+            NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+
+  build-migrations-image:
+    name: Build & Push Migrations Image (Artifact Registry)
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      digest: ${{ steps.push.outputs.digest }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: App version
+        id: version
+        run: echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Docker credentials for Artifact Registry
+        run: gcloud auth configure-docker "${AR_REPO%%/*}" --quiet
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          cleanup: false
+
+      - name: Build and push migrations image to Artifact Registry
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          target: migrations
+          tags: ${{ env.AR_REPO }}/daatan-migrations:sha-${{ github.sha }}
+          cache-from: type=gha
+          build-args: |
+            NEXT_PUBLIC_APP_VERSION=${{ steps.version.outputs.version }}
+            GIT_COMMIT=${{ github.sha }}
+            DATABASE_URL=postgresql://placeholder
+            NEXTAUTH_URL=https://daatan.com
+            NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+
+  deploy:
+    name: Deploy to GCE (${{ inputs.environment }})
+    needs: [build-app-image, build-migrations-image]
+    runs-on: ubuntu-latest
+    environment: staging
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      VM: daatan-${{ inputs.environment }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate inputs
+        env:
+          STOP_AFTER: ${{ inputs.stop_after_minutes }}
+          APP_DIGEST: ${{ needs.build-app-image.outputs.digest }}
+          MIG_DIGEST: ${{ needs.build-migrations-image.outputs.digest }}
+          VERSION: ${{ needs.build-app-image.outputs.version }}
+        run: |
+          if [[ ! "$STOP_AFTER" =~ ^(0|[1-9][0-9]*)$ ]] || (( STOP_AFTER > 720 )); then
+            echo "::error::stop_after_minutes must be 0-720, got '$STOP_AFTER'"; exit 1
+          fi
+          [[ "$APP_DIGEST" =~ ^sha256:[0-9a-f]{64}$ && "$MIG_DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+            { echo "::error::unexpected image digests '$APP_DIGEST' / '$MIG_DIGEST'"; exit 1; }
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ||
+            { echo "::error::unexpected version '$VERSION'"; exit 1; }
+
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Start the VM if it is stopped
+        # Staging powers itself off nightly. Starting it needs compute.instances.start on the
+        # VM for gha-deploy (docs/GCP_MIGRATION.md); without it this fails with that message.
+        run: |
+          STATUS=$(gcloud compute instances describe "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --format 'value(status)')
+          echo "$VM is $STATUS"
+          case "$STATUS" in
+            RUNNING) ;;
+            TERMINATED|STOPPED|SUSPENDED)
+              if [[ "$STATUS" == SUSPENDED ]]; then VERB=resume; else VERB=start; fi
+              gcloud compute instances "$VERB" "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --quiet ||
+                { echo "::error::Could not $VERB $VM. gha-deploy needs compute.instances.$VERB on it (see docs/GCP_MIGRATION.md), or start it by hand."; exit 1; } ;;
+            *)
+              echo "::error::$VM is $STATUS; wait for it to settle and re-run."; exit 1 ;;
+          esac
+
+      - name: Wait for SSH over IAP
+        run: |
+          for i in $(seq 1 30); do
+            if gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
+                --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command true; then
+              exit 0
+            fi
+            echo "SSH not ready ($i/30)"; sleep 10
+          done
+          echo "::error::No SSH to $VM over IAP after 5 min"
+          exit 1
+
+      - name: Ship deploy files and deploy (IAP + OS Login)
+        # One session: the tarball arrives on stdin, then deploy-on-vm.sh runs as root with
+        # HOME=/home/ubuntu (as the SSM deploy does). gcloud returns the remote exit code.
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          STOP_AFTER: ${{ inputs.stop_after_minutes }}
+          APP_IMAGE: ${{ env.AR_REPO }}/daatan-app@${{ needs.build-app-image.outputs.digest }}
+          MIGRATIONS_IMAGE: ${{ env.AR_REPO }}/daatan-migrations@${{ needs.build-migrations-image.outputs.digest }}
+          VERSION: ${{ needs.build-app-image.outputs.version }}
+        run: |
+          DEPLOY_FILES=(
+            scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh
+            scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh
+            docker-compose.staging.yml docker-compose.staging.gcp.yml infra/nginx/nginx-staging-ssl.conf
+            infra/gcp/vm-bootstrap.sh infra/gcp/deploy-on-vm.sh
+          )
+          REMOTE="sudo mkdir -p /home/ubuntu/app"
+          REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
+          REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
+          REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
+          echo "Deploying v$VERSION ($GITHUB_SHA) to $VM"
+          tar -czf - "${DEPLOY_FILES[@]}" |
+            gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
+              --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command "$REMOTE"
+
+      - name: Summary
+        if: success()
+        env:
+          VERSION: ${{ needs.build-app-image.outputs.version }}
+        run: |
+          {
+            echo "### ✅ v$VERSION deployed to \`$VM\` (GCE)"
+            echo ""
+            echo "Public DNS still points at AWS; this was verified on the VM. Check it with:"
+            echo ""
+            echo "\`gcloud compute ssh $VM --zone $GCP_ZONE --tunnel-through-iap --command 'curl -s https://staging.daatan.com/api/health'\`"
+          } >> "$GITHUB_STEP_SUMMARY"

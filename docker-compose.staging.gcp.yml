@@ -1,0 +1,27 @@
+# Staging on Google Compute Engine (Daatan/platform#71): layered over docker-compose.staging.yml
+# by scripts/blue-green-deploy.sh when DEPLOY_PLATFORM=gcp. The box has no AWS credentials, so
+# the awslogs driver would fail every container start; logs go to Cloud Logging instead, as the
+# VM's service account. `!override` replaces the whole block: a plain merge would keep the
+# awslogs-* options, which gcplogs rejects.
+#
+#   docker compose -f docker-compose.staging.yml -f docker-compose.staging.gcp.yml config
+services:
+  nginx:
+    logging: !override
+      driver: gcplogs
+      options:
+        mode: non-blocking
+        max-buffer-size: 4m
+
+  # blue-green-deploy.sh starts this container with `docker run` from the local tag that
+  # infra/gcp/deploy-on-vm.sh pulls from Artifact Registry; this only keeps a stray
+  # `docker compose up` from reaching for ECR.
+  app-staging:
+    image: daatan-app:staging-latest
+
+  postgres-staging:
+    logging: !override
+      driver: gcplogs
+      options:
+        mode: non-blocking
+        max-buffer-size: 4m

@@ -1,0 +1,179 @@
+# Moving daatan from AWS to Google Cloud
+
+Tracking: Daatan/platform#71 (staging on GCE), under the AWS-exit umbrella. This page covers
+the daatan repo only: how its staging deploys to a Google Compute Engine VM today, and every
+place the app and its CI still depend on AWS.
+
+## Staging on GCE: how it deploys
+
+`.github/workflows/deploy-gcp.yml` is a manual (`workflow_dispatch`) rehearsal, separate from
+`deploy.yml`. AWS staging and production deploy exactly as before.
+
+1. **Build.** The app and migrations images are built from the dispatched commit and pushed to
+   Artifact Registry as `europe-west3-docker.pkg.dev/daatan/daatan/{daatan-app,daatan-migrations}:sha-<commit>`.
+   The build args are the same as `deploy.yml`'s, and so is the BuildKit cache (read only).
+   Nothing is copied from ECR, so the workflow needs no AWS credentials at all.
+2. **Authenticate.** GitHub OIDC is exchanged through Workload Identity Federation for the
+   `gha-deploy` service account. Every job declares `environment: staging`, which the
+   provider accepts from any branch.
+3. **Wake.** The VM is started if it is stopped. Staging powers itself off at 03:00 UTC.
+4. **Deploy over IAP + OS Login.** Port 22 is open only to IAP. One `gcloud compute ssh
+   --tunnel-through-iap` session unpacks the deploy files into `/home/ubuntu/app` and runs
+   `infra/gcp/deploy-on-vm.sh` as root. That script:
+   - runs `infra/gcp/vm-bootstrap.sh`, which is idempotent;
+   - reads `daatan-env-staging` from Secret Manager into `.env`;
+   - logs Docker in to Artifact Registry as the VM's service account;
+   - pulls both images by digest;
+   - migrates a brand-new database once;
+   - runs the existing `scripts/blue-green-deploy.sh staging` with `DEPLOY_PLATFORM=gcp`
+     (the opt-in seams below).
+
+`DEPLOY_PLATFORM=gcp` is opt-in. Unset, every script behaves exactly as it does on AWS. It
+changes three things:
+
+| Script | With `DEPLOY_PLATFORM=gcp` |
+|---|---|
+| `scripts/fetch-secrets.sh` | Reads Google Secret Manager. A failed read is fatal; on AWS it falls back to the old `.env` |
+| `scripts/blue-green-deploy.sh` | Layers `docker-compose.staging.gcp.yml` over the compose file (nginx and postgres log through `gcplogs`) and starts the app with `--log-driver gcplogs` |
+| `scripts/cleanup-docker-images.sh` | No change of its own. `IMAGE_REPO` selects the registry to prune |
+
+### Verifying while DNS still points at AWS
+
+`staging.daatan.com` keeps resolving to AWS until the drain. So `vm-bootstrap.sh` pins
+`staging.daatan.com` and `next.daatan.com` to `127.0.0.1` in the VM's `/etc/hosts`. The deploy's
+own checks then reach this VM's nginx: blue-green Phase 7 (`verify-health.sh`), Phase 8
+(`/api/auth/providers`), and the final `curl`. Containers use Docker DNS and still see public
+DNS.
+
+The first time, there is no Let's Encrypt certificate yet: HTTP-01 cannot be answered for a
+name that points elsewhere. `vm-bootstrap.sh` then writes a self-signed placeholder for each
+hostname, so nginx starts. Only this host trusts it, through its CA store. The certificate is
+`CA:FALSE`, so it cannot vouch for any other name. Replace it with a real certificate in either
+of two ways:
+
+- **Copy the current certificate.** Copy `certbot/conf` from the AWS staging box. This includes
+  the renewal config and the account.
+- **Issue a new one after the DNS cutover.** Delete `certbot/conf/live/<host>` first, or certbot
+  writes `<host>-0001`. Then run
+  `docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d <host>`.
+
+On the next deploy the bootstrap sees the certificate is no longer self-signed and drops the
+trust entry.
+
+### Must exist before the first run
+
+All of these belong to the Google-side foundation (Daatan/platform), not this repo:
+
+- **VM.** `daatan-staging` in `europe-west3-a`, with Ubuntu 24.04, OS Login and IAP-only SSH.
+- **Its service account** needs:
+  - `roles/secretmanager.secretAccessor` on `daatan-env-staging`;
+  - `roles/artifactregistry.reader` on the `daatan` repository;
+  - `roles/logging.logWriter`;
+  - the `cloud-platform` access scope.
+- **`gha-deploy`** needs:
+  - `roles/artifactregistry.writer`;
+  - `roles/iap.tunnelResourceAccessor`;
+  - `roles/compute.osAdminLogin` and `compute.instances.get` on the VM;
+  - `compute.projects.get` on the project, because `gcloud compute ssh` reads project
+    metadata to detect OS Login;
+  - `roles/iam.serviceAccountUser` on the VM's service account;
+  - `compute.instances.start` and `compute.instances.resume` on the VM, so it can wake staging;
+  - `roles/iam.workloadIdentityUser` for `Daatan/daatan` through the `github` pool.
+- **Secret `daatan-env-staging`.** Same content as the AWS Secrets Manager secret of that name.
+  Copy it byte for byte, for example
+  `aws secretsmanager get-secret-value --secret-id daatan-env-staging --query SecretString --output text | gcloud secrets versions add daatan-env-staging --data-file=-`.
+  The box cannot read SSM, so if `OPENROUTER_API_KEY` or `ORACLE_API_KEY` live only in SSM
+  Parameter Store (`/daatan/staging/...`), add them to this copy too.
+- **Workflow on `main`.** GitHub lists a `workflow_dispatch` workflow only once it is on the
+  default branch. After that, any branch can be dispatched.
+
+### Known limits
+
+- **A near-empty database.** `deploy-on-vm.sh` migrates a database that has no
+  `_prisma_migrations` table. After that, a deploy that brings a pending migration runs
+  blue-green Phase 4b, which refuses to migrate when the pre-migrate dump is under 256 KiB, as
+  a schema-only dump is. Restore a backup onto the VM before relying on repeated deploys, or
+  run the migrations image by hand for that one deploy.
+- **Not run on real GCE yet.** The scripts were exercised against stubbed `docker`, `gcloud`
+  and `curl`, including a fresh box with no app or nginx container. The first real dispatch
+  is the test of IAP, OS Login, Artifact Registry and `gcplogs`.
+
+### Not covered yet
+
+- Production on GCE.
+- Restoring a prod backup onto GCE staging.
+- Backups to GCS.
+- Alerts.
+- DNS cutover.
+- Removing the AWS SDK calls listed below.
+
+## AWS dependencies (as of this change)
+
+**App runtime:**
+
+| Dependency | Where | On a GCE VM without AWS credentials | Replacement |
+|---|---|---|---|
+| Container logs (CloudWatch `awslogs`) | `scripts/blue-green-deploy.sh` `awslogs_args`, `docker-compose.{staging,prod}.yml` | Container start fails | `gcplogs`, done for staging here |
+| Env blob (Secrets Manager) | `scripts/fetch-secrets.sh` | Old `.env` or none | Secret Manager, done for staging here |
+| Images (ECR) | `deploy.yml`, `rollback.yml`, `scripts/cleanup-docker-images.sh` | Not reachable | Artifact Registry, done for staging here |
+| SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`) | `src/lib/aws/secrets.ts`, read at boot (`src/instrumentation.ts`) and per panel sweep | Logs a warning every 5 min, then falls back to the env value | Put current values in the env secret; later Secret Manager per-secret reads |
+| Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1) | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | Those 4 of 5 members return no estimate | Vertex / OpenRouter, or the keyless bridge below |
+| Avatar uploads (S3) | `src/lib/services/storage.ts` | No credentials | GCS (S3-compatible XML API with HMAC, or `@google-cloud/storage`). The bucket env is not passed to the container today either; see below |
+| Nova Pro, Sonnet second opinion (via the Oracul) | `src/lib/llm/registry.ts` | Unaffected: it is an HTTPS call to the Oracul | Moves with the Oracul |
+
+**Host scripts:**
+
+| Dependency | Where | Replacement |
+|---|---|---|
+| Backup, verify and snapshot-strip (`aws s3`) | `scripts/backup-db.sh`, `verify-backup.sh`, `strip-snapshot-sources.sh` | `gcloud storage` against the GCS backups bucket |
+| Operator scripts: `restore_secrets.sh` (Secrets Manager), `rollback.sh` (ECR), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
+| EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | The GCE metadata server (`Metadata-Flavor: Google`) |
+| EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | `terraform/backup_schedule.tf`, `snapshot_strip_schedule.tf`, `market_sync_schedule.tf` (prod only) | systemd timers on the VM |
+| EventBridge staging stop, 03 UTC | `terraform/staging_schedule.tf` | systemd timer, done here |
+| Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | HTTP-01 webroot, as staging already does, or a Cloud DNS plugin after the DNS move |
+
+**CI / GitHub Actions.** These use the AWS OIDC role `AWS_ROLE_ARN`:
+
+| Workflow or action | What it does on AWS |
+|---|---|
+| `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploys |
+| `rollback.yml` | ECR lookup; EC2 wake; SSM deploy |
+| `staging-up.yml`, plus the `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM |
+| `ssm-deploy` action | Polls the SSM command |
+| `backup.yml` | SSM to prod |
+| `watchdog.yml` | EC2 state, SSM restarts, CloudWatch alarms, S3 backup freshness |
+| `cert-expiry.yml` | EC2 state |
+| `oracle-jev-watchdog.yml` | SSM to the Oracul box |
+| `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
+| `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer |
+| Telegram `/rollback` | `src/app/api/telegram/rollback/route.ts` dispatches `rollback.yml`, so it inherits that workflow's AWS path |
+
+**Account-level resources in `terraform/`:**
+
+- the Route 53 zone (every daatan.com record, including the SES DKIM, MX, SPF and DMARC records) and the prod uptime health check;
+- inbound mail: SES receiving, then the `infra/mail-forwarder` Lambda, then S3;
+- the SES SMTP IAM users;
+- CloudWatch alarms, then SNS, then the `infra/telegram-alerts` Lambda;
+- Budgets;
+- the S3 uploads and backups buckets;
+- the Terraform state bucket and lock tables.
+
+Outbound app mail uses Resend, so it does not depend on AWS. Despite its name,
+`src/lib/llm/bedrock-prompts.ts` only reads local prompt templates and makes no AWS call.
+
+**A keyless bridge for AWS calls that must stay a while.** Bedrock, or reading the old S3
+backups, can keep working without long-lived keys during the move:
+
+1. Create an AWS IAM role whose trust policy accepts Google-issued OIDC tokens
+   (`accounts.google.com`, with `aud` set to the VM service account's unique id).
+2. On the VM, write the service account's identity token from the metadata server
+   (`/instance/service-accounts/default/identity?audience=…`) to a file on a timer.
+3. Mount that file into the container and set `AWS_ROLE_ARN` and `AWS_WEB_IDENTITY_TOKEN_FILE`.
+   The AWS SDK's web-identity provider does the rest.
+
+Not wired up in this change.
+
+**Uploads today.** Neither `UPLOADS_BUCKET_NAME` nor `AWS_ACCOUNT_ID` is in
+`blue-green-deploy.sh`'s `ENV_ARGS` or the compose env, so the S3 driver has no bucket name
+in the running container. Check prod logs for `Uploads bucket is not configured` before
+treating avatar uploads as a feature to migrate.
