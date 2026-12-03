@@ -46,6 +46,15 @@ else
     COMPOSE_FILE="docker-compose.prod.yml"
 fi
 
+# DEPLOY_PLATFORM=gcp (opt-in, Daatan/platform#71): a Google Compute Engine box with no AWS
+# credentials. Adds <compose>.gcp.yml (Cloud Logging instead of CloudWatch), ships the app's
+# logs with gcplogs, and fetch-secrets.sh reads Google Secret Manager. Unset = AWS, unchanged.
+DEPLOY_PLATFORM="${DEPLOY_PLATFORM:-aws}"
+COMPOSE_ARGS=(-f "$COMPOSE_FILE")
+if [ "$DEPLOY_PLATFORM" = "gcp" ]; then
+    COMPOSE_ARGS+=(-f "${COMPOSE_FILE%.yml}.gcp.yml")
+fi
+
 # Determine container and compose service names
 # SERVICE_ALIAS is the DNS name nginx uses to reach the app container
 if [ "$ENVIRONMENT" = "staging" ]; then
@@ -126,9 +135,9 @@ docker network inspect "$EDGE_NETWORK" >/dev/null 2>&1 || docker network create 
 # ─── Phase 1: Ensure database is running ───────────────────────────────────────
 echo ""
 echo "[+${SECONDS}s] 📦 Phase 1: Ensuring database is running..."
-docker compose -f $COMPOSE_FILE up -d $DB_SERVICE
+docker compose "${COMPOSE_ARGS[@]}" up -d $DB_SERVICE
 # Wait for DB to be ready — check pg_isready instead of sleeping unconditionally
-DB_CONTAINER=$(docker compose -f $COMPOSE_FILE ps -q $DB_SERVICE 2>/dev/null | head -1)
+DB_CONTAINER=$(docker compose "${COMPOSE_ARGS[@]}" ps -q $DB_SERVICE 2>/dev/null | head -1)
 for _i in 1 2 3 4 5; do
     docker exec "$DB_CONTAINER" pg_isready -q 2>/dev/null && break || sleep 1
 done
@@ -142,7 +151,7 @@ done
 # loop can never outlive a single deploy cycle. Non-fatal: never block a deploy.
 echo ""
 echo "[+${SECONDS}s] 🔐 Phase 1b: Ensuring TLS cert renewal loop (certbot) is running..."
-docker compose -f $COMPOSE_FILE up -d certbot || echo "⚠️  Could not start certbot service (continuing deploy)"
+docker compose "${COMPOSE_ARGS[@]}" up -d certbot || echo "⚠️  Could not start certbot service (continuing deploy)"
 
 # ─── Phase 1c: Converge nginx with the compose file ─────────────────────────────
 # Nothing else ever runs compose for nginx — this script only reloads it — so a
@@ -155,7 +164,7 @@ docker compose -f $COMPOSE_FILE up -d certbot || echo "⚠️  Could not start c
 # Non-fatal: a failure leaves the existing nginx serving.
 echo ""
 echo "[+${SECONDS}s] 🌐 Phase 1c: Converging nginx with $COMPOSE_FILE..."
-docker compose -f $COMPOSE_FILE up -d --no-deps nginx || echo "⚠️  Could not converge nginx (continuing deploy)"
+docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps nginx || echo "⚠️  Could not converge nginx (continuing deploy)"
 # Phase 6 routes traffic over the edge network, so nginx must be on it even if the
 # converge above failed.
 if ! docker inspect daatan-nginx --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | grep -qx "$EDGE_NETWORK"; then
@@ -293,6 +302,24 @@ awslogs_args() {
         --log-opt mode=non-blocking \
         --log-opt max-buffer-size=4m
 }
+# GCP: Cloud Logging, as the VM's service account (roles/logging.logWriter). gcplogs records
+# the container name at start, i.e. the temporary *-new name, so the stable `<name>/<UTC
+# timestamp>` id that awslogs puts in the stream name travels as a label instead.
+gcplogs_args() {
+    printf '%s\n' \
+        --label "daatan.log-stream=$1/$(date -u +%Y%m%dT%H%M%SZ)" \
+        --log-driver gcplogs \
+        --log-opt labels=daatan.log-stream \
+        --log-opt mode=non-blocking \
+        --log-opt max-buffer-size=4m
+}
+if [ "$DEPLOY_PLATFORM" = "gcp" ]; then
+    LOG_DRIVER_EXPECTED="gcplogs"
+    log_args() { gcplogs_args "$@"; }
+else
+    LOG_DRIVER_EXPECTED="awslogs"
+    log_args() { awslogs_args "$@"; }
+fi
 
 # Get environment variables from the compose file for the new container
 # We run the new container directly (not via compose) to avoid name conflicts
@@ -379,7 +406,7 @@ echo "Using network: $NETWORK"
 
 # Start new container on the same network but with a temporary name
 # No network alias yet — old container still owns the service alias
-mapfile -t LOG_ARGS < <(awslogs_args "$CONTAINER")
+mapfile -t LOG_ARGS < <(log_args "$CONTAINER")
 docker run -d \
     --name "$CONTAINER_NEW" \
     --network "$NETWORK" \
@@ -390,7 +417,7 @@ docker run -d \
     "$IMAGE_NAME"
 
 echo "✅ New container started as $CONTAINER_NEW"
-echo "   Log driver: $(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "$CONTAINER_NEW" 2>/dev/null || echo unknown) (expected awslogs; see docs/DEPLOYMENT.md)"
+echo "   Log driver: $(docker inspect -f '{{.HostConfig.LogConfig.Type}}' "$CONTAINER_NEW" 2>/dev/null || echo unknown) (expected $LOG_DRIVER_EXPECTED; see docs/DEPLOYMENT.md)"
 
 # ─── Phase 4: Health check new container ─────────────────────────────────────────
 echo ""

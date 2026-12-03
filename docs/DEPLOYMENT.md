@@ -487,6 +487,10 @@ build — the standalone runner is the only place this bites.
 
 ## Infrastructure
 
+> Moving to Google Cloud (Daatan/platform#71): a manual rehearsal deploy of staging to a GCE VM
+> (`deploy-gcp.yml`) and the full list of AWS dependencies are in [GCP_MIGRATION.md](./GCP_MIGRATION.md).
+> Everything below still describes the live AWS setup.
+
 ### EC2 Instances
 
 | Role        | Instance ID             | IP               | Tag                   | IAM Role                    |

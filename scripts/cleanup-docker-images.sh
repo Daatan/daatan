@@ -12,7 +12,9 @@
 set -u
 
 KEEP_COUNT="${1:-3}"
-ECR_REPO="272007598366.dkr.ecr.eu-central-1.amazonaws.com/daatan-app"
+# IMAGE_REPO (opt-in, Daatan/platform#71): prune another registry's images, e.g. Artifact
+# Registry on a GCE box. Unset = the ECR repo, as before.
+ECR_REPO="${IMAGE_REPO:-272007598366.dkr.ecr.eu-central-1.amazonaws.com/daatan-app}"
 
 echo "🧹 Cleaning up old Docker images (keeping last $KEEP_COUNT app + $KEEP_COUNT migrations tags)..."
 echo "   Disk before:"

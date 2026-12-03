@@ -2,6 +2,10 @@
 # Fetch environment variables from AWS Secrets Manager and write to .env
 # Falls back silently if the secret is inaccessible (deploy continues with existing .env)
 # Usage: ./scripts/fetch-secrets.sh [staging|prod]
+#
+# DEPLOY_PLATFORM=gcp (opt-in, Daatan/platform#71): read the same-named secret from Google
+# Secret Manager instead, as the VM's service account. There a failed read is fatal: a GCE
+# box has no older .env worth falling back to.
 
 ENVIRONMENT=${1:-prod}
 
@@ -12,6 +16,24 @@ case "$ENVIRONMENT" in
   *)          SECRET_SUFFIX="$ENVIRONMENT" ;;
 esac
 SECRET_NAME="daatan-env-${SECRET_SUFFIX}"
+
+if [ "${DEPLOY_PLATFORM:-aws}" = "gcp" ]; then
+  GCP_PROJECT="${GCP_PROJECT:-daatan}"
+  echo "🔐 Fetching secrets from Google Secret Manager: ${GCP_PROJECT}/${SECRET_NAME}"
+  # To a temp file first, so a failed read never truncates an existing .env.
+  if ! gcloud secrets versions access latest --secret="$SECRET_NAME" --project="$GCP_PROJECT" \
+      --out-file=.env.fetch 2>.env.fetch.err || [ ! -s .env.fetch ]; then
+    echo "❌ Could not fetch ${SECRET_NAME} from Secret Manager:"
+    cat .env.fetch.err
+    rm -f .env.fetch .env.fetch.err
+    exit 1
+  fi
+  chmod 600 .env.fetch
+  mv .env.fetch .env
+  rm -f .env.fetch.err
+  echo "✅ .env written from ${SECRET_NAME} (Secret Manager)"
+  exit 0
+fi
 
 echo "🔐 Fetching secrets from AWS Secrets Manager: ${SECRET_NAME}"
 
