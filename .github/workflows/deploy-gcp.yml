@@ -199,9 +199,8 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Start the VM if it is stopped
-        # Staging powers itself off nightly. gha-deploy is not granted compute.instances.start
-        # today (docs/GCP_MIGRATION.md), so on a stopped VM this fails with that message: start
-        # it by hand and re-run, or grant the permission.
+        # Staging powers itself off nightly. gha-deploy holds start/resume on this instance only
+        # (docs/GCP_MIGRATION.md); if that grant is missing, this fails with a message saying so.
         run: |
           STATUS=$(gcloud compute instances describe "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --format 'value(status)')
           echo "$VM is $STATUS"
@@ -210,7 +209,7 @@ jobs:
             TERMINATED|STOPPED|SUSPENDED)
               if [[ "$STATUS" == SUSPENDED ]]; then VERB=resume; else VERB=start; fi
               gcloud compute instances "$VERB" "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --quiet ||
-                { echo "::error::Could not $VERB $VM. gha-deploy needs compute.instances.$VERB on it (see docs/GCP_MIGRATION.md), or start it by hand."; exit 1; } ;;
+                { echo "::error::Could not $VERB $VM. gha-deploy needs compute.instances.$VERB on it (the daatanVmWaker role, see docs/GCP_MIGRATION.md); or start it by hand and re-run."; exit 1; } ;;
             *)
               echo "::error::$VM is $STATUS; wait for it to settle and re-run."; exit 1 ;;
           esac
@@ -230,6 +229,8 @@ jobs:
       - name: Ship deploy files and deploy (IAP + OS Login)
         # One session: the tarball arrives on stdin, then deploy-on-vm.sh runs as root with
         # HOME=/home/ubuntu (as the SSM deploy does). gcloud returns the remote exit code.
+        # ALLOW_TINY_DB_BACKUP=1: GCE staging holds no restored data, so its pre-migrate dump is
+        # always under blue-green's 256 KiB floor; deploy-on-vm.sh migrates such a DB itself.
         env:
           ENVIRONMENT: ${{ inputs.environment }}
           STOP_AFTER: ${{ inputs.stop_after_minutes }}
@@ -245,7 +246,7 @@ jobs:
           )
           REMOTE="sudo mkdir -p /home/ubuntu/app"
           REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
-          REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
+          REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=1 bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
           REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
           echo "Deploying v$VERSION ($GITHUB_SHA) to $VM"
           tar -czf - "${DEPLOY_FILES[@]}" |

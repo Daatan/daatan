@@ -17,9 +17,8 @@ place the app and its CI still depend on AWS.
    `gha-deploy` service account. The provider accepts this repository only from
    `refs/heads/main` and `refs/tags/v*`, so dispatch from `main` (or a `v*` tag). The first
    job fails any other ref before anything tries to authenticate.
-3. **Wake.** The VM is started if it is stopped. Staging powers itself off at 03:00 UTC.
-   `gha-deploy` cannot start it yet (see below), so on a stopped VM the run stops with a
-   message: start the VM by hand and re-run.
+3. **Wake.** The VM is started (or resumed) if it is stopped. Staging powers itself off at
+   03:00 UTC.
 4. **Deploy over IAP + OS Login.** Port 22 is open only to IAP. One `gcloud compute ssh
    --tunnel-through-iap` session unpacks the deploy files into `/home/ubuntu/app` and runs
    `infra/gcp/deploy-on-vm.sh` as root. That script:
@@ -27,7 +26,7 @@ place the app and its CI still depend on AWS.
    - reads `daatan-env-staging` from Secret Manager into `.env`;
    - logs Docker in to Artifact Registry as the VM's service account;
    - pulls both images by digest;
-   - migrates a brand-new database once;
+   - applies pending migrations itself when the staging database is tiny (see below);
    - runs the existing `scripts/blue-green-deploy.sh staging` with `DEPLOY_PLATFORM=gcp`
      (the opt-in seams below).
 
@@ -51,17 +50,24 @@ DNS.
 The first time, there is no Let's Encrypt certificate yet: HTTP-01 cannot be answered for a
 name that points elsewhere. `vm-bootstrap.sh` then writes a self-signed placeholder for each
 hostname, so nginx starts. Only this host trusts it, through its CA store. The certificate is
-`CA:FALSE`, so it cannot vouch for any other name. Replace it with a real certificate in either
-of two ways:
+`CA:FALSE`, so it cannot vouch for any other name.
 
-- **Copy the current certificate.** Copy `certbot/conf` from the AWS staging box. This includes
-  the renewal config and the account.
-- **Issue a new one after the DNS cutover.** Delete `certbot/conf/live/<host>` first, or certbot
-  writes `<host>-0001`. Then run
-  `docker compose run --rm certbot certonly --webroot -w /var/www/certbot -d <host>`.
+**The real certificate is issued after the staging A records point at this VM**, with HTTP-01
+webroot, the way AWS staging gets its certificate. nginx already serves
+`/.well-known/acme-challenge/` on port 80 from `certbot/www`. As root in `/home/ubuntu/app`, for
+each of `staging.daatan.com` and `next.daatan.com`:
 
-On the next deploy the bootstrap sees the certificate is no longer self-signed and drops the
-trust entry.
+1. `rm -rf certbot/conf/live/<host>`. This removes the placeholder; otherwise certbot writes
+   `<host>-0001`, which nginx does not read. nginx keeps serving the placeholder it loaded
+   until step 3. Don't run a deploy in between, or the bootstrap writes a new placeholder.
+2. `docker compose -f docker-compose.staging.yml -f docker-compose.staging.gcp.yml run --rm
+   --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d <host>
+   --non-interactive --agree-tos -m <ops address>`. `--entrypoint` is needed because the
+   service's own entrypoint is the renewal loop.
+3. `docker exec daatan-nginx nginx -s reload`.
+
+From then on the `certbot` service's loop renews the certificates. On the next deploy the
+bootstrap sees they are no longer self-signed and drops the trust entries.
 
 ### Must exist before the first run
 
@@ -81,8 +87,8 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
     project metadata to detect OS Login (`roles/compute.viewer` covers both);
   - `roles/iam.serviceAccountUser` on the VM's service account, which OS Login requires for
     a VM that runs as a service account;
-  - optionally, `compute.instances.start` and `compute.instances.resume` on the VM, so a run
-    can wake a stopped staging VM. Without them, start it by hand first.
+  - `compute.instances.start` and `compute.instances.resume` on `daatan-staging` only (the
+    custom role `daatanVmWaker`), so a run can wake the stopped VM.
 - **Secret `daatan-env-staging`.** Same content as the AWS Secrets Manager secret of that name.
   Copy it byte for byte, for example
   `aws secretsmanager get-secret-value --secret-id daatan-env-staging --query SecretString --output text | gcloud secrets versions add daatan-env-staging --data-file=-`.
@@ -92,13 +98,27 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
   default branch, and only `main` or a `v*` tag can authenticate. So it deploys code that is
   already merged: `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref main`.
 
+### The tiny staging database
+
+GCE staging holds no restored data: prod data does not go into staging, and AWS staging has
+nothing worth copying. Its database is built from migrations alone, so its pre-migrate dump is
+always far under the 256 KiB floor at which blue-green Phase 4b refuses to migrate. Without an
+exception, every deploy that brings a migration, the very first included, would stop there.
+
+So `deploy-on-vm.sh` checks `prisma migrate status` before blue-green runs. If a migration is
+pending and the dump is under 256 KiB, it keeps that dump in `backups/pre-migrate/`, prints a
+banner, and applies the migrations itself. Phase 4b then finds nothing pending. This happens
+only when all three hold:
+
+- `ALLOW_TINY_DB_BACKUP=1`, which only `deploy-gcp.yml` sets;
+- the environment is `staging`;
+- `DEPLOY_PLATFORM=gcp`.
+
+A dump of 256 KiB or more is a real database and goes through Phase 4b as usual. The floor in
+`blue-green-deploy.sh`, which guards production, is unchanged.
+
 ### Known limits
 
-- **A near-empty database.** `deploy-on-vm.sh` migrates a database that has no
-  `_prisma_migrations` table. After that, a deploy that brings a pending migration runs
-  blue-green Phase 4b, which refuses to migrate when the pre-migrate dump is under 256 KiB, as
-  a schema-only dump is. Restore a backup onto the VM before relying on repeated deploys, or
-  run the migrations image by hand for that one deploy.
 - **Not run on real GCE yet.** The scripts were exercised against stubbed `docker`, `gcloud`
   and `curl`, including a fresh box with no app or nginx container. The first real dispatch
   is the test of IAP, OS Login, Artifact Registry and `gcplogs`.
@@ -106,7 +126,6 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
 ### Not covered yet
 
 - Production on GCE.
-- Restoring a prod backup onto GCE staging.
 - Backups to GCS.
 - Alerts.
 - DNS cutover.
