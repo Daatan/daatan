@@ -80,6 +80,27 @@ describe('tags/[slug] page', () => {
     expect(metadata.alternates).toEqual({ canonical: 'https://daatan.com/tags/chess' })
   })
 
+  it('generateMetadata self-canonicals ?page=N (daatan#2449)', async () => {
+    mockGetTagBySlug.mockResolvedValue({ id: 't1', name: 'Chess', slug: 'chess', count: 30 })
+    mockGetVisibleCount.mockResolvedValue(30)
+
+    const metadata = await generateMetadata({ params, searchParams: Promise.resolve({ page: '2' }) })
+
+    expect(metadata.alternates).toEqual({ canonical: 'https://daatan.com/tags/chess?page=2' })
+    expect(metadata.openGraph).toMatchObject({ url: 'https://daatan.com/tags/chess?page=2' })
+    expect(metadata.title).toBe('Chess forecasts — Page 2')
+  })
+
+  it.each(['1', '0', 'abc', '-3'])('generateMetadata keeps the bare canonical for ?page=%s', async (page) => {
+    mockGetTagBySlug.mockResolvedValue({ id: 't1', name: 'Chess', slug: 'chess', count: 30 })
+    mockGetVisibleCount.mockResolvedValue(30)
+
+    const metadata = await generateMetadata({ params, searchParams: Promise.resolve({ page }) })
+
+    expect(metadata.alternates).toEqual({ canonical: 'https://daatan.com/tags/chess' })
+    expect(metadata.title).toBe('Chess forecasts')
+  })
+
   it('calls notFound() for an unknown slug', async () => {
     mockGetTagBySlug.mockResolvedValue(null)
 
@@ -100,5 +121,20 @@ describe('tags/[slug] page', () => {
     await expect(TagPage({ params, searchParams })).resolves.toBeTruthy()
     expect(mockNotFound).not.toHaveBeenCalled()
     expect(mockListForecasts.mock.calls[0][0].where).toEqual({ status: 'ACTIVE', isPublic: true, tags: { some: { id: 't1' } } })
+  })
+
+  it('404s a ?page=N past the last page (daatan#2449)', async () => {
+    mockGetTagBySlug.mockResolvedValue({ id: 't1', name: 'Chess', slug: 'chess', count: 25 })
+    mockListForecasts.mockResolvedValue({ predictions: [], total: 25 })
+
+    await expect(TagPage({ params, searchParams: Promise.resolve({ page: '3' }) })).rejects.toThrow('NEXT_NOT_FOUND')
+  })
+
+  it('renders the last partial page', async () => {
+    mockGetTagBySlug.mockResolvedValue({ id: 't1', name: 'Chess', slug: 'chess', count: 25 })
+    mockListForecasts.mockResolvedValue({ predictions: [], total: 25 })
+
+    await expect(TagPage({ params, searchParams: Promise.resolve({ page: '2' }) })).resolves.toBeTruthy()
+    expect(mockListForecasts.mock.calls[0][0].page).toBe(2)
   })
 })

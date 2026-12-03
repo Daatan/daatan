@@ -89,6 +89,16 @@ resolved predictions, head-to-head rank, read from the same cached board as `rob
 by the news-indexer description when there is one. Off the board the page is `noindex` and keeps
 the generic sentence.
 
+### Retro case studies (`/retroanalysis/*`, daatan#2449)
+
+Each case study emits an **Article** and a **BreadcrumbList** (home → Retro Analysis → case); the
+`/retroanalysis` index emits a **CollectionPage** and a two-step breadcrumb. `retroJsonLd()` in
+`src/app/retroanalysis/metadata.ts` builds them from the same localized `meta` strings as the page
+metadata, for both route trees (English at the root, `/he|ru|eo` under `src/app/[locale]`), with
+`inLanguage` and the locale's URLs. DAATAN is `author` and `publisher`. There is no `datePublished`:
+the pages show no publication date. `RetroJsonLd` renders the scripts before the report body,
+because `/retroanalysis/israel-2022` runs past 2 MB of HTML.
+
 ### Freshness: `dateModified` vs. `updatedAt`
 
 `Prediction.updatedAt` is a Prisma `@updatedAt` column — it bumps on *any* row write (a
@@ -216,6 +226,11 @@ through the sitemap. `src/lib/services/crawl-links.ts` (every reader wrapped in
 - `LatestForecasts` — recent forecasts and top topics on home-v5
 - `/tags` — the tag index page (also in the sitemap)
 - `PaginationLinks` — prev/next links on paginated lists (renders nothing for one page)
+
+Each `?page=N` (N ≥ 2) of `/forecasts` and `/tags/<slug>` is its own page with a self-canonical
+and a "— Page N" title; page 1 and junk values keep the bare URL (`pageHref`/`parsePageParam` in
+`PaginationLinks`). A page past the last one 404s. Tag pages canonicalized every page to page 1
+until daatan#2449.
 
 Links use the same visibility filter as `/forecasts` and `/tags/<slug>`, so each lands on a
 page that shows the target.

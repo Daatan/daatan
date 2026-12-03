@@ -4,6 +4,7 @@ import { getTagBySlug, getVisibleTagPredictionCount, MIN_INDEXABLE_TAG_FORECASTS
 import { listForecasts, enrichPredictions } from '@/lib/services/forecast'
 import { getAppUrl } from '@/lib/branding'
 import { JsonLd } from '@/components/JsonLd'
+import { pageHref, parsePageParam } from '@/components/ui/PaginationLinks'
 import TagFeed from './TagFeed'
 
 
@@ -11,11 +12,12 @@ const PAGE_LIMIT = 20
 
 interface Props {
   params: Promise<{ slug: string }>
-  searchParams: Promise<{ page?: string }>
+  searchParams: Promise<{ page?: string | string[] }>
 }
 
-export async function generateMetadata({ params }: Props): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: Props): Promise<Metadata> {
   const { slug } = await params
+  const page = parsePageParam((await searchParams).page)
   const tag = await getTagBySlug(slug)
 
   // Slug unknown, or no forecast an anonymous visitor may view — page body 404s either way.
@@ -25,11 +27,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   const total = await getVisibleTagPredictionCount(tag.id)
   // Bare: the root layout's `%s | DAATAN` template adds the brand (it was doubled, #2059).
-  const title = `${tag.name} forecasts`
+  const title = page > 1 ? `${tag.name} forecasts — Page ${page}` : `${tag.name} forecasts`
   const description = total > 0
     ? `Browse ${total} community forecast${total === 1 ? '' : 's'} tagged "${tag.name}" on Daatan.`
     : `Forecasts tagged "${tag.name}" on Daatan.`
-  const url = `${getAppUrl()}/tags/${tag.slug}`
+  // Each ?page=N self-canonicals, like /forecasts (daatan#2449); page 1 and junk values keep the
+  // bare URL.
+  const url = pageHref(`${getAppUrl()}/tags/${tag.slug}`, page)
 
   return {
     title,
@@ -45,8 +49,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
 export default async function TagPage({ params, searchParams }: Props) {
   const { slug } = await params
-  const { page: pageParam } = await searchParams
-  const page = Math.max(1, Number(pageParam) || 1)
+  const page = parsePageParam((await searchParams).page)
 
   const tag = await getTagBySlug(slug)
 
@@ -62,6 +65,9 @@ export default async function TagPage({ params, searchParams }: Props) {
     isCuSort: false,
     sortOrder: 'desc',
   })
+  // A page past the end would be an indexable-shaped empty URL now that it self-canonicals.
+  if (page > 1 && (page - 1) * PAGE_LIMIT >= total) notFound()
+
   const initialPredictions = enrichPredictions(predictions, {
     page,
     limit: PAGE_LIMIT,
