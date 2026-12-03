@@ -14,9 +14,12 @@ place the app and its CI still depend on AWS.
    The build args are the same as `deploy.yml`'s, and so is the BuildKit cache (read only).
    Nothing is copied from ECR, so the workflow needs no AWS credentials at all.
 2. **Authenticate.** GitHub OIDC is exchanged through Workload Identity Federation for the
-   `gha-deploy` service account. Every job declares `environment: staging`, which the
-   provider accepts from any branch.
+   `gha-deploy` service account. The provider accepts this repository only from
+   `refs/heads/main` and `refs/tags/v*`, so dispatch from `main` (or a `v*` tag). The first
+   job fails any other ref before anything tries to authenticate.
 3. **Wake.** The VM is started if it is stopped. Staging powers itself off at 03:00 UTC.
+   `gha-deploy` cannot start it yet (see below), so on a stopped VM the run stops with a
+   message: start the VM by hand and re-run.
 4. **Deploy over IAP + OS Login.** Port 22 is open only to IAP. One `gcloud compute ssh
    --tunnel-through-iap` session unpacks the deploy files into `/home/ubuntu/app` and runs
    `infra/gcp/deploy-on-vm.sh` as root. That script:
@@ -70,22 +73,24 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
   - `roles/artifactregistry.reader` on the `daatan` repository;
   - `roles/logging.logWriter`;
   - the `cloud-platform` access scope.
-- **`gha-deploy`** needs:
-  - `roles/artifactregistry.writer`;
+- **`gha-deploy`** (Workload Identity, this repository from `main` or `v*` tags only) needs:
+  - `roles/artifactregistry.writer` on the `daatan` repository;
   - `roles/iap.tunnelResourceAccessor`;
-  - `roles/compute.osAdminLogin` and `compute.instances.get` on the VM;
-  - `compute.projects.get` on the project, because `gcloud compute ssh` reads project
-    metadata to detect OS Login;
-  - `roles/iam.serviceAccountUser` on the VM's service account;
-  - `compute.instances.start` and `compute.instances.resume` on the VM, so it can wake staging;
-  - `roles/iam.workloadIdentityUser` for `Daatan/daatan` through the `github` pool.
+  - `roles/compute.osAdminLogin` on the VM;
+  - `compute.instances.get` and `compute.projects.get`, because `gcloud compute ssh` reads
+    project metadata to detect OS Login (`roles/compute.viewer` covers both);
+  - `roles/iam.serviceAccountUser` on the VM's service account, which OS Login requires for
+    a VM that runs as a service account;
+  - optionally, `compute.instances.start` and `compute.instances.resume` on the VM, so a run
+    can wake a stopped staging VM. Without them, start it by hand first.
 - **Secret `daatan-env-staging`.** Same content as the AWS Secrets Manager secret of that name.
   Copy it byte for byte, for example
   `aws secretsmanager get-secret-value --secret-id daatan-env-staging --query SecretString --output text | gcloud secrets versions add daatan-env-staging --data-file=-`.
   The box cannot read SSM, so if `OPENROUTER_API_KEY` or `ORACLE_API_KEY` live only in SSM
   Parameter Store (`/daatan/staging/...`), add them to this copy too.
 - **Workflow on `main`.** GitHub lists a `workflow_dispatch` workflow only once it is on the
-  default branch. After that, any branch can be dispatched.
+  default branch, and only `main` or a `v*` tag can authenticate. So it deploys code that is
+  already merged: `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref main`.
 
 ### Known limits
 

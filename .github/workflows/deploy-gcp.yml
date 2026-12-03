@@ -10,9 +10,9 @@ name: Deploy to Google Cloud (rehearsal)
 # would need AWS credentials in the path that is meant to leave AWS. The build reads the
 # BuildKit cache deploy.yml's app build writes (cache-from only; one writer per scope).
 #
-# Every job that authenticates declares `environment: staging`: the Workload Identity
-# provider admits main, v* tags, or a staging/production environment, so this also lets a
-# branch be dispatched. No AWS credentials are used anywhere in this workflow.
+# The Workload Identity provider admits this repository only from refs/heads/main and
+# refs/tags/v*, so dispatch it from main (or a v* tag): check-ref fails any other ref before
+# a job tries to authenticate. No AWS credentials are used anywhere in this workflow.
 
 on:
   workflow_dispatch:
@@ -45,10 +45,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  check-ref:
+    name: Check the dispatched ref
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Only main or a v* tag can authenticate to Google Cloud
+        run: |
+          case "$GITHUB_REF" in
+            refs/heads/main|refs/tags/v*) echo "Dispatched from $GITHUB_REF" ;;
+            *) echo "::error::Dispatched from $GITHUB_REF. The Workload Identity provider accepts only refs/heads/main and refs/tags/v*; re-run from main."; exit 1 ;;
+          esac
+
   build-app-image:
     name: Build & Push App Image (Artifact Registry)
+    needs: check-ref
     runs-on: ubuntu-latest
-    environment: staging
     timeout-minutes: 45
     permissions:
       contents: read
@@ -99,8 +111,8 @@ jobs:
 
   build-migrations-image:
     name: Build & Push Migrations Image (Artifact Registry)
+    needs: check-ref
     runs-on: ubuntu-latest
-    environment: staging
     timeout-minutes: 45
     permissions:
       contents: read
@@ -152,7 +164,6 @@ jobs:
     name: Deploy to GCE (${{ inputs.environment }})
     needs: [build-app-image, build-migrations-image]
     runs-on: ubuntu-latest
-    environment: staging
     timeout-minutes: 30
     permissions:
       contents: read
@@ -188,8 +199,9 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Start the VM if it is stopped
-        # Staging powers itself off nightly. Starting it needs compute.instances.start on the
-        # VM for gha-deploy (docs/GCP_MIGRATION.md); without it this fails with that message.
+        # Staging powers itself off nightly. gha-deploy is not granted compute.instances.start
+        # today (docs/GCP_MIGRATION.md), so on a stopped VM this fails with that message: start
+        # it by hand and re-run, or grant the permission.
         run: |
           STATUS=$(gcloud compute instances describe "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --format 'value(status)')
           echo "$VM is $STATUS"
