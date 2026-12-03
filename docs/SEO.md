@@ -31,8 +31,9 @@ description and canonical in the route's locale, as a first-time visitor sees th
 the feed, gets the feed's instead. Its `opengraph-image` checks as an anonymous visitor, since unfurlers send no
 session, and renders the site card for anything that is not publicly viewable.
 
-**Metadata placement (`htmlLimitedBots`, daatan#2055).** Routes with a `loading.tsx`
-(`/forecasts/[id]`, `/tags/[slug]`, `/profile/[id]`, `/sources/[name]`, …) stream: Next.js emits
+**Metadata placement (`htmlLimitedBots`, daatan#2055).** Dynamic routes stream metadata (found on
+`/forecasts/[id]`, `/tags/[slug]`, `/profile/[id]`, `/sources/[name]`, …, which then had a
+`loading.tsx`): Next.js emits
 `<title>`, description, canonical, hreflang and `robots` inside `<body>` for any UA not matched by
 `htmlLimitedBots`. Next's default list omits plain `Googlebot` and all AI crawlers. GSC URL Inspection
 showed no `userCanonical` on those routes, and an id-URL twin indexed as its own canonical.
@@ -264,6 +265,15 @@ lowers the whole domain's crawl rate.
 
 These anti-patterns previously starved (or destroyed) the pre-render; all are fixed:
 
+- **Route-level `loading.tsx` on public routes** (added 2026-07-27, removed in daatan#2450). It
+  wraps the page in a Suspense boundary, so Next sends `200` and a spinner-only `<main>` before
+  the page runs. The real content followed 0.2–0.45 MB later in a `<div hidden id="S:…">` moved
+  into place by inline JS. `notFound()` became `200` + `noindex`, and `permanentRedirect()`
+  became `200` + `<meta http-equiv="refresh">` (so `/forecasts/<cuid>` was no 308). The routes in
+  the sitemap (`/forecasts`, `/forecasts/[id]`, `/tags/[slug]`, `/leaderboard`,
+  `/leaderboard/sources`, `/sources/[name]`, `/profile/[id]`, `/activity`) have none now. A
+  `loading.tsx` in a parent segment wraps every child route too. **Don't add one to an indexable
+  route.** Show pending state in the client instead. The `[locale]` routes never had one.
 - **`isMounted` date gates** — dates rendered `''` on the server and only filled after
   hydration. They now render via the hydration-safe `formatDisplayDate` /
   `formatDisplayDateTime` helpers (`src/lib/utils/date.ts`), which pin a fixed `en-US`
@@ -324,8 +334,9 @@ dirs, metadata routes and `public/` entries. `__tests__/config/top-level-routes.
 fails when it drifts from the filesystem, so **a new top-level route or `public/` file must
 be added there**. `scripts/run-related-tests.sh` runs it on every push and PR. `vitest related`
 can't select it, because it reads the filesystem instead of importing the routes. Still 200: paths the proxy matcher skips (anything starting with `api`,
-`_next/static`, `favicon.ico`, …) and a bad id under a real route with a `loading.tsx`
-boundary (e.g. `/forecasts/<bad-slug>`, which also sends `noindex`).
+`_next/static`, `favicon.ico`, …) and a bad id under a route that still has a `loading.tsx`
+(`/authors/[author]/*`, `/leaderboard/ai`, `/leaderboard/versus`, `/notifications`,
+`/commitments`), which also sends `noindex`. `/forecasts/<bad-slug>` answers 404 since daatan#2450.
 
 ## OG-image routes are excluded from the index
 
