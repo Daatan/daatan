@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { isSelfHosted } from '@/lib/edition'
 import { retroMetadata } from '../metadata'
+import RetroJsonLd from '../RetroJsonLd'
 import EnergyRetroReport from './EnergyRetroReport'
 import rows from './rows.json'
 import pool from './pool.json'
@@ -14,5 +15,10 @@ export function generateMetadata(): Promise<Metadata> {
 
 export default function Page() {
   if (isSelfHosted()) notFound()
-  return <EnergyRetroReport rows={rows as ReportRow[]} pool={pool as PoolRow[]} prices={prices as Prices} />
+  return (
+    <>
+      <RetroJsonLd namespace="retroEnergy" path="/retroanalysis/energy-2022" />
+      <EnergyRetroReport rows={rows as ReportRow[]} pool={pool as PoolRow[]} prices={prices as Prices} />
+    </>
+  )
 }

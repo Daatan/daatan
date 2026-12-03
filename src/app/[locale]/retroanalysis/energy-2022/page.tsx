@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { isSelfHosted } from '@/lib/edition'
 import { retroMetadata } from '@/app/retroanalysis/metadata'
+import RetroJsonLd from '@/app/retroanalysis/RetroJsonLd'
 import EnergyRetroReport from '@/app/retroanalysis/energy-2022/EnergyRetroReport'
 import rows from '@/app/retroanalysis/energy-2022/rows.json'
 import pool from '@/app/retroanalysis/energy-2022/pool.json'
@@ -14,7 +15,13 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return retroMetadata('retroEnergy', '/retroanalysis/energy-2022', (await params).locale)
 }
 
-export default function Page() {
+export default async function Page({ params }: Props) {
   if (isSelfHosted()) notFound()
-  return <EnergyRetroReport rows={rows as ReportRow[]} pool={pool as PoolRow[]} prices={prices as Prices} />
+  const { locale } = await params
+  return (
+    <>
+      <RetroJsonLd namespace="retroEnergy" path="/retroanalysis/energy-2022" locale={locale} />
+      <EnergyRetroReport rows={rows as ReportRow[]} pool={pool as PoolRow[]} prices={prices as Prices} />
+    </>
+  )
 }

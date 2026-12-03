@@ -1,5 +1,11 @@
 import RetroIndex from './RetroIndex'
+import RetroJsonLd from './RetroJsonLd'
 
 export default function RetroanalysisPage() {
-  return <RetroIndex />
+  return (
+    <>
+      <RetroJsonLd namespace="retroIndex" path="/retroanalysis" />
+      <RetroIndex />
+    </>
+  )
 }
