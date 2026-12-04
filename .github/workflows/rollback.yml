@@ -46,6 +46,11 @@ jobs:
             echo "::error::environment must be production or staging"
             exit 1
           fi
+          if [[ "$ROLLBACK_ENV" == staging ]]; then
+            # The staging path below still drives the AWS box, which no longer gets deploys.
+            echo "::error::Staging runs on the GCE VM (Daatan/platform#71); this workflow still targets the AWS staging box. To put staging on an older version (v1.94.0 or later: older tags have no deploy-gcp.yml), dispatch deploy-gcp.yml from its tag: gh workflow run deploy-gcp.yml -R Daatan/daatan --ref v$ROLLBACK_VERSION"
+            exit 1
+          fi
           if [[ ! "$ROLLBACK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
             echo "::error::version must be X.Y.Z (e.g. 1.7.174)"
             exit 1

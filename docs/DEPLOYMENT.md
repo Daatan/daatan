@@ -14,12 +14,14 @@ GitHub → CI/CD (GitHub Actions) → ECR → EC2 via SSM → Blue-green swap �
 
 ## Environments
 
-| Environment | URL                        | Trigger              | Image tag         | EC2 Instance            |
+| Environment | URL                        | Trigger              | Image tag         | Server                  |
 |-------------|----------------------------|----------------------|-------------------|-------------------------|
-| Staging     | https://staging.daatan.com | Push to `main`       | this run's digest | `i-0406d237ca5d92cdf`   |
-| Production  | https://daatan.com         | Git tag `v*`         | digest of `X.Y.Z`, built on `main` (never rebuilt) | `i-04ea44d4243d35624`   |
+| Staging     | https://staging.daatan.com | Push to `main`       | this run's digest | GCE VM `daatan-staging` |
+| Production  | https://daatan.com         | Git tag `v*`         | digest of `X.Y.Z`, built on `main` (never rebuilt) | EC2 `i-04ea44d4243d35624` |
 
-Each environment has its own EC2 instance, Postgres container, nginx, and SSL certificate.
+Each environment has its own server, Postgres container, nginx, and SSL certificate. Staging
+moved to Google Compute Engine (Daatan/platform#71); how it deploys is in
+[`GCP_MIGRATION.md`](./GCP_MIGRATION.md).
 
 ---
 
@@ -141,22 +143,24 @@ meant production ran bytes staging never saw):
 - **migrations image** (`sha-<commit>-migrations`, `migrations` Dockerfile target) — reads the
   cache only
 
-Both jobs output the pushed digest; deploys pull by digest, not by tag. Because they start before
+Both jobs push each build to ECR and Artifact Registry in one push, so the digest is the same in
+both, and both output it; deploys pull by digest, not by tag. Because they start before
 the tests finish, they push only the `sha-` tags: `deploy-staging` (which requires `build`, the
 test gate) adds `X.Y.Z` / `staging-latest` (+ `-migrations`) by digest on `main`, so a version tag
 always names an image whose tests passed.
 
 ### `deploy-staging` job
 
-1. Configure AWS credentials (OIDC)
-2. Wake staging if it is off and set its stop timer (see [Staging is normally off](#staging-is-normally-off)) and wait for SSM `Online`
-3. SSM command to server:
-   - Download deploy scripts from GitHub
-   - Pull the app and migrations images **by the digests this run pushed**
-   - Run `blue-green-deploy.sh staging` with `EXPECTED_VERSION` set (checked before the swap and in Phase 7)
-4. Poll command status (via `.github/actions/ssm-deploy`)
-5. Verify `https://staging.daatan.com/api/health` reports correct version
-6. Send Telegram notification
+1. Configure AWS credentials (OIDC) and add the `X.Y.Z` / `staging-latest` tags in ECR
+2. Authenticate to Google Cloud (Workload Identity, `main` only)
+3. Start the `daatan-staging` VM if it is off and wait for SSH over IAP
+   (`.github/actions/gce-vm-up`; see [Staging is normally off](#staging-is-normally-off))
+4. Ship the deploy files over IAP and run `infra/gcp/deploy-on-vm.sh`
+   (`.github/actions/gce-deploy`). It pulls both images from Artifact Registry **by the digests
+   this run pushed** and runs `blue-green-deploy.sh staging` with `EXPECTED_VERSION` set
+   (checked before the swap and in Phase 7). The checks run on the VM, where the staging
+   hostnames resolve to `127.0.0.1`, so they do not depend on public DNS.
+5. Send Telegram notification
 
 ### `resolve-release` job (tag / production dispatch)
 
@@ -487,24 +491,26 @@ build — the standalone runner is the only place this bites.
 
 ## Infrastructure
 
-> Moving to Google Cloud (Daatan/platform#71): a manual rehearsal deploy of staging to a GCE VM
-> (`deploy-gcp.yml`) and the full list of AWS dependencies are in [GCP_MIGRATION.md](./GCP_MIGRATION.md).
-> Everything below still describes the live AWS setup.
+> Moving to Google Cloud (Daatan/platform#71): staging deploys to a GCE VM on every merge, and
+> how that works and the full list of AWS dependencies are in [GCP_MIGRATION.md](./GCP_MIGRATION.md).
+> Everything below describes the AWS setup, which production still runs on.
 
 ### EC2 Instances
 
 | Role        | Instance ID             | IP               | Tag                   | IAM Role                    |
 |-------------|-------------------------|------------------|-----------------------|-----------------------------|
 | Production  | `i-04ea44d4243d35624`   | `3.126.238.216`  | `Environment=prod`    | `daatan-ec2-role-prod`      |
-| Staging     | `i-0406d237ca5d92cdf`   | —                | `Environment=staging` | `daatan-ec2-role-staging`   |
+| Staging (retired, no deploys) | `i-0406d237ca5d92cdf` | — | `Environment=staging` | `daatan-ec2-role-staging` |
 
 - **Access**: AWS SSM only — port 22 is closed on both instances
 - **SSL**: Each instance has its own Let's Encrypt certificate via `certbot/dns-route53`
 
 ### Staging is normally off
 
-Staging runs only when something needs it (#2089). The EIP stays attached, so
-`staging.daatan.com` never changes, and the disk and database survive every stop.
+Staging runs only when something needs it (#2089). It is the GCE VM `daatan-staging`
+(Daatan/platform#71). Its static address survives every stop, and so do the disk and database.
+Until the staging A records move to it, `staging.daatan.com` still resolves to the old AWS box,
+which no longer receives deploys and stays off.
 
 **To use it, run one command:**
 
@@ -516,23 +522,26 @@ gh workflow run staging-up.yml -R Daatan/daatan -f hours=6 # 1 to 12 hours
 The run finishes when the app answers and prints how long that took. Staging already has the
 latest `main`, because every merge deploys there.
 
-- **A merge** wakes staging, deploys and verifies it. The box stops 20 minutes after the last
-  deploy, so several merges share one wake. `rollback.yml` for staging does the same.
-- **Timers only move later.** A merge during a manual session cannot shorten that session.
-- **The timer lives on the box** (`shutdown` over SSM, `.github/actions/staging-stop-timer`), so a
-  cancelled run or a GitHub outage still stops it.
-- **Backstop:** an EventBridge Scheduler schedule stops the box at 03:00 UTC every day
-  (`terraform/staging_schedule.tf`), including during a manual session. It catches a box whose
-  timer never fired, such as after a manual `aws ec2 start-instances` or a reboot.
-- **`watchdog.yml` and `cert-expiry.yml`** check staging only while it is running. A staging probe
-  is rare, so the deploy's own HTTPS health check is the main signal. Every deploy also runs
-  `certbot renew`.
+- **A merge** starts the VM, deploys and verifies it there. It sets no stop of its own, so the VM
+  stays on until the nightly stop.
+- **A merge never shortens a manual session.** `staging-up.yml` sets `shutdown -h +N` on the VM;
+  a merge's deploy leaves that timer alone.
+- **The timers live on the VM** (`shutdown`, and the systemd timer `daatan-staging-stop.timer`
+  that `infra/gcp/vm-bootstrap.sh` installs), so a cancelled run or a GitHub outage still stops it.
+- **Nightly stop:** the VM powers off at 03:00 UTC every day, including during a manual session.
+- **`watchdog.yml` and `cert-expiry.yml`** check staging only while the AWS box runs, so for now
+  they do not check GCE staging. The deploy's own health check on the VM is the signal. Every
+  deploy also starts the `certbot` renewal loop.
+- **Rollback:** `rollback.yml` refuses `environment: staging`. To put staging on an older
+  version, dispatch `deploy-gcp.yml` from that version's tag (`v1.94.0` or later; older tags
+  have no `deploy-gcp.yml`). The Telegram `/rollback staging` command dispatches `rollback.yml`,
+  so it fails the same way.
 - **`search-health.yml` checks production.** It used to call staging, so while staging was off
   every hourly run timed out and failed. The Oracul's search providers are shared, so prod reports
   the same credits. A manual run can still pick `target: staging`.
 - **No cron or timer of ours runs on the box**, so nothing is lost while it is off.
 - **Releases are unaffected.** A tag waits for that commit's `Deploy to Staging` to succeed, and
-  that job wakes the box.
+  that job starts the VM.
 
 ### DB backups (S3)
 

@@ -1,0 +1,71 @@
+name: 'GCE deploy'
+description: 'Ship the deploy files to a daatan GCE VM over IAP + OS Login and run infra/gcp/deploy-on-vm.sh (Daatan/platform#71). Run gce-vm-up first; the caller authenticates to Google Cloud.'
+
+inputs:
+  vm:
+    description: 'Instance name, e.g. daatan-staging'
+    required: true
+  environment:
+    description: 'staging (the only environment deploy-on-vm.sh accepts so far)'
+    required: true
+  app-image:
+    description: 'App image by digest, <AR repo>/daatan-app@sha256:...'
+    required: true
+  migrations-image:
+    description: 'Migrations image by digest, <AR repo>/daatan-migrations@sha256:...'
+    required: true
+  version:
+    description: 'X.Y.Z the app must report after the deploy'
+    required: true
+  stop-after-minutes:
+    description: 'Power the VM off this many minutes after a successful deploy (0 = leave it to the nightly 03:00 UTC stop)'
+    required: false
+    default: '0'
+  project:
+    description: 'GCP project'
+    required: false
+    default: daatan
+  zone:
+    description: 'GCP zone'
+    required: false
+    default: europe-west3-a
+
+runs:
+  using: composite
+  steps:
+    - name: Ship deploy files and deploy (IAP + OS Login)
+      # One session: the tarball arrives on stdin, then deploy-on-vm.sh runs as root with
+      # HOME=/home/ubuntu (as the SSM deploy does). gcloud returns the remote exit code.
+      # ALLOW_TINY_DB_BACKUP=1: GCE staging holds no restored data, so its pre-migrate dump is
+      # always under blue-green's 256 KiB floor; deploy-on-vm.sh migrates such a DB itself.
+      shell: bash
+      env:
+        VM: ${{ inputs.vm }}
+        ENVIRONMENT: ${{ inputs.environment }}
+        APP_IMAGE: ${{ inputs.app-image }}
+        MIGRATIONS_IMAGE: ${{ inputs.migrations-image }}
+        VERSION: ${{ inputs.version }}
+        STOP_AFTER: ${{ inputs.stop-after-minutes }}
+        GCP_PROJECT: ${{ inputs.project }}
+        GCP_ZONE: ${{ inputs.zone }}
+      run: |
+        [[ "$APP_IMAGE" =~ @sha256:[0-9a-f]{64}$ && "$MIGRATIONS_IMAGE" =~ @sha256:[0-9a-f]{64}$ ]] ||
+          { echo "::error::images must be pinned by digest: '$APP_IMAGE' / '$MIGRATIONS_IMAGE'"; exit 1; }
+        [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::unexpected version '$VERSION'"; exit 1; }
+        if [[ ! "$STOP_AFTER" =~ ^(0|[1-9][0-9]*)$ ]] || (( STOP_AFTER > 720 )); then
+          echo "::error::stop-after-minutes must be 0-720, got '$STOP_AFTER'"; exit 1
+        fi
+        DEPLOY_FILES=(
+          scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh
+          scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh
+          docker-compose.staging.yml docker-compose.staging.gcp.yml infra/nginx/nginx-staging-ssl.conf
+          infra/gcp/vm-bootstrap.sh infra/gcp/deploy-on-vm.sh
+        )
+        REMOTE="sudo mkdir -p /home/ubuntu/app"
+        REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
+        REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=1 bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
+        REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
+        echo "Deploying v$VERSION ($GITHUB_SHA) to $VM"
+        tar -czf - "${DEPLOY_FILES[@]}" |
+          gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
+            --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command "$REMOTE"

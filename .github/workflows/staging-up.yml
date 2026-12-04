@@ -1,10 +1,12 @@
 name: Staging up
 
-# Staging is normally off (#2089). This turns it on for manual use:
+# Staging is normally off: the GCE VM `daatan-staging` (Daatan/platform#71) powers itself off
+# nightly at 03:00 UTC (infra/gcp/vm-bootstrap.sh). This turns it on for manual use:
 #   gh workflow run staging-up.yml -R Daatan/daatan
-# It already runs the latest main, because every merge deploys there. Merges during
-# the session still deploy and never shorten it. The nightly backstop stop
-# (terraform/staging_schedule.tf) still applies.
+# It already runs the latest main, because every merge deploys there. Merges during the
+# session still deploy and never shorten it: deploys schedule no stop of their own. The
+# nightly 03:00 UTC stop still applies. Run it from main: the Workload Identity provider
+# admits this repository only from refs/heads/main and refs/tags/v*.
 
 on:
   workflow_dispatch:
@@ -18,6 +20,13 @@ on:
 permissions:
   id-token: write
   contents: read
+
+env:
+  VM: daatan-staging
+  GCP_PROJECT: daatan
+  GCP_ZONE: europe-west3-a
+  WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+  WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
 
 jobs:
   up:
@@ -36,38 +45,42 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Note the start time
         run: echo "STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
 
-      - name: Wake staging
-        id: wake
-        uses: ./.github/actions/staging-wake
-
-      - name: Set the stop timer
-        uses: ./.github/actions/staging-stop-timer
+      - name: Start the VM and wait for SSH
+        uses: ./.github/actions/gce-vm-up
         with:
-          instance-id: ${{ steps.wake.outputs.instance-id }}
-          minutes: ${{ steps.duration.outputs.minutes }}
+          vm: ${{ env.VM }}
+          project: ${{ env.GCP_PROJECT }}
+          zone: ${{ env.GCP_ZONE }}
 
-      - name: Wait for the app
+      # One `shutdown -h +N` replaces any earlier one, so a second run sets a new end time.
+      # Wait for the app on the VM itself (the bootstrap pins staging.daatan.com to 127.0.0.1
+      # there), so this works wherever public DNS points.
+      - name: Set the stop timer and wait for the app
         env:
+          MINUTES: ${{ steps.duration.outputs.minutes }}
           HOURS: ${{ inputs.hours }}
         run: |
-          for i in $(seq 1 60); do
-            BODY=$(curl -s --max-time 5 https://staging.daatan.com/api/health || true)
-            if [ "$(echo "$BODY" | jq -r '.status // empty' 2>/dev/null)" = "ok" ]; then
-              ELAPSED=$(( $(date +%s) - STARTED_AT ))
-              VERSION=$(echo "$BODY" | jq -r '.version // "unknown"')
-              echo "✅ Staging v$VERSION is up after ${ELAPSED}s, on for $HOURS h" | tee -a "$GITHUB_STEP_SUMMARY"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error::staging.daatan.com/api/health not ok after 5 min"
-          exit 1
+          REMOTE="sudo shutdown -h +$MINUTES 'staging-up: on for $HOURS h' >/dev/null 2>&1"
+          REMOTE+=" && for i in \$(seq 1 60); do"
+          REMOTE+=" curl -s --max-time 5 https://staging.daatan.com/api/health | grep -q '\"status\":\"ok\"' && exit 0; sleep 5;"
+          REMOTE+=" done; exit 1"
+          if gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
+              --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command "$REMOTE"; then
+            ELAPSED=$(( $(date +%s) - STARTED_AT ))
+            echo "✅ Staging is up after ${ELAPSED}s, on for $HOURS h" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::error::staging.daatan.com/api/health not ok on $VM after 5 min"
+            exit 1
+          fi
