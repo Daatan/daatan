@@ -49,13 +49,15 @@ changes three things:
 | `scripts/blue-green-deploy.sh` | Layers `docker-compose.staging.gcp.yml` over the compose file (nginx and postgres log through `gcplogs`) and starts the app with `--log-driver gcplogs` |
 | `scripts/cleanup-docker-images.sh` | No change of its own. `IMAGE_REPO` selects the registry to prune |
 
-### Verifying while DNS still points at AWS
+### Verifying on the VM, and the certificates
 
-`staging.daatan.com` keeps resolving to AWS until the drain. So `vm-bootstrap.sh` pins
-`staging.daatan.com` and `next.daatan.com` to `127.0.0.1` in the VM's `/etc/hosts`. The deploy's
-own checks then reach this VM's nginx: blue-green Phase 7 (`verify-health.sh`), Phase 8
-(`/api/auth/providers`), and the final `curl`. Containers use Docker DNS and still see public
-DNS.
+Since December 2026 the `staging` and `next` A records point at this VM's static address, in
+Route 53 (`terraform/route53.tf`) and in the Cloud DNS copy (Daatan/platform `gcp/dns.tf`).
+Before that they pointed at AWS. So `vm-bootstrap.sh` pins `staging.daatan.com` and
+`next.daatan.com` to `127.0.0.1` in the VM's `/etc/hosts`, and the pin stays, so the deploy's
+checks never depend on public DNS. The deploy's own checks reach this VM's nginx: blue-green
+Phase 7 (`verify-health.sh`), Phase 8 (`/api/auth/providers`), and the final `curl`. Containers
+use Docker DNS and see public DNS.
 
 The first time, there is no Let's Encrypt certificate yet: HTTP-01 cannot be answered for a
 name that points elsewhere. `vm-bootstrap.sh` then writes a self-signed placeholder for each
@@ -67,13 +69,16 @@ webroot, the way AWS staging gets its certificate. nginx already serves
 `/.well-known/acme-challenge/` on port 80 from `certbot/www`. As root in `/home/ubuntu/app`, for
 each of `staging.daatan.com` and `next.daatan.com`:
 
-1. `rm -rf certbot/conf/live/<host>`. This removes the placeholder; otherwise certbot writes
-   `<host>-0001`, which nginx does not read. nginx keeps serving the placeholder it loaded
-   until step 3. Don't run a deploy in between, or the bootstrap writes a new placeholder.
+1. Move the placeholder aside: `mv certbot/conf/live/<host> /root/placeholder-<host>`.
+   Otherwise certbot writes `<host>-0001`, which nginx does not read. nginx keeps serving the
+   placeholder it loaded until step 3. Don't run a deploy in between, or the bootstrap writes
+   a new placeholder. If step 2 fails, move it back before anything restarts nginx.
 2. `docker compose -f docker-compose.staging.yml -f docker-compose.staging.gcp.yml run --rm
    --entrypoint certbot certbot certonly --webroot -w /var/www/certbot -d <host>
-   --non-interactive --agree-tos -m <ops address>`. `--entrypoint` is needed because the
-   service's own entrypoint is the renewal loop.
+   --non-interactive --agree-tos --register-unsafely-without-email`. `--entrypoint` is needed
+   because the service's own entrypoint is the renewal loop. Run it with `--dry-run` first,
+   before step 1. The account has no email address: Let's Encrypt no longer sends expiry mail,
+   and the renewal loop below does the renewing.
 3. `docker exec daatan-nginx nginx -s reload`.
 
 From then on the `certbot` service's loop renews the certificates. On the next deploy the
@@ -138,9 +143,10 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
   - That is the name blue-green starts the new container with.
   - Docker's `gcplogs` driver records the name at creation, and the later rename to `daatan-app-staging` does not change it.
   - Filter on both names, e.g. `jsonPayload.container.name=~"daatan-app-staging"`.
-- **Merges deploy here since December 2026** (Daatan/platform#71). Until the A
-  records move, `staging.daatan.com` still resolves to the AWS box, which now stays off: a
-  connection error there is expected, not an outage.
+- **Merges deploy here, and the `staging` and `next` A records point here, since December
+  2026** (Daatan/platform#71). The VM is off from 03:00 UTC until the next merge or
+  `staging-up.yml`, so a connection error then means it is off, not an outage. `next.daatan.com`
+  answers 502: nothing runs behind its nginx block on this VM.
   - `watchdog.yml` and `cert-expiry.yml` check staging only while the AWS box runs, so nothing
     probes GCE staging from outside yet. The deploy's own checks on the VM are the signal.
   - `rollback.yml` refuses `environment: staging` (the Telegram `/rollback staging` command too,
@@ -164,7 +170,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 - Production on GCE.
 - Backups to GCS.
 - Alerts.
-- DNS cutover.
+- DNS cutover beyond `staging` and `next`.
 - Removing the AWS SDK calls listed below.
 
 ## AWS dependencies (as of this change)

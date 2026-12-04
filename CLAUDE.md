@@ -55,7 +55,7 @@ Detailed architecture and feature docs: see [`docs/`](./docs/).
 ## Infra cheat-sheet
 
 - Production EC2: `i-04ea44d4243d35624`, EIP `3.126.238.216` → `daatan.com`
-- Staging: GCE VM `daatan-staging` (europe-west3-a); every merge deploys there (`deploy.yml` → `.github/actions/gce-deploy`). **Normally off** (#2089, stops 03:00 UTC): connection errors mean it is off, not an outage. Turn it on with `gh workflow run staging-up.yml -R Daatan/daatan` (3 h; `-f hours=N` for 1–12). Until the staging A records move, `staging.daatan.com` resolves to the old AWS box (`i-0406d237ca5d92cdf`), which gets no deploys. Runbook: `docs/GCP_MIGRATION.md`.
+- Staging: GCE VM `daatan-staging` (europe-west3-a); every merge deploys there (`deploy.yml` → `.github/actions/gce-deploy`). **Normally off** (#2089, stops 03:00 UTC): connection errors mean it is off, not an outage. Turn it on with `gh workflow run staging-up.yml -R Daatan/daatan` (3 h; `-f hours=N` for 1–12). `staging.daatan.com` and `next.daatan.com` point at the VM; the old AWS box (`i-0406d237ca5d92cdf`) gets no deploys and stays off. Runbook: `docs/GCP_MIGRATION.md`.
 - SSH port 22 is closed — server access is via AWS SSM `send-command` (use the `ssm-exec` skill in Claude Code)
 - Use `docker compose` (v2 plugin, no hyphen) on prod, not `docker-compose`
 - Production uses containers `daatan-app`, `daatan-nginx`, `daatan-postgres`, `daatan-certbot`
