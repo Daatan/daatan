@@ -119,9 +119,18 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 ### Known limits
 
-- **Not run on real GCE yet.** The scripts were exercised against stubbed `docker`, `gcloud`
-  and `curl`, including a fresh box with no app or nginx container. The first real dispatch
-  is the test of IAP, OS Login, Artifact Registry and `gcplogs`.
+- **First real run: 2026-12-04** (v1.94.0, Daatan/platform#71). The run passed.
+  - It proved IAP, OS Login, Artifact Registry, Secret Manager, `gcplogs`, the `/etc/hosts` pin and the self-signed placeholder.
+  - Blue-green took 107 s.
+  - The stop timer was armed, and public DNS still pointed at AWS.
+  - The VM keeps a reserved static address, so the nightly stop does not change the IP an A record points at.
+- **The app's Cloud Logging lines carry the container's first name, `/daatan-app-staging-new`.**
+  - That is the name blue-green starts the new container with.
+  - Docker's `gcplogs` driver records the name at creation, and the later rename to `daatan-app-staging` does not change it.
+  - Filter on both names, e.g. `jsonPayload.container.name=~"daatan-app-staging"`.
+- **compose warns about variables the secret does not set** (`RESEND_API_KEY`, `INDEXNOW_KEY`, `GOOGLE_VERTEX_LOCATION` and others).
+  - The secret is a copy of the AWS one, so staging behaves as it does on AWS.
+  - Before production moves, compare the production secret's key names, not their values, with what `docker-compose.prod.yml` reads.
 
 ### Not covered yet
 
