@@ -172,8 +172,8 @@ describe('getAiLeaderboard', () => {
   it('compares labels within a mode: a grounded twin does not collide with an ungrounded row', async () => {
     groupBy.mockResolvedValue([
       { model: 'deepseek/deepseek-chat', mode: 'grounded-indexer', promptVersion: 'pv1', _avg: { brierScore: 0.2 }, _count: { brierScore: 12 } },
-      { model: 'deepseek.v3.2', mode: 'grounded-indexer', promptVersion: 'pv1', _avg: { brierScore: 0.21 }, _count: { brierScore: 12 } },
-      { model: 'deepseek.v3.2', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.22 }, _count: { brierScore: 12 } },
+      { model: 'deepseek-ai/deepseek-v4.1-flash-maas', mode: 'grounded-indexer', promptVersion: 'pv1', _avg: { brierScore: 0.21 }, _count: { brierScore: 12 } },
+      { model: 'deepseek-ai/deepseek-v4.1-flash-maas', mode: 'ungrounded', promptVersion: 'pv1', _avg: { brierScore: 0.22 }, _count: { brierScore: 12 } },
     ] as never)
 
     const lb = await getAiLeaderboard()

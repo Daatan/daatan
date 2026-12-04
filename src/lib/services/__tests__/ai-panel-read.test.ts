@@ -61,20 +61,44 @@ describe('getPanelSeries', () => {
   })
 
   it('disambiguates a renamed member: the retired series is marked, the current one keeps its label', async () => {
-    // The roster comment's own scenario: historical OpenRouter qwen/… rows alongside
-    // the current Bedrock qwen.… member — both prefix-label to "Qwen".
+    // Historical Bedrock deepseek.… rows alongside the current Vertex MaaS deepseek-ai/…
+    // member — both prefix-label to "DeepSeek".
     findMany.mockResolvedValue([
-      row('qwen.qwen3-235b-a22b-2507-v1:0', 40, '2026-07-02T00:00:00Z'),
-      row('qwen/qwen3-235b-a22b-2507', 38, '2026-07-01T00:00:00Z'),
+      row('deepseek-ai/deepseek-v4.1-flash-maas', 40, '2026-12-05T00:00:00Z'),
+      row('deepseek.v3.2', 38, '2026-12-01T00:00:00Z'),
     ] as never)
 
     const series = await getPanelSeries('pred-1')
 
-    const current = series.find((s) => s.model === 'qwen.qwen3-235b-a22b-2507-v1:0')!
-    const retired = series.find((s) => s.model === 'qwen/qwen3-235b-a22b-2507')!
-    expect(current.label).toBe('Qwen')
-    expect(retired.label).toBe('Qwen (legacy)')
+    const current = series.find((s) => s.model === 'deepseek-ai/deepseek-v4.1-flash-maas')!
+    const retired = series.find((s) => s.model === 'deepseek.v3.2')!
+    expect(current.label).toBe('DeepSeek')
+    expect(retired.label).toBe('DeepSeek (legacy)')
     expect(new Set(series.map((s) => s.label)).size).toBe(2)
+  })
+
+  it('tells two retired generations of one member apart by model id', async () => {
+    findMany.mockResolvedValue([
+      row('deepseek-ai/deepseek-v4.1-flash-maas', 40, '2026-12-05T00:00:00Z'),
+      row('deepseek.v3.2', 38, '2026-12-01T00:00:00Z'),
+      row('deepseek/deepseek-chat', 35, '2026-11-01T00:00:00Z'),
+    ] as never)
+
+    const series = await getPanelSeries('pred-1')
+
+    expect(series.map((s) => s.label).sort()).toEqual([
+      'DeepSeek',
+      'DeepSeek (legacy) · deepseek.v3.2',
+      'DeepSeek (legacy) · deepseek/deepseek-chat',
+    ])
+  })
+
+  it('a retired member with no successor keeps its plain label', async () => {
+    findMany.mockResolvedValue([row('qwen.qwen3-235b-a22b-2507-v1:0', 40, '2026-12-01T00:00:00Z')] as never)
+
+    const series = await getPanelSeries('pred-1')
+
+    expect(series.map((s) => s.label)).toEqual(['Qwen'])
   })
 
   it('splits a grounded twin into its own series with its own label and colour', async () => {

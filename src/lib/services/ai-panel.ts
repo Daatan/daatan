@@ -23,7 +23,7 @@ import {
 
 const log = createLogger('ai-panel')
 
-/** How many members to call at once. Small: five members × a few hundred forecasts is
+/** How many members to call at once. Small: four members × a few hundred forecasts is
  *  not latency-critical, and OpenRouter would rather we didn't burst. */
 const MEMBER_CONCURRENCY = 3
 

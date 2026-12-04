@@ -24,6 +24,8 @@ vi.mock('../../providers/vertex', () => ({
   vertexAccessToken: (...args: unknown[]) => vertexAccessTokenMock(...args),
   vertexEndpoint: (env: { projectId: string; location: string }, model: string, method: string) =>
     `https://aiplatform.googleapis.com/v1/projects/${env.projectId}/locations/${env.location}/publishers/google/models/${model}:${method}`,
+  vertexChatCompletionsEndpoint: (env: { projectId: string }) =>
+    `https://aiplatform.googleapis.com/v1/projects/${env.projectId}/locations/global/endpoints/openapi/chat/completions`,
 }))
 
 import { callPanelMember, PanelAuthError, PanelPaymentError } from '../client'
@@ -46,6 +48,12 @@ const VERTEX_MEMBER: PanelMember = {
   model: VERTEX_PANEL_MODEL,
   mode: 'ungrounded',
   route: 'vertex',
+}
+
+const MAAS_MEMBER: PanelMember = {
+  model: 'zai-org/glm-5.2-maas',
+  mode: 'ungrounded',
+  route: 'vertex-maas',
 }
 
 function respond(status: number, body: unknown, ok = status < 400) {
@@ -368,5 +376,99 @@ describe('vertex route', () => {
     await expect(callPanelMember(VERTEX_MEMBER, 'p', '')).resolves.toMatchObject({
       probability: null,
     })
+  })
+})
+
+describe('vertex-maas route', () => {
+  beforeEach(() => {
+    vertexEnvMock.mockReset().mockReturnValue({
+      projectId: 'proj',
+      location: 'europe-west4',
+      clientEmail: 'sa@x.iam.gserviceaccount.com',
+      privateKey: 'key',
+    })
+    vertexAccessTokenMock.mockReset().mockResolvedValue('fake-token')
+  })
+
+  it('calls the global OpenAI-compatible endpoint with thinking off, temperature 0, the cap and the schema', async () => {
+    fetchMock.mockResolvedValue(content('{"probability": 27}', { prompt_tokens: 120, completion_tokens: 7 }))
+
+    const r = await callPanelMember(MAAS_MEMBER, 'prompt', '')
+
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    // MaaS models are served only from `global`, whatever region the app's Vertex env names.
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://aiplatform.googleapis.com/v1/projects/proj/locations/global/endpoints/openapi/chat/completions',
+    )
+    const init = fetchMock.mock.calls[0][1]
+    expect(init.headers.Authorization).toBe('Bearer fake-token')
+    const body = JSON.parse(init.body)
+    // The MaaS id goes on the wire verbatim, publisher prefix and all.
+    expect(body.model).toBe('zai-org/glm-5.2-maas')
+    expect(body.messages).toEqual([{ role: 'user', content: 'prompt' }])
+    expect(body.temperature).toBe(0)
+    expect(body.max_tokens).toBe(64)
+    // GLM thinks by default and would spend the 64 tokens doing it (daatan#2458).
+    expect(body.chat_template_kwargs).toEqual({ enable_thinking: false })
+    expect(body.response_format.type).toBe('json_schema')
+    // OpenRouter-only fields would be rejected or ignored here.
+    expect(body.provider).toBeUndefined()
+    expect(body.reasoning).toBeUndefined()
+    expect(r).toMatchObject({ probability: 27, promptTokens: 120, completionTokens: 7 })
+  })
+
+  it('needs no OpenRouter key', async () => {
+    fetchMock.mockResolvedValue(content('{"probability": 50}'))
+    await expect(callPanelMember(MAAS_MEMBER, 'p', '')).resolves.toMatchObject({ probability: 50 })
+  })
+
+  it('tolerates a ```json fence', async () => {
+    fetchMock.mockResolvedValue(content('```json\n{"probability": 12}\n```'))
+    await expect(callPanelMember(MAAS_MEMBER, 'p', '')).resolves.toMatchObject({ probability: 12 })
+  })
+
+  it('treats an explicit null as an abstention, not an error', async () => {
+    fetchMock.mockResolvedValue(content('{"probability": null}'))
+    await expect(callPanelMember(MAAS_MEMBER, 'p', '')).resolves.toMatchObject({ probability: null })
+  })
+
+  it('rejects an out-of-range probability rather than charting it', async () => {
+    fetchMock.mockResolvedValue(content('{"probability": 140}'))
+    await expect(callPanelMember(MAAS_MEMBER, 'p', '')).rejects.toThrow(/out-of-range/)
+  })
+
+  // A model that reasons past the cap returns null content with finish_reason "length".
+  it('an empty answer is an error, never a guessed number', async () => {
+    fetchMock.mockResolvedValue(respond(200, { choices: [{ message: { content: null }, finish_reason: 'length' }] }))
+    await expect(callPanelMember(MAAS_MEMBER, 'p', '')).rejects.toThrow(/Empty response/)
+  })
+
+  // Same rule as `vertex`: only this member abstains. A PanelAuthError would also
+  // disable every OpenRouter member, whose key has nothing to do with this.
+  it.each([401, 403, 404, 429, 500])('a %i is a plain Error, not a PanelAuthError', async (status) => {
+    fetchMock.mockResolvedValue(respond(status, 'nope', false))
+
+    const err = await callPanelMember(MAAS_MEMBER, 'p', '').catch((e) => e)
+
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(PanelAuthError)
+    expect(err).not.toBeInstanceOf(PanelPaymentError)
+    expect(err.message).toContain(String(status))
+  })
+
+  it('an unconfigured service account is a plain Error, and nothing is sent', async () => {
+    vertexEnvMock.mockReturnValue(null)
+
+    const err = await callPanelMember(MAAS_MEMBER, 'p', '').catch((e) => e)
+
+    expect(err).toBeInstanceOf(Error)
+    expect(err).not.toBeInstanceOf(PanelAuthError)
+    expect(fetchMock).not.toHaveBeenCalled()
+  })
+
+  it('passes an abort signal so a hung call cannot stall a sweep worker', async () => {
+    fetchMock.mockResolvedValue(content('{"probability": 5}'))
+    await callPanelMember(MAAS_MEMBER, 'p', '')
+    expect(fetchMock.mock.calls[0][1].signal).toBeInstanceOf(AbortSignal)
   })
 })

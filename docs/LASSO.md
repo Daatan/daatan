@@ -154,15 +154,17 @@ say which is better. This comparison is free.
 
 ## 5. Roster
 
-`src/lib/llm/registry.ts` (`PANEL_MEMBERS`, daatan#2287). Four on Bedrock, one on Vertex, none on OpenRouter (daatan#2283).
+`src/lib/llm/registry.ts` (`PANEL_MEMBERS`, daatan#2287). Four members, all on Google: three on Vertex MaaS, one on Vertex, none on Bedrock or OpenRouter (daatan#2458).
 
 | Member | Route | Lineage | Role |
 |---|---|---|---|
-| `qwen.qwen3-235b-a22b-2507-v1:0` | **bedrock** | Alibaba | deterministic baseline, outage-proof |
-| `deepseek.v3.2` | **bedrock** (us-east-1) | DeepSeek | was `deepseek/deepseek-chat` (V3) on OpenRouter until daatan#2283 |
+| `deepseek-ai/deepseek-v4.1-flash-maas` | **vertex-maas** | DeepSeek | was `deepseek.v3.2` on Bedrock until daatan#2458 |
 | `google/gemini-3.5-flash-lite` | **vertex** | Google | direct, no OpenRouter markup (daatan#1513); was `google/gemini-2.5-flash` until daatan#1763 |
-| `mistral.mistral-large-3-675b-instruct` | **bedrock** (us-east-1) | Mistral | replaced `x-ai/grok-4.3` on OpenRouter (daatan#2283): Bedrock's Grok 4.6/4.7 cannot stop reasoning |
-| `google.gemma-3-4b-it` | **bedrock** (us-east-1) | Google (4B) | **control**; same weights as the OpenRouter `google/gemma-3-4b-it` it replaced (daatan#2283) |
+| `zai-org/glm-5.2-maas` | **vertex-maas** | Zhipu | took the slot of `mistral.mistral-large-3-675b-instruct` on Bedrock (daatan#2458) |
+| `google/gemma-4-26b-a4b-it-maas` | **vertex-maas** | Google (26B, 4B active) | **control**; replaced `google.gemma-3-4b-it` on Bedrock (daatan#2458) |
+
+Retired in daatan#2458: `qwen.qwen3-235b-a22b-2507-v1:0` (Bedrock), with no successor. Its
+history stays in `AiEstimate` and on the leaderboard under its own id.
 
 > **No OpenAI member.** The gpt-5 lineup on OpenRouter is *reasoning-mandatory* —
 > `reasoning: {enabled: false}` returns `HTTP 400 "Reasoning is mandatory for this
@@ -215,6 +217,36 @@ non-thinking, independent lineage, and it runs on credits. Its smoke run used th
 OpenRouter any more. The sweep still supports the route (key latch, skip-not-fail without a
 key), and the tests keep it covered with a synthetic member.
 
+**daatan#2458 (2026-12-04): the panel leaves AWS.** Part of the AWS exit
+(Daatan/platform#69): no panel call may need AWS credentials. Every Bedrock member moved to
+Vertex or was retired. The open-weight models run as Vertex *MaaS* (Model as a Service),
+through Vertex's OpenAI-compatible endpoint
+(`…/locations/global/endpoints/openapi/chat/completions`), with the same service account
+and billing as the Gemini member. That is a new route, `vertex-maas`: the `vertex` route
+speaks Gemini's `generateContent` only. MaaS models are served only from `global`.
+
+What Vertex serves as MaaS decided the roster (live calls, 2026-12-04):
+- **Qwen:** no Qwen3 MaaS model answers (404), so Qwen left the panel without a successor.
+- **DeepSeek:** V3.2 is gone (404); V4.1-Flash answers. A model upgrade, so a new member.
+- **Mistral:** Large 3 is not MaaS on Vertex. Medium 3 is a Marketplace partner model that
+  answers 404 until someone enables it in Model Garden. GLM 5.2 (Zhipu) takes the slot as
+  another independent lineage. If Mistral is enabled later, it can come back as a new member.
+- **Control:** Vertex has no Gemma 3 MaaS. Gemma 4 26B-A4B (4B active) is the smallest
+  Gemma it serves. It is stronger than the 4B it replaces, so watch whether it still
+  trails the strong members on Brier; if it doesn't, it no longer works as a control.
+- **gpt-oss-120b** (OpenAI open weights) is excluded for the reason Grok 4.7 was: it
+  always reasons, even at `reasoning_effort: low`, and on the real prompt it ran out of
+  the 64 tokens before answering on 5–7 of 12 calls (`finish_reason: length`).
+
+Reasoning off on this route is `chat_template_kwargs: {enable_thinking: false}`, sent to
+every MaaS member. GLM thinks by default, and `"thinking": {"type": "disabled"}` does not
+turn it off. The smoke run used the exact request the client sends (real prompt, 6 claims,
+temperature 0, 64 tokens, strict schema). All three members answered 6/6, `finish_reason:
+stop`, 6–8 output tokens, at most 2.3 s, and `null` on the vague claim. Temperature 0 is not
+fully deterministic on MaaS: DeepSeek and GLM gave a different number on a repeat call for
+2 of 6 claims. Prices per 1M tokens (input/output): DeepSeek $0.30/$1.20, GLM $1.40/$4.40,
+Gemma $0.15/$0.60.
+
 The Bedrock member is not about the $0.23/mo it saves. Every member used to depend on
 one third-party credential, and on 2026-07-10 that credential was dead: all 285 calls in
 the panel's first real sweep returned 401 and nothing was produced. A member on the
@@ -239,7 +271,7 @@ array entry and no migration.
 
 At ~250 input / ~30 output tokens, one call per member per day. Staging reports
 **N = 57** open BINARY forecasts (measured 2026-07-09 via a `?dryRun=1` sweep), i.e.
-57 × 5 members × 30 days = 8,550 calls/month:
+57 × 5 members × 30 days = 8,550 calls/month (five members when measured; four since daatan#2458):
 
 | Scenario | N=57 (measured) | N=300 (hypothetical) |
 |---|---|---|
@@ -261,8 +293,9 @@ breaks determinism at `temperature: 0`.
   `https://openrouter.ai/api/v1/models/{slug}/endpoints`.
 - **The panel never uses `ResilientLLMService`.** That is a *failover* wrapper: it
   would write an `AiEstimate` row labelled `google/gemini-3.5-flash-lite` containing Llama's
-  output. `src/lib/llm/panel/client.ts` calls OpenRouter/Bedrock/Vertex directly per
-  member, and a failure is recorded as an **abstention**, never as a substitution.
+  output. `src/lib/llm/panel/client.ts` calls OpenRouter/Bedrock/Vertex/Vertex MaaS
+  directly per member, and a failure is recorded as an **abstention**, never as a
+  substitution.
 - **Dormant only when nothing can authenticate.** A missing OpenRouter key no longer
   stops the panel: the Bedrock and Vertex members run on the app's own IAM role /
   service account, so the sweep proceeds with those members alone. `{dormant: true}`
@@ -291,8 +324,9 @@ model that doesn't reason (`registry.ts`, `PANEL_PARAMS`); none of them carries 
 hidden-token cost risk.
 
 `terraform/bedrock_invoke.tf` grants the app role `bedrock:InvokeModel`, scoped to the
-model ids the roster names; the Vertex leg reuses the same GCP service account as the
-main LLM chain (daatan#1472). `AiEstimate.model` records the provider's own model id, so
+model ids the roster named; no member uses it since daatan#2458, and the grants go with
+the AWS account (Daatan/platform#76). The Vertex and Vertex MaaS routes reuse the same
+GCP service account as the main LLM chain (daatan#1472). `AiEstimate.model` records the provider's own model id, so
 a member that moves between routes is correctly treated as a *different* member for
 Brier.
 
@@ -436,14 +470,15 @@ guess afterwards. `Commitment.aiSourceAtCommit` records which; the leaderboard k
 ## 9a. Grounded-indexer mode (shipped dormant)
 
 The first grounded variant — **our own news index, not vendor web search**. Scoped
-forecasts get three extra members (`mode: 'grounded-indexer'` in
-`GROUNDED_PANEL_MEMBERS`): the same Qwen/DeepSeek/Gemini-Flash-Lite models, same routes and
+forecasts get two extra members (`mode: 'grounded-indexer'` in
+`GROUNDED_PANEL_MEMBERS`): the same DeepSeek/Gemini-Flash-Lite models, same routes and
 provider pins as their ungrounded siblings, differing only in mode and prompt — so the
 per-model grounded-vs-ungrounded Brier delta isolates exactly what the injected
 articles are worth. Grok was deliberately left out (it alone was ~80% of panel token cost),
-and Mistral Large 3, which took its slot in daatan#2283, has no grounded twin either;
-the control stays ungrounded (a grounded control would falsify a different
-instrument). Costs tokens only: Qwen rides Bedrock credits, retrieval is our own
+and Mistral Large 3, which took its slot in daatan#2283, had no grounded twin either;
+nor does GLM 5.2, its successor and the priciest member. Qwen's twin left with Qwen
+(daatan#2458). The control stays ungrounded (a grounded control would falsify a different
+instrument). Costs tokens only, retrieval is our own
 pgvector index — roughly **$3–5/mo at the elections scope**, vs ~$60–150/mo for vendor
 search at the same cadence.
 
