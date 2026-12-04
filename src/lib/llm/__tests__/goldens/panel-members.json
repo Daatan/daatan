@@ -1,65 +1,30 @@
 [
   {
     "member": {
-      "model": "qwen.qwen3-235b-a22b-2507-v1:0",
+      "model": "deepseek-ai/deepseek-v4.1-flash-maas",
       "mode": "ungrounded",
-      "route": "bedrock"
+      "route": "vertex-maas"
     },
     "requests": [
       {
-        "leg": "bedrock",
-        "url": "converse",
-        "region": "eu-central-1",
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions",
         "body": {
-          "modelId": "qwen.qwen3-235b-a22b-2507-v1:0",
+          "model": "deepseek-ai/deepseek-v4.1-flash-maas",
           "messages": [
             {
               "role": "user",
-              "content": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
+              "content": "<prompt>"
             }
           ],
-          "inferenceConfig": {
-            "maxTokens": 64,
-            "temperature": 0
-          }
-        },
-        "timers": [
-          30000
-        ]
-      }
-    ]
-  },
-  {
-    "member": {
-      "model": "deepseek.v3.2",
-      "mode": "ungrounded",
-      "route": "bedrock",
-      "region": "us-east-1"
-    },
-    "requests": [
-      {
-        "leg": "bedrock",
-        "url": "converse",
-        "region": "us-east-1",
-        "body": {
-          "modelId": "deepseek.v3.2",
-          "messages": [
-            {
-              "role": "user",
-              "content": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
-            }
-          ],
-          "inferenceConfig": {
-            "maxTokens": 64,
-            "temperature": 0
+          "temperature": 0,
+          "max_tokens": 64,
+          "chat_template_kwargs": {
+            "enable_thinking": false
+          },
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": "sha256:30b63478561a6aba"
           }
         },
         "timers": [
@@ -107,31 +72,30 @@
   },
   {
     "member": {
-      "model": "mistral.mistral-large-3-675b-instruct",
+      "model": "zai-org/glm-5.2-maas",
       "mode": "ungrounded",
-      "route": "bedrock",
-      "region": "us-east-1"
+      "route": "vertex-maas"
     },
     "requests": [
       {
-        "leg": "bedrock",
-        "url": "converse",
-        "region": "us-east-1",
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions",
         "body": {
-          "modelId": "mistral.mistral-large-3-675b-instruct",
+          "model": "zai-org/glm-5.2-maas",
           "messages": [
             {
               "role": "user",
-              "content": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
+              "content": "<prompt>"
             }
           ],
-          "inferenceConfig": {
-            "maxTokens": 64,
-            "temperature": 0
+          "temperature": 0,
+          "max_tokens": 64,
+          "chat_template_kwargs": {
+            "enable_thinking": false
+          },
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": "sha256:30b63478561a6aba"
           }
         },
         "timers": [
@@ -142,31 +106,30 @@
   },
   {
     "member": {
-      "model": "google.gemma-3-4b-it",
+      "model": "google/gemma-4-26b-a4b-it-maas",
       "mode": "ungrounded",
-      "route": "bedrock",
-      "region": "us-east-1"
+      "route": "vertex-maas"
     },
     "requests": [
       {
-        "leg": "bedrock",
-        "url": "converse",
-        "region": "us-east-1",
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions",
         "body": {
-          "modelId": "google.gemma-3-4b-it",
+          "model": "google/gemma-4-26b-a4b-it-maas",
           "messages": [
             {
               "role": "user",
-              "content": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
+              "content": "<prompt>"
             }
           ],
-          "inferenceConfig": {
-            "maxTokens": 64,
-            "temperature": 0
+          "temperature": 0,
+          "max_tokens": 64,
+          "chat_template_kwargs": {
+            "enable_thinking": false
+          },
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": "sha256:30b63478561a6aba"
           }
         },
         "timers": [
@@ -177,65 +140,30 @@
   },
   {
     "member": {
-      "model": "qwen.qwen3-235b-a22b-2507-v1:0",
+      "model": "deepseek-ai/deepseek-v4.1-flash-maas",
       "mode": "grounded-indexer",
-      "route": "bedrock"
+      "route": "vertex-maas"
     },
     "requests": [
       {
-        "leg": "bedrock",
-        "url": "converse",
-        "region": "eu-central-1",
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/endpoints/openapi/chat/completions",
         "body": {
-          "modelId": "qwen.qwen3-235b-a22b-2507-v1:0",
+          "model": "deepseek-ai/deepseek-v4.1-flash-maas",
           "messages": [
             {
               "role": "user",
-              "content": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
+              "content": "<prompt>"
             }
           ],
-          "inferenceConfig": {
-            "maxTokens": 64,
-            "temperature": 0
-          }
-        },
-        "timers": [
-          30000
-        ]
-      }
-    ]
-  },
-  {
-    "member": {
-      "model": "deepseek.v3.2",
-      "mode": "grounded-indexer",
-      "route": "bedrock",
-      "region": "us-east-1"
-    },
-    "requests": [
-      {
-        "leg": "bedrock",
-        "url": "converse",
-        "region": "us-east-1",
-        "body": {
-          "modelId": "deepseek.v3.2",
-          "messages": [
-            {
-              "role": "user",
-              "content": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
-            }
-          ],
-          "inferenceConfig": {
-            "maxTokens": 64,
-            "temperature": 0
+          "temperature": 0,
+          "max_tokens": 64,
+          "chat_template_kwargs": {
+            "enable_thinking": false
+          },
+          "response_format": {
+            "type": "json_schema",
+            "json_schema": "sha256:30b63478561a6aba"
           }
         },
         "timers": [
@@ -301,12 +229,12 @@
           ],
           "temperature": 0,
           "max_tokens": 64,
+          "reasoning": {
+            "enabled": false
+          },
           "response_format": {
             "type": "json_schema",
             "json_schema": "sha256:30b63478561a6aba"
-          },
-          "reasoning": {
-            "enabled": false
           },
           "provider": {
             "order": [],

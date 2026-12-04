@@ -77,6 +77,16 @@ export function vertexEndpoint(env: VertexEnv, modelName: string, method: string
   )
 }
 
+/**
+ * Vertex's OpenAI-compatible chat endpoint, which serves the open-weight MaaS models
+ * (`deepseek-ai/…-maas`, `zai-org/…-maas`, …). Always `global`, whatever `env.location`
+ * says: those models are served only there, and a regional host answers 400 "only
+ * available via global endpoint" (probed 2026-12-04, daatan#2458).
+ */
+export function vertexChatCompletionsEndpoint(env: VertexEnv): string {
+  return `https://aiplatform.googleapis.com/v1/projects/${env.projectId}/locations/global/endpoints/openapi/chat/completions`
+}
+
 /** Bearer token for any Vertex call. Cached per service account by google-auth. */
 export function vertexAccessToken(env: VertexEnv): Promise<string> {
   return googleAccessToken(env.clientEmail, env.privateKey, CLOUD_PLATFORM_SCOPE)

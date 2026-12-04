@@ -1,7 +1,7 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime'
 import { createLogger } from '@/lib/logger'
 import { getAppUrl } from '@/lib/branding'
-import { vertexEndpoint, vertexAccessToken, vertexEnv } from '../providers/vertex'
+import { vertexChatCompletionsEndpoint, vertexEndpoint, vertexAccessToken, vertexEnv } from '../providers/vertex'
 import { applyQuirks } from '../quirks'
 import { PANEL_PARAMS, PANEL_TIMEOUT_MS, type ModelParams } from '../registry'
 import type { PanelMember } from './roster'
@@ -38,9 +38,10 @@ function memberParams(member: PanelMember): ModelParams {
   return applyQuirks(member.model, PANEL_PARAMS)
 }
 
-/** Native structured output. All four members support `structured_outputs`, so the
- *  schema is enforced by the provider rather than steered by a system message the
- *  way OpenRouterProvider/OracleProvider have to. */
+/** Native structured output for the OpenAI-shaped routes (OpenRouter, Vertex MaaS), so
+ *  the schema is enforced by the provider rather than steered by a system message the
+ *  way OpenRouterProvider/OracleProvider have to. Every Vertex MaaS member honoured it
+ *  on 2026-12-04 (daatan#2458); the parse below still tolerates a fence. */
 const RESPONSE_FORMAT = {
   type: 'json_schema',
   json_schema: {
@@ -146,6 +147,8 @@ export async function callPanelMember(
       return callBedrockMember(member, prompt)
     case 'vertex':
       return callVertexMember(member, prompt)
+    case 'vertex-maas':
+      return callVertexMaasMember(member, prompt)
     case 'openrouter':
       return callOpenRouterMember(member, prompt, apiKey)
   }
@@ -184,6 +187,16 @@ function openRouterParams(p: ModelParams): Record<string, unknown> {
     ...(p.maxTokens !== undefined ? { max_tokens: p.maxTokens } : {}),
     ...(p.reasoningBudget === 0 ? { reasoning: { enabled: false } } : {}),
     ...(p.reasoningBudget ? { reasoning: { max_tokens: p.reasoningBudget } } : {}),
+  }
+}
+
+/** `reasoningBudget: 0` is the chat-template switch on Vertex MaaS. `"thinking": {"type":
+ *  "disabled"}` is accepted and ignored there (GLM 5.2 kept thinking, 2026-12-04). */
+function vertexMaasParams(p: ModelParams): Record<string, unknown> {
+  return {
+    ...(p.temperature !== undefined ? { temperature: p.temperature } : {}),
+    ...(p.maxTokens !== undefined ? { max_tokens: p.maxTokens } : {}),
+    ...(p.reasoningBudget === 0 ? { chat_template_kwargs: { enable_thinking: false } } : {}),
   }
 }
 
@@ -303,6 +316,59 @@ async function callVertexMember(member: PanelMember, prompt: string): Promise<Pa
       probability: parseProbability(text, member.model),
       promptTokens: data.usageMetadata?.promptTokenCount ?? null,
       completionTokens: data.usageMetadata?.candidatesTokenCount ?? null,
+      latencyMs: Date.now() - startedAt,
+    }
+  } finally {
+    clearTimeout(timeout)
+  }
+}
+
+/**
+ * Invoke an open-weight model that Vertex hosts as a service (daatan#2458), through
+ * Vertex's OpenAI-compatible endpoint with the same service account as `vertex`. Same
+ * degradation: no service account, or a 4xx/5xx, is a plain Error and only this member
+ * abstains — never a PanelAuthError, which belongs to the shared OpenRouter key.
+ */
+async function callVertexMaasMember(member: PanelMember, prompt: string): Promise<PanelCallResult> {
+  const env = vertexEnv()
+  if (!env) throw new Error('Vertex service account is not configured')
+
+  const startedAt = Date.now()
+  const controller = new AbortController()
+  const timeout = setTimeout(() => controller.abort(), TIMEOUT_MS)
+
+  try {
+    const token = await vertexAccessToken(env)
+    const response = await fetch(vertexChatCompletionsEndpoint(env), {
+      method: 'POST',
+      signal: controller.signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        model: member.model,
+        messages: [{ role: 'user', content: prompt }],
+        ...vertexMaasParams(memberParams(member)),
+        response_format: RESPONSE_FORMAT,
+      }),
+    })
+
+    if (!response.ok) {
+      const body = await response.text()
+      throw new Error(`Vertex MaaS ${response.status} for ${member.model}: ${body.slice(0, 200)}`)
+    }
+
+    const data = await response.json()
+    const content: unknown = data?.choices?.[0]?.message?.content
+    if (typeof content !== 'string' || content.trim() === '') {
+      throw new Error(`Empty response from ${member.model}`)
+    }
+
+    return {
+      probability: parseProbability(content, member.model),
+      promptTokens: data?.usage?.prompt_tokens ?? null,
+      completionTokens: data?.usage?.completion_tokens ?? null,
       latencyMs: Date.now() - startedAt,
     }
   } finally {

@@ -294,7 +294,7 @@ describe('LLM request goldens — outgoing requests (daatan#2287)', () => {
     expectGolden(`chain-bots-${envName}`, out)
   })
 
-  it('every AI-panel member (Bedrock / Vertex / OpenRouter routes)', async () => {
+  it('every AI-panel member (Vertex / Vertex MaaS / OpenRouter routes)', async () => {
     setEnv({ ...VERTEX_ENV })
     vi.resetModules()
     const { callPanelMember } = await import('@/lib/llm/panel/client')

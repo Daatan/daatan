@@ -407,7 +407,7 @@ describe('runPanelSweep', () => {
   })
 
   // The whole reason the Bedrock/Vertex members exist: no OpenRouter key must NOT stop the panel.
-  it('runs Bedrock/Vertex members only when no OpenRouter key is configured', async () => {
+  it('runs the Vertex / Vertex MaaS members only when no OpenRouter key is configured', async () => {
     getKey.mockReturnValue('')
     findManyPredictions.mockResolvedValue([prediction] as never)
 
@@ -419,7 +419,7 @@ describe('runPanelSweep', () => {
     const called = callMember.mock.calls.map(([m]) => m.route)
     const authenticated = PANEL_MEMBERS.filter((m) => m.route !== 'openrouter').map((m) => m.route)
     expect(called.sort()).toEqual(authenticated.sort())
-    expect(called).toContain('bedrock')
+    expect(called).toContain('vertex-maas')
     expect(called).toContain('vertex')
     expect(called).not.toContain('openrouter')
   })
@@ -516,10 +516,10 @@ describe('runPanelSweep', () => {
   })
 
   // An unapplied IAM grant must not take the OpenRouter members down with it.
-  it('a Bedrock AccessDenied is a per-member abstention, not a sweep-wide failure', async () => {
+  it('a Vertex MaaS 403 is a per-member abstention, not a sweep-wide failure', async () => {
     findManyPredictions.mockResolvedValue([prediction] as never)
     callMember.mockImplementation(async (m) => {
-      if (m.route === 'bedrock') throw new Error('AccessDeniedException')
+      if (m.model === 'zai-org/glm-5.2-maas') throw new Error('Vertex MaaS 403 for zai-org/glm-5.2-maas: denied')
       return ok(55)
     })
 
@@ -531,9 +531,9 @@ describe('runPanelSweep', () => {
     const written = createRun.mock.calls[0][0].data as {
       estimates: { create: { model: string; probability: number | null }[] }
     }
-    // The Bedrock member still occupies a row — as an abstention, with no number.
-    const bedrockRow = written.estimates.create.find((e) => e.model.startsWith('qwen.'))
-    expect(bedrockRow?.probability).toBeNull()
+    // The failing member still occupies a row — as an abstention, with no number.
+    const failedRow = written.estimates.create.find((e) => e.model === 'zai-org/glm-5.2-maas')
+    expect(failedRow?.probability).toBeNull()
     expect(written.estimates.create).toHaveLength(PANEL_MEMBERS.length)
   })
 

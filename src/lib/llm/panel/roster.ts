@@ -29,13 +29,17 @@ export type PanelMode = 'ungrounded' | 'grounded-indexer'
  * same Google backend as an OpenRouter `google-vertex/*` pin, but authenticated and
  * billed directly rather than proxied and marked up, and immune to an OpenRouter-wide
  * outage (401 key death, 402 credit exhaustion) the same way `bedrock` is.
+ *
+ * `vertex-maas` members are open-weight models that Vertex hosts as a service, called
+ * through its OpenAI-compatible endpoint with the same service account and billing as
+ * `vertex` (daatan#2458). `vertex` speaks Gemini's `generateContent` only.
  */
-export type PanelRoute = 'openrouter' | 'bedrock' | 'vertex'
+export type PanelRoute = 'openrouter' | 'bedrock' | 'vertex' | 'vertex-maas'
 
 export interface PanelMember {
   /**
-   * The provider's model identifier — an OpenRouter slug, or a Bedrock model id.
-   * Stored verbatim as `AiEstimate.model`.
+   * The provider's model identifier — an OpenRouter slug, a Bedrock model id, or a
+   * Vertex MaaS id (`publisher/model-maas`). Stored verbatim as `AiEstimate.model`.
    *
    * A member that moves between routes therefore gets a NEW identifier, and is
    * correctly treated as a different member for per-member Brier. That is deliberate:
@@ -105,6 +109,7 @@ export function panelMemberLabel(model: string): string {
   if (id.startsWith('google/gemma')) return 'Gemma'
   if (id.startsWith('x-ai/grok') || id.startsWith('xai/grok')) return 'Grok'
   if (id.startsWith('mistral')) return 'Mistral'
+  if (id.startsWith('zai-org/glm')) return 'GLM'
   if (id.startsWith('openai/')) return 'GPT'
   return model
 }
@@ -117,6 +122,7 @@ export function panelMemberLabel(model: string): string {
 const RETIRED_CONTROL_MODELS: readonly string[] = [
   'openai/gpt-5-nano',
   'google/gemma-3-4b-it', // → google.gemma-3-4b-it on Bedrock (daatan#2283)
+  'google.gemma-3-4b-it', // → google/gemma-4-26b-a4b-it-maas on Vertex (daatan#2458)
 ]
 
 /**

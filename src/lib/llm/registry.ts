@@ -241,6 +241,8 @@ export const EVIDENCE_SECOND_OPINION = {
  * off, and a 64-token cap so a model that ignores the off switch can't think out loud on
  * our bill (Gemini prices internal reasoning at the output rate). Bedrock Converse has no
  * generic reasoning switch, so every Bedrock member must be a model that doesn't reason.
+ * On `vertex-maas`, reasoning off is `chat_template_kwargs.enable_thinking: false`; a model
+ * that reasons anyway (gpt-oss) can't answer inside the cap and isn't on the panel.
  */
 export const PANEL_PARAMS: Readonly<ModelParams> = { temperature: 0, maxTokens: 64, reasoningBudget: 0 }
 export const PANEL_TIMEOUT_MS = 30_000
@@ -261,88 +263,67 @@ export const VERTEX_PANEL_MODEL = 'google/gemini-3.5-flash-lite'
 export const BEDROCK_US_REGION = 'us-east-1'
 
 export const PANEL_MEMBERS: readonly PanelMember[] = [
-  // Non-reasoning, and the most decorrelated lineage available (non-Western corpus
-  // and RLHF). Doubles as the deterministic baseline: no hidden thinking tokens.
+  // All four members run on Google since daatan#2458 (the AWS exit, Daatan/platform#69):
+  // the three open-weight ones on Vertex MaaS, Gemini on Vertex itself. Every model below
+  // is a new member with a fresh Brier series; the retired Bedrock ids keep their history.
+  // Each was checked on 2026-12-04 with the real panel prompt, temperature 0, the 64-token
+  // cap and the strict schema: 12/12 parseable answers (6 claims x 2), `null` on the vague
+  // claim, no reasoning tokens. Not on the panel, and why:
+  // - Qwen: Vertex no longer serves any Qwen3 model as MaaS (404), so its slot is gone.
+  // - gpt-oss-120b: always reasons, even at `reasoning_effort: low`, and ran out of the
+  //   64 tokens before answering on 5–7 of 12 calls — the reason Grok 4.7 was left off
+  //   in daatan#2283.
+  // - Mistral: Large 3 is not MaaS on Vertex; Medium 3 is a Marketplace partner model
+  //   that needs enabling (404 until then).
+  // Temperature 0 is not fully deterministic on MaaS: DeepSeek and GLM gave a different
+  // number on a repeat call for 2 of 6 claims.
   //
-  // Routed via Bedrock, not OpenRouter: identical weights, billed to AWS credits, and
-  // — the actual reason — it keeps the panel producing estimates when OpenRouter is
-  // down or its key is stale. Note the model ID differs from the OpenRouter slug, so
-  // Brier treats this as a distinct member from any historical `qwen/...` rows.
-  // Requires terraform/bedrock_invoke.tf to be applied; without it the member fails
-  // AccessDenied and abstains, which is the correct degradation.
-  {
-    model: 'qwen.qwen3-235b-a22b-2507-v1:0',
-    mode: 'ungrounded',
-    route: 'bedrock',
-  },
+  // Order matters: chart colours are positional (roster.ts), and a grounded twin takes
+  // the deeper shade at its own index in GROUNDED_PANEL_MEMBERS. Members with a twin
+  // therefore come first, in the same order as their twins.
 
-  // Was openai/gpt-5-mini. OpenAI's entire gpt-5 lineup on OpenRouter is reasoning-
-  // MANDATORY: `reasoning: {enabled: false}` returns HTTP 400 "Reasoning is mandatory
-  // for this endpoint and cannot be disabled", so every call 401-style failed and the
-  // member abstained 100% of the time (confirmed on staging 2026-07-11, all 56 rows
-  // null). Reasoning models are incompatible with this panel by design — temperature 0,
-  // no hidden thinking, one cheap integer, a deterministic step-function chart. DeepSeek
-  // is a strong independent lineage (distinct from Alibaba/Google/xAI).
-  //
-  // Was `deepseek/deepseek-chat` (DeepSeek V3, Dec 2024) on OpenRouter until daatan#2283:
-  // that route is paid from a personal balance, and its 402s silenced this member from
-  // 2026-11-17. Bedrock serves no V3, so this is also a model upgrade — a new member, a
-  // fresh Brier series. us-east-1 because Bedrock has no eu-central-1 deployment of it.
-  // Verified 2026-11-23 (real prompt, temperature 0, 64 tokens): 6/6 answered with a
-  // bare `{"probability": N}` in a single text block, 7 output tokens, no reasoning.
+  // DeepSeek V4.1-Flash, successor to the V3.2 that ran on Bedrock (daatan#2283). DeepSeek
+  // is a strong independent lineage (distinct from Google and Zhipu). 7 output tokens a
+  // call, bare JSON. $0.30 / $1.20 per 1M tokens.
   {
-    model: 'deepseek.v3.2',
+    model: 'deepseek-ai/deepseek-v4.1-flash-maas',
     mode: 'ungrounded',
-    route: 'bedrock',
-    region: BEDROCK_US_REGION,
+    route: 'vertex-maas',
   },
 
   // Direct Vertex (daatan#1513), not proxied through OpenRouter, authenticated with
   // the app's own service account. The id keeps the `google/` OpenRouter-style prefix
-  // (client.ts strips it for the endpoint). This is NOT a stack-wide residency
-  // guarantee — extraction and settlement verification (the calls that actually
-  // carry article/claim text) run on Bedrock in us-east-1 (retro#548).
+  // (client.ts strips it for the endpoint).
   //
   // Was google/gemini-2.5-flash until daatan#1763 (Vertex stops serving 2.5 on
   // 2027-03-31). Flash-LITE, not Flash, on purpose: Gemini 3.x Flash cannot turn its
   // thinking off (budget 0 ignored, MINIMAL rejected), and the panel is
-  // no-hidden-thinking by construction — see VERTEX_PANEL_MODEL. A new member: its
-  // Brier series starts fresh, and the roster signature change forces a new sweep.
+  // no-hidden-thinking by construction — see VERTEX_PANEL_MODEL.
   {
     model: VERTEX_PANEL_MODEL,
     mode: 'ungrounded',
     route: 'vertex',
   },
 
-  // Replaced `x-ai/grok-4.3`, the last OpenRouter member (daatan#2283): that route is
-  // paid from a personal balance, and Bedrock serves only Grok 4.6/4.7, which this panel
-  // excludes by design — measured 2026-11-23, Grok 4.7 rejects `temperature`, always
-  // reasons, and on two of three real claims spent the whole budget on reasoning at both
-  // 64 and 1,024 tokens, with or without `low` effort. Mistral keeps a fifth independent
-  // lineage (European, distinct from Alibaba/DeepSeek/Google). Verified 2026-11-23 (real
-  // prompt, temperature 0, 64 tokens): 6/6 answered inside a ```json fence, 11–16 output
-  // tokens, no reasoning, and `null` on the deliberately vague claim.
+  // GLM 5.2 (Zhipu) takes the slot Mistral Large 3 held, as a fourth lineage. It thinks
+  // by default; `enable_thinking: false` turns that off (`"thinking": {"type":
+  // "disabled"}` does not). $1.40 / $4.40 per 1M, the priciest member, which at 7
+  // output tokens a call is still cents a month.
   {
-    model: 'mistral.mistral-large-3-675b-instruct',
+    model: 'zai-org/glm-5.2-maas',
     mode: 'ungrounded',
-    route: 'bedrock',
-    region: BEDROCK_US_REGION,
+    route: 'vertex-maas',
   },
 
-  // Was openai/gpt-5-nano (same reasoning-mandatory 400 as gpt-5-mini). The control is
-  // deliberately WEAK — if it ties the strong members on Brier, the instrument is not
-  // measuring anything. A 4B open-weights model is a cleaner control than a mini
-  // frontier model ever was.
-  //
-  // Same weights as the `google/gemma-3-4b-it` it replaces on OpenRouter (daatan#2283),
-  // but a new id on a new route, so a new series — see `model` above. Verified
-  // 2026-11-23: 6/6 answered, always inside a ```json fence (13 output tokens), which
-  // `extractJsonObject` unwraps.
+  // The control is deliberately WEAK — if it ties the strong members on Brier, the
+  // instrument is not measuring anything. Gemma 4 26B (4B active) replaces the Gemma 3
+  // 4B that ran on Bedrock: the smallest Gemma Vertex serves as MaaS. It is stronger
+  // than its predecessor, so watch whether it still trails the others on Brier. Answers
+  // in a ```json fence without the schema, bare JSON with it. $0.15 / $0.60 per 1M.
   {
-    model: 'google.gemma-3-4b-it',
+    model: 'google/gemma-4-26b-a4b-it-maas',
     mode: 'ungrounded',
-    route: 'bedrock',
-    region: BEDROCK_US_REGION,
+    route: 'vertex-maas',
     control: true,
   },
 ] as const
@@ -352,25 +333,19 @@ export const PANEL_MEMBERS: readonly PanelMember[] = [
  * as their ungrounded counterpart, differing ONLY in mode — so the grounded-vs-ungrounded
  * Brier delta per model isolates the value of the injected articles.
  *
- * Free-or-almost-free by policy: Qwen and DeepSeek ride Bedrock (AWS credits), Gemini
- * Flash-Lite rides Vertex (GCP credits, daatan#1513). Grok is deliberately absent (it
- * alone was ~80% of panel token cost) and the control stays ungrounded — a grounded
- * control would no longer falsify the same instrument.
+ * Cheap by policy: the grounded prompt carries article snippets, so only the cheapest
+ * strong members get a twin. GLM is left out for its price, and the control stays
+ * ungrounded — a grounded control would no longer falsify the same instrument. Qwen's
+ * twin left with Qwen (daatan#2458).
  *
  * These members join a forecast's roster only when grounding is configured AND the
  * forecast carries the scope tag — see `runPanelSweep`.
  */
 export const GROUNDED_PANEL_MEMBERS: readonly PanelMember[] = [
   {
-    model: 'qwen.qwen3-235b-a22b-2507-v1:0',
+    model: 'deepseek-ai/deepseek-v4.1-flash-maas',
     mode: 'grounded-indexer',
-    route: 'bedrock',
-  },
-  {
-    model: 'deepseek.v3.2',
-    mode: 'grounded-indexer',
-    route: 'bedrock',
-    region: BEDROCK_US_REGION,
+    route: 'vertex-maas',
   },
   {
     model: VERTEX_PANEL_MODEL,

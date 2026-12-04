@@ -15,12 +15,29 @@ function grantedBedrockModels(): Set<string> {
 
 describe('roster', () => {
   // An ungranted member fails AccessDenied on every call and abstains forever, quietly.
+  // No member runs on Bedrock since daatan#2458; this guards a member moving back.
   it('every Bedrock member is granted in terraform, in the region it is called in', () => {
     const granted = grantedBedrockModels()
     const bedrock = [...PANEL_MEMBERS, ...GROUNDED_PANEL_MEMBERS].filter((m) => m.route === 'bedrock')
 
-    expect(bedrock.length).toBeGreaterThan(0)
     for (const m of bedrock) expect(granted).toContain(`${m.region ?? 'default'}|${m.model}`)
+  })
+
+  // Vertex MaaS ids are `publisher/model-maas`; a Gemini id on this route, or a MaaS id
+  // on `vertex`, would 404 on every call.
+  it('every vertex-maas member has a MaaS id, and no vertex member does', () => {
+    const all = [...PANEL_MEMBERS, ...GROUNDED_PANEL_MEMBERS]
+    for (const m of all.filter((x) => x.route === 'vertex-maas')) expect(m.model).toMatch(/^[a-z0-9-]+\/[a-z0-9.-]+-maas$/)
+    for (const m of all.filter((x) => x.route === 'vertex')) expect(m.model).not.toMatch(/-maas$/)
+  })
+
+  // A twin's colour is the deeper shade at its own index; that reads as "same member"
+  // only while the twin and its sibling sit at the same index.
+  it('every grounded twin sits at its sibling\'s index, so it keeps its hue family', () => {
+    GROUNDED_PANEL_MEMBERS.forEach((g, i) => {
+      expect(PANEL_MEMBERS[i]?.model).toBe(g.model)
+      expect(PANEL_MEMBERS[i]?.route).toBe(g.route)
+    })
   })
 
   it('has exactly one control, and it is ungrounded', () => {
@@ -42,15 +59,19 @@ describe('roster', () => {
   it('isRosterMember matches (model, mode), not the model alone', () => {
     expect(isRosterMember('google/gemini-3.5-flash-lite', 'ungrounded')).toBe(true)
     expect(isRosterMember('google/gemini-3.5-flash-lite', 'grounded-indexer')).toBe(true)
-    expect(isRosterMember('mistral.mistral-large-3-675b-instruct', 'grounded-indexer')).toBe(false)
+    expect(isRosterMember('deepseek-ai/deepseek-v4.1-flash-maas', 'grounded-indexer')).toBe(true)
+    expect(isRosterMember('zai-org/glm-5.2-maas', 'grounded-indexer')).toBe(false)
+    expect(isRosterMember('mistral.mistral-large-3-675b-instruct', 'ungrounded')).toBe(false)
     expect(isRosterMember('google/gemini-2.5-flash', 'ungrounded')).toBe(false)
   })
 
   it('the current control and its retired predecessors are all controls; Gemini is not', () => {
+    expect(isControlModel('google/gemma-4-26b-a4b-it-maas')).toBe(true)
     expect(isControlModel('google.gemma-3-4b-it')).toBe(true)
     expect(isControlModel('google/gemma-3-4b-it')).toBe(true)
     expect(isControlModel('google/gemini-3.5-flash-lite')).toBe(false)
     expect(isControlModel('deepseek.v3.2')).toBe(false)
+    expect(isControlModel('zai-org/glm-5.2-maas')).toBe(false)
   })
 })
 
@@ -59,6 +80,9 @@ describe('panelMemberLabel', () => {
     ['qwen.qwen3-235b-a22b-2507-v1:0', 'Qwen'],
     ['deepseek.v3.2', 'DeepSeek'],
     ['deepseek/deepseek-chat', 'DeepSeek'],
+    ['deepseek-ai/deepseek-v4.1-flash-maas', 'DeepSeek'],
+    ['zai-org/glm-5.2-maas', 'GLM'],
+    ['google/gemma-4-26b-a4b-it-maas', 'Gemma'],
     ['google.gemma-3-4b-it', 'Gemma'],
     ['google/gemma-3-4b-it', 'Gemma'],
     ['google/gemini-3.5-flash-lite', 'Gemini'],
