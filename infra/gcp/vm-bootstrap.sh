@@ -13,7 +13,7 @@
 #     compose project (and its `app_default` network) is named exactly as on AWS;
 #   - /etc/hosts maps this environment's hostnames to 127.0.0.1, so the deploy's own health
 #     checks (blue-green-deploy.sh Phase 7/8 curl https://staging.daatan.com) reach THIS box
-#     while public DNS still points at AWS staging;
+#     wherever public DNS points;
 #   - a self-signed placeholder certificate for each hostname with no certificate yet, so
 #     nginx can start, trusted by this host only (CA:FALSE, so it cannot sign anything else).
 #     Once a real (not self-signed) certificate is at that path, the trust entry is dropped;

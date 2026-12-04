@@ -63,22 +63,30 @@ resource "aws_route53_record" "www" {
 # ====================================================================
 # STAGING DOMAIN RECORDS (staging.daatan.com)
 # ====================================================================
-# Staging subdomain A record pointing to staging instance
+# Staging runs on the GCE VM daatan-staging (Daatan/platform#71). This is its reserved static
+# address (daatan-staging-ip, kept in Daatan/platform's gcp module), so the VM's nightly stop does
+# not change it. The AWS staging EIP no longer serves either name. Daatan/platform's Cloud DNS copy
+# of the zone (gcp/dns.tf) must carry the same value.
+locals {
+  staging_gce_ip = "34.89.144.157"
+}
+
+# Staging subdomain A record pointing to the staging VM
 resource "aws_route53_record" "staging" {
   zone_id = data.aws_route53_zone.main.zone_id
   name    = "staging.${var.domain_name}"
   type    = "A"
   ttl     = 60
-  records = [aws_eip.staging.public_ip]
+  records = [local.staging_gce_ip]
 }
 
-# Next testbed subdomain A record pointing to staging instance
+# Next testbed subdomain A record pointing to the staging VM
 resource "aws_route53_record" "next" {
   zone_id = data.aws_route53_zone.main.zone_id
   name    = "next.${var.domain_name}"
   type    = "A"
   ttl     = 60
-  records = [aws_eip.staging.public_ip]
+  records = [local.staging_gce_ip]
 }
 
 # SES Verification TXT record
