@@ -2,6 +2,13 @@ name: CI/CD Pipeline
 
 env:
   ECR_REGISTRY: 272007598366.dkr.ecr.eu-central-1.amazonaws.com
+  # Google Cloud (Daatan/platform#71). The image jobs push each build to Artifact Registry as
+  # well as ECR: one build, one manifest, so the digest is the same in both registries and a
+  # GCE deploy runs exactly the bytes a v* tag later ships. The Workload Identity provider
+  # admits this repository only from refs/heads/main and refs/tags/v*.
+  AR_REPO: europe-west3-docker.pkg.dev/daatan/daatan
+  WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+  WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
 
 on:
   push:
@@ -292,15 +299,30 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
 
+      - name: Authenticate to Google Cloud
+        # Writes gha-creds-*.json into the workspace; .dockerignore keeps it out of the image.
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Docker credentials for Artifact Registry
+        run: gcloud auth configure-docker "${AR_REPO%%/*}" --quiet
+
       - name: Extract metadata
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ steps.login-ecr.outputs.registry }}/daatan-app
+          images: |
+            ${{ steps.login-ecr.outputs.registry }}/daatan-app
+            ${{ env.AR_REPO }}/daatan-app
           tags: |
             type=sha,format=short
 
-      - name: Build and push to ECR
+      - name: Build and push to ECR and Artifact Registry
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -316,6 +338,14 @@ jobs:
             DATABASE_URL=postgresql://placeholder
             NEXTAUTH_URL=https://daatan.com
             NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+
+      - name: Confirm Artifact Registry holds the same digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          gcloud artifacts docker images describe "$AR_REPO/daatan-app@$DIGEST" --format='value(image_summary.digest)' >/dev/null ||
+            { echo "::error::$AR_REPO/daatan-app@$DIGEST is not in Artifact Registry"; exit 1; }
+          echo "✅ daatan-app@$DIGEST is in ECR and Artifact Registry"
 
   # Build and push the migrations image to ECR, in parallel with
   # build-app-image above. Read-only on the shared BuildKit cache
@@ -361,11 +391,24 @@ jobs:
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@7290e214a610b32bc0eef81748948b6d466a8783 # v2.2.0
 
+      - name: Authenticate to Google Cloud
+        # Writes gha-creds-*.json into the workspace; .dockerignore keeps it out of the image.
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Docker credentials for Artifact Registry
+        run: gcloud auth configure-docker "${AR_REPO%%/*}" --quiet
+
       - name: Short commit SHA
         id: sha
         run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push migrations image to ECR
+      - name: Build and push migrations image to ECR and Artifact Registry
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -374,6 +417,7 @@ jobs:
           target: migrations
           tags: |
             ${{ steps.login-ecr.outputs.registry }}/daatan-app:sha-${{ steps.sha.outputs.short }}-migrations
+            ${{ env.AR_REPO }}/daatan-migrations:sha-${{ steps.sha.outputs.short }}
           cache-from: type=gha
           build-args: |
             NEXT_PUBLIC_APP_VERSION=${{ steps.version.outputs.version }}
@@ -381,6 +425,14 @@ jobs:
             DATABASE_URL=postgresql://placeholder
             NEXTAUTH_URL=https://daatan.com
             NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
+
+      - name: Confirm Artifact Registry holds the same digest
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          gcloud artifacts docker images describe "$AR_REPO/daatan-migrations@$DIGEST" --format='value(image_summary.digest)' >/dev/null ||
+            { echo "::error::$AR_REPO/daatan-migrations@$DIGEST is not in Artifact Registry"; exit 1; }
+          echo "✅ daatan-migrations@$DIGEST is in ECR and Artifact Registry"
 
   # Integration tests (runs on all pushes and PRs, in parallel with build)
   integration:
