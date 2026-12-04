@@ -534,97 +534,33 @@ jobs:
           SOURCE=$(echo "$MSG" | grep -oP 'from [^/]+/\K[\w/._-]+' | head -1 || echo "")
           echo "name=${SOURCE:-main}" >> $GITHUB_OUTPUT
 
-      - name: Wake staging and wait for SSM
-        # Staging is normally off (#2089). A running box passes straight through.
-        id: staging_wake
-        uses: ./.github/actions/staging-wake
-
-      - name: Set the staging stop timer
-        # Set before the deploy too, so a failed or cancelled run still stops the box.
-        # 20 min outlasts the deploy: its SSM command times out after 10.
-        uses: ./.github/actions/staging-stop-timer
+      # Staging runs on the GCE VM (Daatan/platform#71). The images are the ones build-app-image
+      # and build-migrations-image pushed to ECR and Artifact Registry in one push, so this deploys
+      # the exact digest a v* tag of this commit later ships (daatan#1954). The deploy verifies
+      # itself on the VM (hostnames pinned to 127.0.0.1 there), so it does not depend on where
+      # public DNS points. The VM stays on until its nightly 03:00 UTC stop.
+      - name: Authenticate to Google Cloud
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          instance-id: ${{ steps.staging_wake.outputs.instance-id }}
-          minutes: 20
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
 
-      - name: Deploy to Staging (SSM)
-        env:
-          # Pulled by digest, never by the mutable staging-latest tag (daatan#1954).
-          APP_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ needs.build-app-image.outputs.digest }}
-          MIGRATIONS_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ needs.build-migrations-image.outputs.digest }}
-          EXPECTED_VERSION: ${{ needs.build.outputs.app_version }}
-        run: |
-          # Get Instance ID
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=staging" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
-          echo "Found Staging Instance: $INSTANCE_ID"
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-          RAW_BASE="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}"
-          DEPLOY_FILES="scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh scripts/strip-snapshot-sources.sh docker-compose.staging.yml infra/nginx/nginx-staging-ssl.conf"
-
-          echo "🚀 Sending SSM Command..."
-          COMMAND_ID=$(aws ssm send-command \
-            --document-name "AWS-RunShellScript" \
-            --targets "Key=instanceids,Values=$INSTANCE_ID" \
-            --comment "Deploy Staging ${{ github.sha }}" \
-            --timeout-seconds 600 \
-            --parameters commands='[
-              "set -e",
-              "export HOME=/home/ubuntu",
-              "export PATH=$PATH:/usr/local/bin:/usr/bin",
-              "",
-              "echo \"📦 Downloading deploy files from GitHub...\"",
-              "mkdir -p ~/app/scripts ~/app/infra/nginx",
-              "cd ~/app",
-              "for f in '"$DEPLOY_FILES"'; do curl -sfL --retry 3 \"'"$RAW_BASE"'/$f\" -o \"$f\" || { echo \"  ❌ Download failed: $f\"; exit 1; }; done; echo \"  ✅ All deploy files downloaded\"",
-              "chmod +x scripts/*.sh",
-              "",
-              "echo \"🔄 Testing and reloading nginx config...\"",
-              "docker exec daatan-nginx nginx -t && docker exec daatan-nginx nginx -s reload || true",
-              "",
-              "echo \"🔐 Logging in to ECR (Region: eu-central-1)...\"",
-              "aws ecr get-login-password --region eu-central-1 | docker login --username AWS --password-stdin '"$ECR_REGISTRY"'",
-              "",
-              "echo \"🧹 Pruning old Docker images before pull...\"",
-              "./scripts/cleanup-docker-images.sh 3 || echo \"  ⚠️ Cleanup failed (non-fatal, continuing)\"",
-              "",
-              "echo \"⬇️ Pulling staging image ('"$APP_IMAGE"')...\"",
-              "docker pull '"$APP_IMAGE"'",
-              "",
-              "echo \"🏷️ Tagging image...\"",
-              "docker tag '"$APP_IMAGE"' daatan-app:staging-latest",
-              "",
-              "echo \"⬇️ Pulling migrations image...\"",
-              "docker pull '"$MIGRATIONS_IMAGE"'",
-              "docker tag '"$MIGRATIONS_IMAGE"' daatan-migrations:staging-latest",
-              "",
-              "echo \"🚀 Executing blue-green deployment...\"",
-              "export GIT_COMMIT='"${{ github.sha }}"'",
-              "export EXPECTED_VERSION='"$EXPECTED_VERSION"'",
-              "export SKIP_BUILD=true",
-              "./scripts/blue-green-deploy.sh staging"
-            ]' \
-            --output text \
-            --query "Command.CommandId")
-
-          echo "COMMAND_ID=$COMMAND_ID" >> $GITHUB_ENV
-
-      - name: Wait and verify staging deployment
-        uses: ./.github/actions/ssm-deploy
+      - name: Start the staging VM and wait for SSH
+        uses: ./.github/actions/gce-vm-up
         with:
-          command-id: ${{ env.COMMAND_ID }}
-          health-url: https://staging.daatan.com
-          app-version: ${{ needs.build.outputs.app_version }}
+          vm: daatan-staging
 
-      - name: Restart the staging stop timer
-        # 20 min from the end of this deploy, so several merges share one wake.
-        if: always() && steps.staging_wake.outcome == 'success'
-        uses: ./.github/actions/staging-stop-timer
+      - name: Deploy to Staging (GCE)
+        uses: ./.github/actions/gce-deploy
         with:
-          instance-id: ${{ steps.staging_wake.outputs.instance-id }}
-          minutes: 20
+          vm: daatan-staging
+          environment: staging
+          app-image: ${{ env.AR_REPO }}/daatan-app@${{ needs.build-app-image.outputs.digest }}
+          migrations-image: ${{ env.AR_REPO }}/daatan-migrations@${{ needs.build-migrations-image.outputs.digest }}
+          version: ${{ needs.build.outputs.app_version }}
 
       - name: Get merged PR info
         id: pr_info

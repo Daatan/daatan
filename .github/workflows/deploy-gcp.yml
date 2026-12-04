@@ -1,14 +1,16 @@
-name: Deploy to Google Cloud (rehearsal)
+name: Deploy to Google Cloud (manual)
 
 # Daatan/platform#71: deploy the daatan app to the `daatan-staging` VM on Google Compute
-# Engine. Manual only, and additive: deploy.yml (AWS) is untouched and still deploys
-# staging.daatan.com on every merge. Public DNS keeps pointing at AWS until the drain, so the
-# deploy is verified on the VM itself (infra/gcp/vm-bootstrap.sh pins the hostnames to
-# 127.0.0.1 there). Runbook and what is not covered yet: docs/GCP_MIGRATION.md.
+# Engine, by hand. Every merge to main already deploys there: deploy.yml's "Deploy to Staging"
+# job runs the same two composite actions (.github/actions/gce-vm-up, gce-deploy) with the
+# digest its own build pushed to ECR and Artifact Registry. Use this to redeploy main without
+# a merge, or with a stop timer. The deploy is verified on the VM itself
+# (infra/gcp/vm-bootstrap.sh pins the hostnames to 127.0.0.1 there), so it does not depend on
+# where public DNS points. Runbook and what is not covered yet: docs/GCP_MIGRATION.md.
 #
 # Images are built here and pushed to Artifact Registry rather than copied from ECR: a copy
-# would need AWS credentials in the path that is meant to leave AWS. The build reads the
-# BuildKit cache deploy.yml's app build writes (cache-from only; one writer per scope).
+# would need AWS credentials. The build reads the BuildKit cache deploy.yml's app build writes
+# (cache-from only; one writer per scope).
 #
 # The Workload Identity provider admits this repository only from refs/heads/main and
 # refs/tags/v*, so dispatch it from main (or a v* tag): check-ref fails any other ref before
@@ -18,7 +20,7 @@ on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target environment (staging only until the GCP rehearsal is signed off)'
+        description: 'Target environment (staging only; production moves later, Daatan/platform#71)'
         required: true
         default: staging
         type: choice
@@ -39,10 +41,6 @@ env:
   AR_REPO: europe-west3-docker.pkg.dev/daatan/daatan
   WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
   WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
-
-concurrency:
-  group: deploy-gcp-${{ inputs.environment }}
-  cancel-in-progress: false
 
 jobs:
   check-ref:
@@ -165,6 +163,10 @@ jobs:
     needs: [build-app-image, build-migrations-image]
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    # The same group as deploy.yml's "Deploy to Staging" job: one deploy at a time per VM.
+    concurrency:
+      group: deploy-${{ inputs.environment }}
+      cancel-in-progress: false
     permissions:
       contents: read
       id-token: write
@@ -198,60 +200,24 @@ jobs:
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      - name: Start the VM if it is stopped
-        # Staging powers itself off nightly. gha-deploy holds start/resume on this instance only
-        # (docs/GCP_MIGRATION.md); if that grant is missing, this fails with a message saying so.
-        run: |
-          STATUS=$(gcloud compute instances describe "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --format 'value(status)')
-          echo "$VM is $STATUS"
-          case "$STATUS" in
-            RUNNING) ;;
-            TERMINATED|STOPPED|SUSPENDED)
-              if [[ "$STATUS" == SUSPENDED ]]; then VERB=resume; else VERB=start; fi
-              gcloud compute instances "$VERB" "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --quiet ||
-                { echo "::error::Could not $VERB $VM. gha-deploy needs compute.instances.$VERB on it (the daatanVmWaker role, see docs/GCP_MIGRATION.md); or start it by hand and re-run."; exit 1; } ;;
-            *)
-              echo "::error::$VM is $STATUS; wait for it to settle and re-run."; exit 1 ;;
-          esac
+      - name: Start the VM and wait for SSH
+        uses: ./.github/actions/gce-vm-up
+        with:
+          vm: ${{ env.VM }}
+          project: ${{ env.GCP_PROJECT }}
+          zone: ${{ env.GCP_ZONE }}
 
-      - name: Wait for SSH over IAP
-        run: |
-          for i in $(seq 1 30); do
-            if gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
-                --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command true; then
-              exit 0
-            fi
-            echo "SSH not ready ($i/30)"; sleep 10
-          done
-          echo "::error::No SSH to $VM over IAP after 5 min"
-          exit 1
-
-      - name: Ship deploy files and deploy (IAP + OS Login)
-        # One session: the tarball arrives on stdin, then deploy-on-vm.sh runs as root with
-        # HOME=/home/ubuntu (as the SSM deploy does). gcloud returns the remote exit code.
-        # ALLOW_TINY_DB_BACKUP=1: GCE staging holds no restored data, so its pre-migrate dump is
-        # always under blue-green's 256 KiB floor; deploy-on-vm.sh migrates such a DB itself.
-        env:
-          ENVIRONMENT: ${{ inputs.environment }}
-          STOP_AFTER: ${{ inputs.stop_after_minutes }}
-          APP_IMAGE: ${{ env.AR_REPO }}/daatan-app@${{ needs.build-app-image.outputs.digest }}
-          MIGRATIONS_IMAGE: ${{ env.AR_REPO }}/daatan-migrations@${{ needs.build-migrations-image.outputs.digest }}
-          VERSION: ${{ needs.build-app-image.outputs.version }}
-        run: |
-          DEPLOY_FILES=(
-            scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh
-            scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh
-            docker-compose.staging.yml docker-compose.staging.gcp.yml infra/nginx/nginx-staging-ssl.conf
-            infra/gcp/vm-bootstrap.sh infra/gcp/deploy-on-vm.sh
-          )
-          REMOTE="sudo mkdir -p /home/ubuntu/app"
-          REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
-          REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=1 bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
-          REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
-          echo "Deploying v$VERSION ($GITHUB_SHA) to $VM"
-          tar -czf - "${DEPLOY_FILES[@]}" |
-            gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
-              --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command "$REMOTE"
+      - name: Deploy
+        uses: ./.github/actions/gce-deploy
+        with:
+          vm: ${{ env.VM }}
+          environment: ${{ inputs.environment }}
+          app-image: ${{ env.AR_REPO }}/daatan-app@${{ needs.build-app-image.outputs.digest }}
+          migrations-image: ${{ env.AR_REPO }}/daatan-migrations@${{ needs.build-migrations-image.outputs.digest }}
+          version: ${{ needs.build-app-image.outputs.version }}
+          stop-after-minutes: ${{ inputs.stop_after_minutes }}
+          project: ${{ env.GCP_PROJECT }}
+          zone: ${{ env.GCP_ZONE }}
 
       - name: Summary
         if: success()
@@ -261,7 +227,7 @@ jobs:
           {
             echo "### ✅ v$VERSION deployed to \`$VM\` (GCE)"
             echo ""
-            echo "Public DNS still points at AWS; this was verified on the VM. Check it with:"
+            echo "Verified on the VM, where the staging hostnames resolve to 127.0.0.1. Check it with:"
             echo ""
             echo "\`gcloud compute ssh $VM --zone $GCP_ZONE --tunnel-through-iap --command 'curl -s https://staging.daatan.com/api/health'\`"
           } >> "$GITHUB_STEP_SUMMARY"

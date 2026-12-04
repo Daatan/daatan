@@ -1,0 +1,56 @@
+name: 'GCE VM up'
+description: 'Start a daatan GCE VM if it is stopped and wait for SSH over IAP (Daatan/platform#71). The caller authenticates to Google Cloud and sets up gcloud first.'
+
+inputs:
+  vm:
+    description: 'Instance name, e.g. daatan-staging'
+    required: true
+  project:
+    description: 'GCP project'
+    required: false
+    default: daatan
+  zone:
+    description: 'GCP zone'
+    required: false
+    default: europe-west3-a
+
+runs:
+  using: composite
+  steps:
+    - name: Start the VM if it is stopped
+      # Staging powers itself off nightly. gha-deploy holds start/resume on this instance only
+      # (docs/GCP_MIGRATION.md); if that grant is missing, this fails with a message saying so.
+      shell: bash
+      env:
+        VM: ${{ inputs.vm }}
+        GCP_PROJECT: ${{ inputs.project }}
+        GCP_ZONE: ${{ inputs.zone }}
+      run: |
+        STATUS=$(gcloud compute instances describe "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --format 'value(status)')
+        echo "$VM is $STATUS"
+        case "$STATUS" in
+          RUNNING) ;;
+          TERMINATED|STOPPED|SUSPENDED)
+            if [[ "$STATUS" == SUSPENDED ]]; then VERB=resume; else VERB=start; fi
+            gcloud compute instances "$VERB" "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --quiet ||
+              { echo "::error::Could not $VERB $VM. gha-deploy needs compute.instances.$VERB on it (the daatanVmWaker role, see docs/GCP_MIGRATION.md); or start it by hand and re-run."; exit 1; } ;;
+          *)
+            echo "::error::$VM is $STATUS; wait for it to settle and re-run."; exit 1 ;;
+        esac
+
+    - name: Wait for SSH over IAP
+      shell: bash
+      env:
+        VM: ${{ inputs.vm }}
+        GCP_PROJECT: ${{ inputs.project }}
+        GCP_ZONE: ${{ inputs.zone }}
+      run: |
+        for i in $(seq 1 30); do
+          if gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
+              --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command true; then
+            exit 0
+          fi
+          echo "SSH not ready ($i/30)"; sleep 10
+        done
+        echo "::error::No SSH to $VM over IAP after 5 min"
+        exit 1

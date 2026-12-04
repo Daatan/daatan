@@ -6,10 +6,19 @@ place the app and its CI still depend on AWS.
 
 ## Staging on GCE: how it deploys
 
-`.github/workflows/deploy-gcp.yml` is a manual (`workflow_dispatch`) rehearsal, separate from
-`deploy.yml`. AWS staging and production deploy exactly as before.
+**Every merge to `main` deploys staging here.** `deploy.yml`'s `Deploy to Staging` job (same
+name as before, which `resolve-release` waits for) runs two composite actions,
+`.github/actions/gce-vm-up` and `.github/actions/gce-deploy`. It deploys the digest that its own
+`build-app-image` and `build-migrations-image` jobs pushed to ECR and Artifact Registry in one
+push, so a `v*` tag of that commit later ships the same bytes to production (daatan#1954).
+Production still deploys to AWS. The AWS staging box no longer receives deploys.
 
-1. **Build.** The app and migrations images are built from the dispatched commit and pushed to
+`.github/workflows/deploy-gcp.yml` is the manual (`workflow_dispatch`) path to the same VM: it
+builds the dispatched commit itself (step 1 below) and then runs the same two actions. The two
+share the concurrency group `deploy-staging`, so only one deploy reaches the VM at a time.
+
+1. **Build** (`deploy-gcp.yml` only; a merge uses `deploy.yml`'s images). The app and
+   migrations images are built from the dispatched commit and pushed to
    Artifact Registry as `europe-west3-docker.pkg.dev/daatan/daatan/{daatan-app,daatan-migrations}:sha-<commit>`.
    The build args are the same as `deploy.yml`'s, and so is the BuildKit cache (read only).
    Nothing is copied from ECR, so the workflow needs no AWS credentials at all.
@@ -18,7 +27,8 @@ place the app and its CI still depend on AWS.
    `refs/heads/main` and `refs/tags/v*`, so dispatch from `main` (or a `v*` tag). The first
    job fails any other ref before anything tries to authenticate.
 3. **Wake.** The VM is started (or resumed) if it is stopped. Staging powers itself off at
-   03:00 UTC.
+   03:00 UTC. A merge sets no earlier stop, so the VM stays on until then.
+   `staging-up.yml` starts it for 1 to 12 hours (`shutdown -h +N` on the VM).
 4. **Deploy over IAP + OS Login.** Port 22 is open only to IAP. One `gcloud compute ssh
    --tunnel-through-iap` session unpacks the deploy files into `/home/ubuntu/app` and runs
    `infra/gcp/deploy-on-vm.sh` as root. That script:
@@ -110,7 +120,7 @@ pending and the dump is under 256 KiB, it keeps that dump in `backups/pre-migrat
 banner, and applies the migrations itself. Phase 4b then finds nothing pending. This happens
 only when all three hold:
 
-- `ALLOW_TINY_DB_BACKUP=1`, which only `deploy-gcp.yml` sets;
+- `ALLOW_TINY_DB_BACKUP=1`, which only the `gce-deploy` action sets;
 - the environment is `staging`;
 - `DEPLOY_PLATFORM=gcp`.
 
@@ -128,6 +138,23 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
   - That is the name blue-green starts the new container with.
   - Docker's `gcplogs` driver records the name at creation, and the later rename to `daatan-app-staging` does not change it.
   - Filter on both names, e.g. `jsonPayload.container.name=~"daatan-app-staging"`.
+- **Merges deploy here since December 2026** (Daatan/platform#71). Until the A
+  records move, `staging.daatan.com` still resolves to the AWS box, which now stays off: a
+  connection error there is expected, not an outage.
+  - `watchdog.yml` and `cert-expiry.yml` check staging only while the AWS box runs, so nothing
+    probes GCE staging from outside yet. The deploy's own checks on the VM are the signal.
+  - `rollback.yml` refuses `environment: staging` (the Telegram `/rollback staging` command too,
+    since it dispatches `rollback.yml`). It points at `deploy-gcp.yml --ref v<version>`, which
+    works from `v1.94.0` on.
+  - A pending `shutdown -h +N` or the 03:00 UTC stop can fire during a deploy. The AWS path
+    re-armed its timer first; this one does not. The staging job then fails, and a `v*` tag of
+    that commit waits until the job is re-run.
+  - `deploy.yml`'s staging job and `deploy-gcp.yml`'s deploy job share one concurrency group, and
+    GitHub keeps one pending job per group. So a `deploy-gcp.yml` dispatch while a merge's deploy
+    is queued cancels that deploy, and its commit can't be tagged. Don't dispatch while a merge
+    deploy is queued.
+  - Staging certificates are not watched from outside yet (`cert-expiry.yml` above). The
+    `certbot` loop runs `renew` on start and every 12 h, and the VM starts the loop on every boot.
 - **compose warns about variables the secret does not set** (`RESEND_API_KEY`, `INDEXNOW_KEY`, `GOOGLE_VERTEX_LOCATION` and others).
   - The secret is a copy of the AWS one, so staging behaves as it does on AWS.
   - Before production moves, compare the production secret's key names, not their values, with what `docker-compose.prod.yml` reads.
@@ -169,9 +196,9 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 | Workflow or action | What it does on AWS |
 |---|---|
-| `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploys |
-| `rollback.yml` | ECR lookup; EC2 wake; SSM deploy |
-| `staging-up.yml`, plus the `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM |
+| `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploy to production (staging deploys to GCE) |
+| `rollback.yml` | ECR lookup; SSM deploy to production (the staging path refuses to run) |
+| `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
 | `ssm-deploy` action | Polls the SSM command |
 | `backup.yml` | SSM to prod |
 | `watchdog.yml` | EC2 state, SSM restarts, CloudWatch alarms, S3 backup freshness |
