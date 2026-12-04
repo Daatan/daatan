@@ -148,7 +148,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 |---|---|---|---|
 | Container logs (CloudWatch `awslogs`) | `scripts/blue-green-deploy.sh` `awslogs_args`, `docker-compose.{staging,prod}.yml` | Container start fails | `gcplogs`, done for staging here |
 | Env blob (Secrets Manager) | `scripts/fetch-secrets.sh` | Old `.env` or none | Secret Manager, done for staging here |
-| Images (ECR) | `deploy.yml`, `rollback.yml`, `scripts/cleanup-docker-images.sh` | Not reachable | Artifact Registry, done for staging here |
+| Images (ECR) | `deploy.yml`, `rollback.yml`, `scripts/cleanup-docker-images.sh` | Not reachable | Artifact Registry. `deploy.yml` pushes every main build to both registries in one push, so the digest is the same in each (Daatan/platform#71) |
 | SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`) | `src/lib/aws/secrets.ts`, read at boot (`src/instrumentation.ts`) and per panel sweep | Logs a warning every 5 min, then falls back to the env value | Put current values in the env secret; later Secret Manager per-secret reads |
 | ~~Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1)~~ | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | — | **Done in daatan#2458:** every member runs on Vertex (three on Vertex MaaS, Gemini on Vertex), so no panel call needs AWS credentials |
 | Avatar uploads (S3) | `src/lib/services/storage.ts` | No credentials | GCS (S3-compatible XML API with HMAC, or `@google-cloud/storage`). The bucket env is not passed to the container today either; see below |
