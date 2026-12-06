@@ -189,7 +189,12 @@ jobs:
     # Hence `!cancelled()` plus the gate step below rather than a needs-condition.
     # unit-test and unit-test-full are mutually exclusive by event (see their
     # `if` above), so exactly one of them is always "skipped" — tolerated.
-    if: ${{ !cancelled() }}
+    # A GCE production dispatch (target gce-*) skips it: that run deploys an image built and
+    # tested on main, which it proves by Artifact Registry's X.Y.Z tag (set only after the tests
+    # passed) matching sha-<short>. Running npm install and npm audit there would let a new
+    # advisory or a registry outage block a rollback, or the cutover deploy during downtime.
+    # A dispatch is never a pull request check, so the skip passes no required check.
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -678,9 +683,11 @@ jobs:
   resolve-release:
     name: Resolve Release Image
     needs: build
+    # A GCE dispatch skips `build` (see its `if`).
     if: |
       always() &&
-      needs.build.result == 'success' &&
+      (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-') && needs.build.result == 'skipped')) &&
       ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'))
     runs-on: ubuntu-latest

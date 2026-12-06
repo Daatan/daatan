@@ -114,7 +114,8 @@ integration = `npm run test:integration` against the dockerized test postgres
 ```
 
 `build` ("Build & Test") is the required status check. It runs whenever the workflow wasn't
-cancelled and its first step fails it unless typecheck, lint, integration and the unit job
+cancelled (except a GCE production dispatch, `target: gce-*`, which deploys an already tested
+image: see `docs/GCP_MIGRATION.md`) and its first step fails it unless typecheck, lint, integration and the unit job
 for the event all succeeded — a skipped required check would count as passing on GitHub, so
 it must fail instead of skipping.
 

@@ -204,8 +204,11 @@ The GCE job deploys the image built from the tag's commit (`sha-<short>` in Arti
 and only if `daatan-app:X.Y.Z` and `daatan-migrations:X.Y.Z` point at the same digests.
 `deploy-staging` adds those tags after the tests pass, and never moves an existing one
 (Daatan/platform#83 item 1), so releases before the one carrying this have none and cannot be
-deployed to the VM. `gha-prod` cannot start the VM: start it by hand before the rehearsal. A tag
-push refuses a downgrade on the box; a dispatch does not (it is how a deliberate one is done).
+deployed to the VM. A `gce-*` dispatch skips the `build` job (dependency install, `npm audit`):
+the `X.Y.Z` tag already proves the tests passed, and a new advisory or a registry outage must not
+block a rollback or the cutover deploy. `gha-prod` cannot start the VM: start it by hand before the
+rehearsal. A tag push refuses a downgrade on the box; a dispatch does not (it is how a deliberate
+one is done).
 Telegram: `active` results go to the clean chat like the AWS deploy; a standby or rehearsal
 failure goes to the noisy chat; a skip and a standby success send nothing.
 
