@@ -279,10 +279,10 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 ### Not covered yet
 
-- Production on GCE: backups, host timers and alerts (platform#74 steps 1c, 1d). Deploy and
-  rollback are in place: with `PROD_PLATFORM=gce`, `rollback.yml` and Telegram `/rollback`
-  dispatch `deploy.yml` on the older version's tag (`docs/ROLLBACK.md`).
-- Backups to GCS.
+- Production on GCE: the snapshot strip on GCS, host timers and alerts (platform#74 steps 1c,
+  1d). Deploy and rollback are in place: with `PROD_PLATFORM=gce`, `rollback.yml` and Telegram
+  `/rollback` dispatch `deploy.yml` on the older version's tag (`docs/ROLLBACK.md`). Backup and
+  restore verification can write to and read from GCS (below), but nothing runs them on a VM yet.
 - Alerts.
 - DNS cutover beyond `staging` and `next`.
 - Removing the AWS SDK calls listed below.
@@ -305,7 +305,8 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 | Dependency | Where | Replacement |
 |---|---|---|
-| Backup, verify and snapshot-strip (`aws s3`) | `scripts/backup-db.sh`, `verify-backup.sh`, `strip-snapshot-sources.sh` | `gcloud storage` against the GCS backups bucket |
+| Backup and restore verification (`aws s3`) | `scripts/backup-db.sh`, `verify-backup.sh` | **Done for both:** with `DEPLOY_PLATFORM=gcp` they use `gcloud storage` against `GCS_BACKUP_BUCKET` (default the production bucket); without it nothing changes. The bucket keeps each object 14 days and refuses to delete it, so a dump goes to `backups/incoming/` first and is copied into `backups/` only once it is complete; the bucket's 30-day lifecycle rule expires both, in place of the keep-60 prune. `gce-deploy` ships both scripts to the VM |
+| Snapshot strip (`aws s3`) | `scripts/strip-snapshot-sources.sh` | `gcloud storage` against the GCS backups bucket. Before its first run on GCE, sync `archive/` from S3 and compare object counts and sizes: the archive is the only copy of what the strip removed |
 | Operator scripts: `restore_secrets.sh` (Secrets Manager), `rollback.sh` (ECR), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
 | EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | The GCE metadata server (`Metadata-Flavor: Google`) |
 | EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | `terraform/backup_schedule.tf`, `snapshot_strip_schedule.tf`, `market_sync_schedule.tf` (prod only) | systemd timers on the VM |

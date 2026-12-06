@@ -1,9 +1,10 @@
 // @vitest-environment node
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { GCLOUD_STUB, RECORD_STUB } from './gcloud-stub'
 
 // scripts/backup-db.sh's completeness check (daatan#2434). It used to reject any dump under
 // half the previous backup; the daily snapshot strip shrank the dump from 7.3 GB to 0.7 GB and
@@ -118,5 +119,111 @@ describe('backup-db.sh completeness check (daatan#2434)', () => {
     expect(r.out).not.toContain('does not decompress')
     expect(r.status).toBe(1)
     expect(r.stored).toHaveLength(0)
+  })
+})
+
+// DEPLOY_PLATFORM=gcp, the GCE VM (Daatan/platform#74). GCS is a directory (see gcloud-stub.ts);
+// `aws` and `curl` stubs only record calls.
+
+function runGcp(env: Record<string, string>) {
+  const dir = mkdtempSync(join(tmpdir(), 'backup-db-gcp-'))
+  dirs.push(dir)
+  const bin = join(dir, 'bin')
+  mkdirSync(bin)
+  mkdirSync(join(dir, 'gcs'))
+  mkdirSync(join(dir, 'app'))
+  writeFileSync(join(dir, 'app', '.env'), 'TELEGRAM_BOT_TOKEN=t\nTELEGRAM_CHAT_ID=c\n')
+  const stubs: Record<string, string> = {
+    gcloud: GCLOUD_STUB,
+    docker: DOCKER_STUB,
+    aws: RECORD_STUB('aws'),
+    curl: RECORD_STUB('curl'),
+  }
+  for (const [name, body] of Object.entries(stubs)) {
+    writeFileSync(join(bin, name), body)
+    chmodSync(join(bin, name), 0o755)
+  }
+  const r = spawnSync('bash', [SCRIPT], {
+    encoding: 'utf8',
+    env: {
+      NODE_ENV: 'test',
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: dir,
+      STUB_DIR: dir,
+      BACKUP_LOCK_FILE: join(dir, 'lock'),
+      DEPLOY_PLATFORM: 'gcp',
+      PREV_BYTES_STUB: '7293394246',
+      ...env,
+    },
+  })
+  const ls = (sub: string) => {
+    try {
+      return readdirSync(join(dir, 'gcs', sub)).filter((f) => f.endsWith('.sql.gz'))
+    } catch {
+      return []
+    }
+  }
+  const log = (name: string) => {
+    try {
+      return readFileSync(join(dir, `${name}.log`), 'utf8')
+    } catch {
+      return ''
+    }
+  }
+  return {
+    ...r,
+    out: r.stdout + r.stderr,
+    backups: ls('backups'),
+    incoming: ls('backups/incoming'),
+    gcloudLog: log('gcloud'),
+    awsLog: log('aws'),
+    curlLog: log('curl'),
+  }
+}
+
+describe('backup-db.sh on GCS (DEPLOY_PLATFORM=gcp)', () => {
+  it('writes to incoming/, checks it, then copies it into backups/', () => {
+    const r = runGcp({})
+    expect(r.out).toContain('Uploaded gs://daatan-prod-backups-654644841675/backups/')
+    expect(r.out).toContain('Backup completed successfully')
+    expect(r.status).toBe(0)
+    expect(r.backups).toHaveLength(1)
+    expect(r.incoming).toEqual(r.backups)
+    expect(r.awsLog).toBe('')
+    expect(r.gcloudLog).not.toMatch(/(^|\n)storage rm /)
+  })
+
+  it('leaves backups/ untouched when the dump is incomplete, and alerts', () => {
+    const r = runGcp({ DUMP_COMPLETE: '0', PREV_BYTES_STUB: '', BACKUP_ALERT_ON_FAILURE: '1' })
+    expect(r.out).toContain('does not decompress to a complete pg_dump')
+    expect(r.out).toContain('Nothing was added to backups/')
+    expect(r.out).not.toContain('Removed')
+    expect(r.status).toBe(1)
+    expect(r.backups).toHaveLength(0)
+    expect(r.incoming).toHaveLength(1)
+    expect(r.curlLog).toContain('DB Backup FAILED')
+    expect(r.curlLog).toContain('See the journal on')
+    expect(r.awsLog).toBe('')
+  })
+
+  it('rejects a stored object whose gzip is cut off', () => {
+    const r = runGcp({ STUB_CORRUPT: '1', PREV_BYTES_STUB: '' })
+    expect(r.out).toContain('does not decompress to a complete pg_dump')
+    expect(r.status).toBe(1)
+    expect(r.backups).toHaveLength(0)
+  })
+
+  it('rejects a dump under 256 KiB', () => {
+    const r = runGcp({ DUMP_RANDOM_BYTES: '1000', PREV_BYTES_STUB: '' })
+    expect(r.out).toMatch(/Uploaded dump is \d+ bytes .* treating it as incomplete/)
+    expect(r.status).toBe(1)
+    expect(r.backups).toHaveLength(0)
+  })
+
+  it('refuses an unknown platform before dumping anything', () => {
+    const r = runGcp({ DEPLOY_PLATFORM: 'azure' })
+    expect(r.out).toContain("DEPLOY_PLATFORM must be aws or gcp, got 'azure'")
+    expect(r.status).toBe(1)
+    expect(r.gcloudLog).toBe('')
   })
 })

@@ -610,6 +610,21 @@ kept, and every backup is restore-verified in a throwaway, memory-capped contain
 - **Checking the schedule:** the 04:00/16:00 objects in S3 and the SSM command history for
   comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's
   14 h freshness alert.
+- **On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74).** Both scripts also work against
+  GCS: `gs://daatan-prod-backups-654644841675` by default, another bucket via `GCS_BACKUP_BUCKET`.
+  Without the variable they run exactly as above. They stay single self-contained files, because
+  `backup.yml` ships `backup-db.sh` alone. On GCS:
+  - The bucket keeps every object 14 days and refuses to delete it (retention policy). So
+    `backup-db.sh` streams the dump to `backups/incoming/<timestamp>.sql.gz`, runs the same
+    checks on it there, and only then copies it server-side to `backups/<timestamp>.sql.gz`. A
+    failed dump never becomes the newest backup; it stays in `incoming/` and expires.
+  - There is no keep-60 prune: the bucket's lifecycle rule deletes `backups/` objects, `incoming/`
+    included, after 30 days. `archive/` is kept.
+  - Both scripts list `backups/*.sql.gz`, which matches only objects directly under `backups/`,
+    so `verify-backup.sh` never restores a dump still in `incoming/`.
+  - The failure alert points to the VM's journal instead of SSM.
+  - `gce-deploy` ships both scripts to `~/app/scripts` on the VM. Nothing schedules them there
+    yet: the systemd timers come with a later step of platform#74.
 
 ---
 
