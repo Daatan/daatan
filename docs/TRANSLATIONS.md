@@ -70,8 +70,11 @@ slug is generated:
    built from it); `predictions.original_language` records the detected language.
    **Meaning check** (daatan#2473), before the forecast is saved:
    - A second call (stage `translation_check`) compares the original with the English and
-     lists every change of meaning: another, an added or a dropped entity (person, party,
-     organisation, place, law), or a changed number, date, condition or negation.
+     lists only the changes that alter what the forecast is about or how it resolves: another,
+     an added or a dropped entity (person, party, organisation, place, law), or a changed
+     number, date, condition or negation. Spelling variants, an added acronym and words that
+     only make the same meaning explicit are not reported. It runs on the primary leg only,
+     under one 15 s abort.
    - When it lists one, the fields are translated again on Vertex with the Google Search tool
      (stage `translation_grounded`, outside the chain, as for the grounded date lookup). That
      call is told what the check found and to search names it is unsure of. Its result is
@@ -80,7 +83,9 @@ slug is generated:
      a change, the forecast is saved anyway and the noisy Telegram channel gets
      "Translation may change the meaning" with the remaining differences and a link.
    - A failed check, or a searching call that fails (no Vertex, timeout), leaves the first
-     translation; it never blocks creation. Outcomes other than a clean pass are logged as
+     translation; it never blocks creation. nginx cuts an API request at 120 s, so a step that
+     could not finish within 75 s of the start of normalization is not started: the check is
+     skipped (`unchecked`) or the retry is (`mismatch`, and the alert says it was not retried). Outcomes other than a clean pass are logged as
      `Translation check` with `status` `fixed` / `mismatch` / `unchecked`.
    - Why: gemini-2.5-flash rewrote a party it did not know (Eisenkot's ישר) as a better-known
      one. Both translate prompts (this one and the per-locale one) also carry a general rule:

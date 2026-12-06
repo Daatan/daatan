@@ -242,7 +242,12 @@ export interface TranslationMismatch {
 export interface TranslationVerification {
   status: 'ok' | 'fixed' | 'mismatch' | 'unchecked'
   problems: TranslationMismatch[]
-  recheckFailed?: true
+  /**
+   * recheck-failed: the searching retry was kept, but its own check failed, so `problems`
+   * are the first translation's. retry-skipped: too little of the time budget was left to
+   * retry, so the first translation was kept.
+   */
+  caveat?: 'recheck-failed' | 'retry-skipped'
 }
 
 export interface NormalizedForecast {
@@ -317,6 +322,13 @@ async function detectAndTranslateToEnglish(
 const MAX_MISMATCHES = 5
 /** Caps the whole check call: the stage's `timeoutMs` alone reaches only the Google leg's timer. */
 const CHECK_TIMEOUT_MS = STAGES.translation_check.timeoutMs ?? 15_000
+const GROUNDED_TIMEOUT_MS = STAGES.translation_grounded.timeoutMs ?? VERTEX_TIMEOUT_MS
+/**
+ * nginx cuts an API request at 120 s. Normalizing (the first translation included) must end
+ * by then with room for the rest of the create, so a step that might not finish inside this
+ * budget is skipped instead of started.
+ */
+const NORMALIZE_BUDGET_MS = 75_000
 
 /**
  * Compare the original fields with their English translation and list every change of
@@ -429,10 +441,18 @@ export async function groundedTranslateToEnglish(
 async function verifyTranslation(
   original: ForecastTextFields,
   english: ForecastTextFields,
+  deadline: number,
 ): Promise<{ english: ForecastTextFields; verification: TranslationVerification }> {
+  if (deadline - Date.now() < CHECK_TIMEOUT_MS) {
+    log.warn('First translation used up the time budget; not checking it')
+    return { english, verification: { status: 'unchecked', problems: [] } }
+  }
   const problems = await checkTranslation(original, english)
   if (problems === null) return { english, verification: { status: 'unchecked', problems: [] } }
   if (problems.length === 0) return { english, verification: { status: 'ok', problems: [] } }
+  if (deadline - Date.now() < GROUNDED_TIMEOUT_MS + CHECK_TIMEOUT_MS) {
+    return { english, verification: { status: 'mismatch', problems, caveat: 'retry-skipped' } }
+  }
 
   const retry = await groundedTranslateToEnglish(original, problems, english)
   if (!retry) return { english, verification: { status: 'mismatch', problems } }
@@ -442,7 +462,7 @@ async function verifyTranslation(
   }
   // The retry was told what was wrong and could search, so it is kept even when the
   // second check flags it too (or fails); the admin alert carries what is left.
-  if (left === null) return { english: retry.english, verification: { status: 'mismatch', problems, recheckFailed: true } }
+  if (left === null) return { english: retry.english, verification: { status: 'mismatch', problems, caveat: 'recheck-failed' } }
   return { english: retry.english, verification: { status: 'mismatch', problems: left } }
 }
 
@@ -473,6 +493,7 @@ export async function normalizeForecastToEnglish(
     return { language: 'en', isEnglish: true, english: { ...original }, original }
   }
 
+  const deadline = Date.now() + NORMALIZE_BUDGET_MS
   let translated: { language: string; english: ForecastTextFields }
   try {
     translated = await detectAndTranslateToEnglish(fields)
@@ -484,7 +505,7 @@ export async function normalizeForecastToEnglish(
   if (language === 'en') return { language: 'en', isEnglish: true, english: { ...original }, original }
   if (!verify) return { language, isEnglish: false, english: translated.english, original }
 
-  const { english, verification } = await verifyTranslation(original, translated.english)
+  const { english, verification } = await verifyTranslation(original, translated.english, deadline)
   return { language, isEnglish: false, english, original, verification }
 }
 
@@ -497,7 +518,7 @@ export function reportTranslationVerification(
   if (!v || v.status === 'ok') return
   log.info({ predictionId: forecast.id, language: normalized.language, ...v }, 'Translation check')
   if (v.status === 'mismatch') {
-    notifyTranslationMismatch(forecast, normalized.language ?? '?', v.problems, v.recheckFailed === true)
+    notifyTranslationMismatch(forecast, normalized.language ?? '?', v.problems, v.caveat)
   }
 }
 

@@ -716,8 +716,8 @@ export function notifyTranslationMismatch(
   prediction: ForecastInfo,
   language: string,
   problems: ReadonlyArray<{ original: string; english: string; why: string }>,
-  /** The searching retry was saved, but its own check failed: `problems` are the first translation's. */
-  recheckFailed = false,
+  /** See `TranslationVerification.caveat` in translation.ts. */
+  caveat?: 'recheck-failed' | 'retry-skipped',
 ): void {
   if (isDevEnv()) return
   if (!canNotify(`translation-mismatch:${prediction.id}`)) return
@@ -726,7 +726,8 @@ export function notifyTranslationMismatch(
     `🌐 <b>Translation may change the meaning</b>`,
     `Original language: <b>${escapeHtml(language)}</b>`,
     `English: ${truncate(prediction.claimText, 200)}`,
-    ...(recheckFailed ? [`<i>Re-translated with search, but that could not be re-checked. These were the first translation's problems:</i>`] : []),
+    ...(caveat === 'recheck-failed' ? [`<i>Re-translated with search, but that could not be re-checked. These were the first translation's problems:</i>`] : []),
+    ...(caveat === 'retry-skipped' ? [`<i>Not re-translated: the first translation took too long to leave time for a retry.</i>`] : []),
     ...problems.map((p) => `• ${truncate(p.original, 80)} → ${truncate(p.english, 80)}: ${truncate(p.why, 160)}`),
     `<a href="${forecastUrl(prediction)}">View forecast →</a>`,
   ].join('\n')

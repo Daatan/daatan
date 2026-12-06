@@ -496,8 +496,53 @@ describe('normalizeForecastToEnglish — meaning check (daatan#2473)', () => {
     expect(out.verification).toEqual({
       status: 'mismatch',
       problems: [{ original: 'ישר', english: 'National Unity', why: 'a different party' }],
-      recheckFailed: true,
+      caveat: 'recheck-failed',
     })
+  })
+
+  it('does not start the check when the first translation used up the time budget', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(llmService.generateContent).mockImplementationOnce((() =>
+        new Promise((resolve) => setTimeout(() => resolve({ text: WRONG }), 61_000))) as never)
+
+      const pending = normalizeForecastToEnglish({ claimText: ORIGINAL })
+      await vi.advanceTimersByTimeAsync(61_000)
+      const out = await pending
+
+      expect(out.verification).toEqual({ status: 'unchecked', problems: [] })
+      expect(llmService.generateContent).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips the searching retry when too little of the budget is left, and says so', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+      const fetchMock = vi.fn(async () => groundedReply(RIGHT))
+      vi.stubGlobal('fetch', fetchMock)
+      const after = (ms: number, text: string) => (() =>
+        new Promise((resolve) => setTimeout(() => resolve({ text }), ms))) as never
+      vi.mocked(llmService.generateContent)
+        .mockImplementationOnce(after(30_000, WRONG))
+        .mockImplementationOnce(after(11_000, FLAG))
+
+      const pending = normalizeForecastToEnglish({ claimText: ORIGINAL })
+      await vi.advanceTimersByTimeAsync(41_000)
+      const out = await pending
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(out.english.claimText).toContain('National Unity')
+      expect(out.verification).toEqual({
+        status: 'mismatch',
+        problems: [{ original: 'ישר', english: 'National Unity', why: 'a different party' }],
+        caveat: 'retry-skipped',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('caps the check and keeps it on the primary leg (the author waits for it)', async () => {
@@ -563,7 +608,7 @@ describe('normalizeForecastToEnglish — meaning check (daatan#2473)', () => {
     reportTranslationVerification(forecast, base)
     expect(notifyTranslationMismatch).not.toHaveBeenCalled()
     reportTranslationVerification(forecast, { ...base, verification: { status: 'mismatch', problems } })
-    expect(notifyTranslationMismatch).toHaveBeenCalledWith(forecast, 'he', problems, false)
+    expect(notifyTranslationMismatch).toHaveBeenCalledWith(forecast, 'he', problems, undefined)
   })
 })
 
