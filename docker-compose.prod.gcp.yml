@@ -1,0 +1,35 @@
+# Production on Google Compute Engine (Daatan/platform#74): layered over docker-compose.prod.yml
+# by scripts/blue-green-deploy.sh when DEPLOY_PLATFORM=gcp, as docker-compose.staging.gcp.yml is
+# for staging. The VM has no AWS credentials, so the awslogs driver would fail every container
+# start; logs go to Cloud Logging instead, as the VM's service account. `!override` replaces the
+# whole block: a plain merge would keep the awslogs-* options, which gcplogs rejects.
+#
+#   docker compose -f docker-compose.prod.yml -f docker-compose.prod.gcp.yml config
+services:
+  nginx:
+    logging: !override
+      driver: gcplogs
+      options:
+        mode: non-blocking
+        max-buffer-size: 4m
+
+  # blue-green-deploy.sh starts this container with `docker run` from the local tag that
+  # infra/gcp/deploy-on-vm.sh pulls from Artifact Registry; this only keeps a stray
+  # `docker compose up` from reaching for ECR.
+  app:
+    image: daatan-app:latest
+
+  postgres:
+    logging: !override
+      driver: gcplogs
+      options:
+        mode: non-blocking
+        max-buffer-size: 4m
+
+  # Renewal over HTTP-01 through nginx's /.well-known/acme-challenge/ (certbot/www), as on GCE
+  # staging. The AWS image renews through Route 53 (DNS-01) with the box's IAM role, which this VM
+  # does not have. A certificate issued here by DNS-01 before the DNS flip is switched to the
+  # webroot authenticator in the cutover window (platform#74 W6).
+  certbot:
+    image: certbot/certbot
+    environment: !reset []

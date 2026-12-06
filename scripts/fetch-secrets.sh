@@ -5,7 +5,12 @@
 #
 # DEPLOY_PLATFORM=gcp (opt-in, Daatan/platform#71): read the same-named secret from Google
 # Secret Manager instead, as the VM's service account. There a failed read is fatal: a GCE
-# box has no older .env worth falling back to.
+# box has no older .env worth falling back to. On GCP only (platform#74):
+#   - DAATAN_ENV_SECRET names another secret (infra/gcp/deploy-on-vm.sh: the rehearsal bundle).
+#   - daatan-env-prod is read only on the live box, the one with /etc/daatan/gce-live. Before the
+#     cutover the production VM holds a restored copy of real users, and the real keys would let
+#     it mail them, push to them and post to Telegram while AWS is still production.
+#   - A *-rehearsal secret must leave the outbound keys below empty; otherwise no .env is written.
 
 ENVIRONMENT=${1:-prod}
 
@@ -17,8 +22,19 @@ case "$ENVIRONMENT" in
 esac
 SECRET_NAME="daatan-env-${SECRET_SUFFIX}"
 
+# Keys that reach real people or outside services: mail, Telegram, web push, search-engine
+# pings, the bot runner, and the GitHub token behind Telegram /rollback.
+REHEARSAL_EMPTY_KEYS=(RESEND_API_KEY TELEGRAM_BOT_TOKEN VAPID_PRIVATE_KEY INDEXNOW_KEY
+  GOOGLE_INDEXING_PRIVATE_KEY BOT_RUNNER_SECRET GH_ROLLBACK_TOKEN)
+
 if [ "${DEPLOY_PLATFORM:-aws}" = "gcp" ]; then
   GCP_PROJECT="${GCP_PROJECT:-daatan}"
+  SECRET_NAME="${DAATAN_ENV_SECRET:-$SECRET_NAME}"
+  LIVE_MARKER="${DAATAN_LIVE_MARKER:-/etc/daatan/gce-live}"
+  if [ "$SECRET_NAME" = daatan-env-prod ] && [ ! -e "$LIVE_MARKER" ]; then
+    echo "❌ Refusing to read daatan-env-prod: no $LIVE_MARKER, so this is not the live box (docs/GCP_MIGRATION.md)"
+    exit 1
+  fi
   echo "🔐 Fetching secrets from Google Secret Manager: ${GCP_PROJECT}/${SECRET_NAME}"
   # To a temp file first, so a failed read never truncates an existing .env.
   if ! gcloud secrets versions access latest --secret="$SECRET_NAME" --project="$GCP_PROJECT" \
@@ -29,6 +45,17 @@ if [ "${DEPLOY_PLATFORM:-aws}" = "gcp" ]; then
     exit 1
   fi
   chmod 600 .env.fetch
+  if [[ "$SECRET_NAME" == *-rehearsal ]]; then
+    # Key names only; a value is never printed. `KEY=`, `KEY=""` and `KEY=''` count as empty.
+    SET_KEYS=$(grep -E "^($(IFS='|'; echo "${REHEARSAL_EMPTY_KEYS[*]}"))=" .env.fetch |
+      grep -vE "^[A-Z_]+=(\"\"|'')?[[:space:]]*$" | cut -d= -f1 | sort -u | tr '\n' ' ' || true)
+    if [ -n "$SET_KEYS" ]; then
+      echo "❌ ${SECRET_NAME} sets outbound keys a rehearsal must not have: ${SET_KEYS}"
+      rm -f .env.fetch .env.fetch.err
+      exit 1
+    fi
+    echo "✅ ${SECRET_NAME}: no outbound keys (${REHEARSAL_EMPTY_KEYS[*]})"
+  fi
   mv .env.fetch .env
   rm -f .env.fetch.err
   echo "✅ .env written from ${SECRET_NAME} (Secret Manager)"
