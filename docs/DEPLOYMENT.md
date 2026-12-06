@@ -114,7 +114,8 @@ integration = `npm run test:integration` against the dockerized test postgres
 ```
 
 `build` ("Build & Test") is the required status check. It runs whenever the workflow wasn't
-cancelled and its first step fails it unless typecheck, lint, integration and the unit job
+cancelled (except a GCE production dispatch, `target: gce-*`, which deploys an already tested
+image: see `docs/GCP_MIGRATION.md`) and its first step fails it unless typecheck, lint, integration and the unit job
 for the event all succeeded — a skipped required check would count as passing on GitHub, so
 it must fail instead of skipping.
 
@@ -663,7 +664,10 @@ Go to **Actions → CI/CD Pipeline → Run workflow**, select `staging`.
 ### Manual production deploy (workflow dispatch)
 
 Go to **Actions → CI/CD Pipeline → Run workflow**, select `production`, enter the
-version tag (e.g. `v1.30.9`).
+version tag (e.g. `v1.30.9`). `target` stays `ec2` (the AWS box). The `gce-*` targets deploy to
+the GCE VM `daatan-prod` and run only on the version's own tag (`--ref vX.Y.Z`); after the
+cutover (repository variable `PROD_PLATFORM=gce`) the AWS box takes a dispatch only with
+`confirm: EC2-ROLLBACK`. See `docs/GCP_MIGRATION.md`, "Which workflow run deploys what".
 
 ### Rollback production
 

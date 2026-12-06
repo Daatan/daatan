@@ -9,6 +9,10 @@ env:
   AR_REPO: europe-west3-docker.pkg.dev/daatan/daatan
   WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
   WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
+  # Production on the GCE VM daatan-prod (Daatan/platform#74): a separate service account that
+  # Workload Identity admits only from a daatan `v*` tag ref (platform gcp/iam.tf). A dispatch to
+  # the VM therefore runs on the version's own tag: --ref vX.Y.Z.
+  WIF_PROD_SERVICE_ACCOUNT: gha-prod@daatan.iam.gserviceaccount.com
 
 on:
   push:
@@ -31,6 +35,20 @@ on:
           - production
       version:
         description: 'Target version tag (e.g. v1.1.1) for manual production deploy (optional)'
+        required: false
+        type: string
+      target:
+        description: 'Production only. ec2 = the AWS box. gce-standby / gce-rehearsal / gce-active = the GCE VM, which must be in that mode; run on the version tag (--ref vX.Y.Z)'
+        required: false
+        default: ec2
+        type: choice
+        options:
+          - ec2
+          - gce-standby
+          - gce-rehearsal
+          - gce-active
+      confirm:
+        description: 'Type EC2-ROLLBACK to deploy to the AWS box after production moved to GCE (PROD_PLATFORM=gce)'
         required: false
         type: string
 
@@ -171,7 +189,12 @@ jobs:
     # Hence `!cancelled()` plus the gate step below rather than a needs-condition.
     # unit-test and unit-test-full are mutually exclusive by event (see their
     # `if` above), so exactly one of them is always "skipped" — tolerated.
-    if: ${{ !cancelled() }}
+    # A GCE production dispatch (target gce-*) skips it: that run deploys an image built and
+    # tested on main, which it proves by Artifact Registry's X.Y.Z tag (set only after the tests
+    # passed) matching sha-<short>. Running npm install and npm audit there would let a new
+    # advisory or a registry outage block a rollback, or the cutover deploy during downtime.
+    # A dispatch is never a pull request check, so the skip passes no required check.
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -548,6 +571,45 @@ jobs:
       - name: Set up gcloud
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
+      - name: Tag the tested images in Artifact Registry (X.Y.Z)
+        # The same gate as the ECR X.Y.Z above: only a commit that passed `build` carries a version
+        # tag, and the GCE production deploy refuses an image without one (platform#83 item 1). In
+        # Artifact Registry the migrations image is its own package, so its tag is plain X.Y.Z.
+        # `gcloud artifacts docker tags add` would move an existing tag without a word, so an
+        # existing tag must already point at this digest. No release-* tag: the repository has no
+        # cleanup policy, so nothing expires yet (platform#83 item 2).
+        if: github.ref == 'refs/heads/main'
+        env:
+          VERSION: ${{ needs.build.outputs.app_version }}
+          APP: ${{ needs.build-app-image.outputs.digest }}
+          MIG: ${{ needs.build-migrations-image.outputs.digest }}
+        run: |
+          # The digest a tag points at; empty only on "Image not found", any other error fails.
+          ar_digest() {
+            if gcloud artifacts docker images describe "$AR_REPO/$1:$2" --format='value(image_summary.digest)' 2> "$RUNNER_TEMP/ar.err"; then
+              return 0
+            elif grep -q 'Image not found' "$RUNNER_TEMP/ar.err"; then
+              return 0
+            fi
+            cat "$RUNNER_TEMP/ar.err" >&2
+            return 1
+          }
+          ar_tag() {
+            local current
+            current=$(ar_digest "$1" "$3")
+            if [[ -z "$current" ]]; then
+              gcloud artifacts docker tags add "$AR_REPO/$1@$2" "$AR_REPO/$1:$3" --quiet
+            elif [[ "$current" != "$2" ]]; then
+              echo "::error::$AR_REPO/$1:$3 already points at $current, not $2. Not moving it: two commits with one version?"
+              return 1
+            fi
+            echo "$1:$3 → $2"
+          }
+          [[ "$APP" =~ ^sha256:[0-9a-f]{64}$ && "$MIG" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+            { echo "::error::unexpected digests '$APP' / '$MIG'"; exit 1; }
+          ar_tag daatan-app "$APP" "$VERSION"
+          ar_tag daatan-migrations "$MIG" "$VERSION"
+
       - name: Start the staging VM and wait for SSH
         uses: ./.github/actions/gce-vm-up
         with:
@@ -621,9 +683,11 @@ jobs:
   resolve-release:
     name: Resolve Release Image
     needs: build
+    # A GCE dispatch skips `build` (see its `if`).
     if: |
       always() &&
-      needs.build.result == 'success' &&
+      (needs.build.result == 'success' ||
+       (github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-') && needs.build.result == 'skipped')) &&
       ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'))
     runs-on: ubuntu-latest
@@ -638,8 +702,16 @@ jobs:
         id: version
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
+          TARGET: ${{ inputs.target }}
+          CONFIRM: ${{ inputs.confirm }}
+          PLATFORM: ${{ vars.PROD_PLATFORM }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          # A tag push ships its own tag. A dispatch ships the 'version' input; one dispatched on a
+          # tag ref with no input ships that tag (a dispatch to the GCE VM must run on the
+          # version's own tag, because gha-prod accepts only v* refs: platform gcp/iam.tf).
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          elif [[ -z "$INPUT_VERSION" && "$GITHUB_REF" == refs/tags/v* ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           else
             VERSION="${INPUT_VERSION#v}"
@@ -648,17 +720,35 @@ jobs:
             echo "::error::Need a release version X.Y.Z (tag v<version>, or the 'version' input on a production dispatch); got '${VERSION}'."
             exit 1
           fi
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            case "$TARGET" in
+              ec2|'')
+                # After the cutover the AWS box is the way back, not production (Daatan/platform#74).
+                if [[ "$PLATFORM" == gce && "$CONFIRM" != EC2-ROLLBACK ]]; then
+                  echo "::error::Production runs on the GCE VM (PROD_PLATFORM=gce). Deploy there with target gce-active on --ref v$VERSION; to deploy to the AWS box anyway, type EC2-ROLLBACK in 'confirm'."
+                  exit 1
+                fi ;;
+              gce-*)
+                if [[ "$GITHUB_REF" != "refs/tags/v$VERSION" ]]; then
+                  echo "::error::A dispatch to the GCE VM runs on the version's own tag: gh workflow run deploy.yml -R Daatan/daatan --ref v$VERSION -f environment=production -f target=$TARGET (this run is on $GITHUB_REF)."
+                  exit 1
+                fi ;;
+              *) echo "::error::unknown target '$TARGET'"; exit 1 ;;
+            esac
+          fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
+      # These three are for a tag push only: a dispatch also runs on a tag ref when it targets the
+      # GCE VM, and a dispatch is how a deliberate downgrade (a rollback) is done.
       - name: Checkout the downgrade check
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/checkout@v7
         with:
           sparse-checkout: scripts/refuse-downgrade.sh
           sparse-checkout-cone-mode: false
 
       - name: Refuse a tag older than the live production version
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -671,7 +761,7 @@ jobs:
           bash scripts/refuse-downgrade.sh "$VERSION" "$LIVE"
 
       - name: Wait for this commit's staging deploy
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -719,16 +809,22 @@ jobs:
     concurrency:
       group: deploy-production
       cancel-in-progress: false
+    # The AWS box takes a tag only while it is production (repository variable PROD_PLATFORM is
+    # not `gce`), and a dispatch only with target ec2. After the cutover (Daatan/platform#74) it
+    # is the way back: a dispatch with confirm EC2-ROLLBACK (resolve-release checks the same).
     if: |
       always() &&
-      needs.resolve-release.result == 'success'
+      needs.resolve-release.result == 'success' &&
+      ((github.event_name == 'push' && vars.PROD_PLATFORM != 'gce') ||
+       (github.event_name == 'workflow_dispatch' && inputs.target == 'ec2' &&
+        (vars.PROD_PLATFORM != 'gce' || inputs.confirm == 'EC2-ROLLBACK')))
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
       - name: Refuse a downgrade now that this run holds the deploy slot
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push'
         env:
           VERSION: ${{ needs.resolve-release.outputs.version }}
         run: |
@@ -765,7 +861,7 @@ jobs:
             echo "::error::No image for version $VERSION in ECR (main builds push it from package.json's version)."
             exit 1
           fi
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+          if [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]; then
             # The version tag must be the image built from this very commit: a tag
             # whose name differs from package.json, or a version tag later
             # overwritten by another commit, would otherwise ship something else.
@@ -802,7 +898,7 @@ jobs:
           VERSION: ${{ needs.resolve-release.outputs.version }}
           # Tag runs only: a manual production dispatch is how a deliberate
           # downgrade is done, so it must not be refused on the box either.
-          REFUSE_DOWNGRADE: ${{ startsWith(github.ref, 'refs/tags/v') && '1' || '' }}
+          REFUSE_DOWNGRADE: ${{ github.event_name == 'push' && '1' || '' }}
           APP_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ steps.digests.outputs.app }}
           MIGRATIONS_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ steps.digests.outputs.migrations }}
         run: |
@@ -955,6 +1051,192 @@ jobs:
         run: |
           CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
           CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="$CHAT_ID" \
+            --data-urlencode "text=$MSG" \
+            -d parse_mode="HTML" \
+            -d disable_web_page_preview="true"
+  # Production on the GCE VM daatan-prod (Daatan/platform#74). It runs beside the AWS job, never
+  # after it: own concurrency group, no `needs` edge to it.
+  # - Before the cutover (PROD_PLATFORM unset) a v* tag syncs the VM in standby: bootstrap and
+  #   pull, nothing started, no secret read. A stopped VM or one holding the rehearsal copy is a
+  #   skip with a warning, and a failure here must not turn the release red (continue-on-error);
+  #   it is reported to the noisy Telegram chat instead.
+  # - After it (PROD_PLATFORM=gce, the window's W1) a v* tag is the production deploy, and the VM
+  #   must be running in mode active.
+  # - A dispatch names the mode the VM must be in (target gce-standby / gce-rehearsal /
+  #   gce-active) and runs on the version's own tag: --ref vX.Y.Z. That is how the rehearsal and
+  #   the window's W4 deploy an existing release.
+  # The decisions are in infra/gcp/prod-deploy-gate.sh (tested); deploy-on-vm.sh refuses again on
+  # the VM if its mode is not the expected one (EXPECT_MODE).
+  deploy-production-gce:
+    name: Deploy to Production (GCE)
+    needs: [resolve-release]
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      id-token: write
+      contents: read
+    timeout-minutes: 30
+    concurrency:
+      group: deploy-production-gce
+      cancel-in-progress: false
+    continue-on-error: ${{ github.event_name == 'push' && vars.PROD_PLATFORM != 'gce' }}
+    if: |
+      always() &&
+      needs.resolve-release.result == 'success' &&
+      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
+       (github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-')))
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Decide what this run expects
+        id: plan
+        env:
+          EVENT: ${{ github.event_name }}
+          TARGET: ${{ inputs.target }}
+          PLATFORM: ${{ vars.PROD_PLATFORM }}
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]] ||
+            { echo "::error::The GCE deploy runs on the version's own tag (v$VERSION); this run is on $GITHUB_REF."; exit 1; }
+          PKG=$(jq -r .version package.json)
+          [[ "$PKG" == "$VERSION" ]] ||
+            { echo "::error::Tag v$VERSION, but package.json at this commit says $PKG."; exit 1; }
+          bash infra/gcp/prod-deploy-gate.sh plan
+
+      - name: Authenticate to Google Cloud (gha-prod)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_PROD_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Is the VM running?
+        id: vm
+        env:
+          EXPECT: ${{ steps.plan.outputs.expect }}
+          STRICT: ${{ steps.plan.outputs.strict }}
+        run: |
+          STATUS=$(gcloud compute instances describe daatan-prod --project daatan --zone europe-west3-a --format 'value(status)')
+          echo "daatan-prod is $STATUS"
+          bash infra/gcp/prod-deploy-gate.sh vm "$STATUS"
+
+      - name: Read the VM's mode
+        id: mode
+        if: steps.vm.outputs.go == '1'
+        env:
+          EXPECT: ${{ steps.plan.outputs.expect }}
+          STRICT: ${{ steps.plan.outputs.strict }}
+        run: |
+          # The same flags deploy-on-vm.sh reads. A failed or garbled answer fails the job.
+          OUT=$(gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+                  --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h \
+                  --command 'if [ -e /etc/daatan/gce-live ] && [ -e /etc/daatan/rehearsal ]; then echo DAATAN_MODE=both; elif [ -e /etc/daatan/gce-live ]; then echo DAATAN_MODE=active; elif [ -e /etc/daatan/rehearsal ]; then echo DAATAN_MODE=rehearsal; else echo DAATAN_MODE=standby; fi')
+          MODE=$(sed -n 's/^DAATAN_MODE=\(standby\|rehearsal\|active\|both\)$/\1/p' <<<"$OUT" | tail -n 1)
+          [[ -n "$MODE" ]] || { echo "::error::the VM gave no mode: $OUT"; exit 1; }
+          echo "mode=$MODE" >> "$GITHUB_OUTPUT"
+          echo "VM mode: $MODE (expected $EXPECT)"
+          bash infra/gcp/prod-deploy-gate.sh mode "$MODE"
+
+      - name: Resolve image digests (Artifact Registry)
+        id: digests
+        if: steps.mode.outputs.go == '1'
+        env:
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+        run: |
+          # The image built from this commit (sha-<short>), and it must also carry X.Y.Z: only a
+          # commit that passed main's tests gets that tag (deploy-staging), and an existing tag is
+          # never moved there.
+          # Empty only on "Image not found"; any other error fails the step.
+          digest() {
+            if gcloud artifacts docker images describe "$AR_REPO/$1:$2" --format='value(image_summary.digest)' 2> "$RUNNER_TEMP/ar.err"; then
+              return 0
+            elif grep -q 'Image not found' "$RUNNER_TEMP/ar.err"; then
+              return 0
+            fi
+            cat "$RUNNER_TEMP/ar.err" >&2
+            return 1
+          }
+          SHORT="${GITHUB_SHA::7}"
+          APP=$(digest daatan-app "sha-$SHORT")
+          MIG=$(digest daatan-migrations "sha-$SHORT")
+          APP_V=$(digest daatan-app "$VERSION")
+          MIG_V=$(digest daatan-migrations "$VERSION")
+          echo "daatan-app: sha-$SHORT → ${APP:-none}, $VERSION → ${APP_V:-none}"
+          echo "daatan-migrations: sha-$SHORT → ${MIG:-none}, $VERSION → ${MIG_V:-none}"
+          [[ "$APP" =~ ^sha256:[0-9a-f]{64}$ && "$MIG" =~ ^sha256:[0-9a-f]{64}$ ]] ||
+            { echo "::error::No image built from $SHORT in $AR_REPO."; exit 1; }
+          [[ "$APP_V" == "$APP" && "$MIG_V" == "$MIG" ]] ||
+            { echo "::error::$VERSION is not the tested image built from $SHORT in Artifact Registry (deploy-staging tags X.Y.Z after the tests pass, from the release carrying platform#74 1b on)."; exit 1; }
+          echo "app=$APP" >> "$GITHUB_OUTPUT"
+          echo "migrations=$MIG" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to the production VM (GCE)
+        if: steps.mode.outputs.go == '1'
+        uses: ./.github/actions/gce-deploy
+        with:
+          vm: daatan-prod
+          environment: production
+          app-image: ${{ env.AR_REPO }}/daatan-app@${{ steps.digests.outputs.app }}
+          migrations-image: ${{ env.AR_REPO }}/daatan-migrations@${{ steps.digests.outputs.migrations }}
+          version: ${{ needs.resolve-release.outputs.version }}
+          expect-mode: ${{ steps.plan.outputs.expect }}
+          # A tag push refuses a downgrade on the box; a dispatch is how a deliberate one is done.
+          refuse-downgrade: ${{ github.event_name == 'push' && 'true' || 'false' }}
+
+      - name: Summary
+        if: always()
+        env:
+          VERSION: ${{ needs.resolve-release.outputs.version }}
+          EXPECT: ${{ steps.plan.outputs.expect }}
+          MODE: ${{ steps.mode.outputs.mode }}
+          VM_GO: ${{ steps.vm.outputs.go }}
+          MODE_GO: ${{ steps.mode.outputs.go }}
+        run: |
+          {
+            echo "### Production on GCE (daatan-prod): v$VERSION"
+            echo "- expected mode: \`${EXPECT:-?}\`, VM mode: \`${MODE:-not read}\`"
+            if [[ "$VM_GO" == 0 || "$MODE_GO" == 0 ]]; then echo "- skipped (see the warning above)"; fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Notify Telegram - GCE production deployment success
+        if: success() && steps.mode.outputs.go == '1' && steps.plan.outputs.expect == 'active'
+        env:
+          MSG: |-
+            ✅ [prod] Deployment successful (GCE)
+
+            v${{ needs.resolve-release.outputs.version }} · <a href="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}">View logs →</a>
+        run: |
+          CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
+          CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="$CHAT_ID" \
+            --data-urlencode "text=$MSG" \
+            -d parse_mode="HTML" \
+            -d disable_web_page_preview="true"
+
+      - name: Notify Telegram - GCE production deployment failure
+        # Production (expected active) goes to the clean chat like the AWS deploy; a standby or
+        # rehearsal failure is ops noise before the cutover, so it goes to the noisy chat.
+        if: failure()
+        env:
+          EXPECT: ${{ steps.plan.outputs.expect }}
+          MSG: |-
+            ❌ [prod${{ steps.plan.outputs.expect != 'active' && format('-gce {0}', steps.plan.outputs.expect) || '' }}] Deployment to the GCE VM failed
+
+            v${{ needs.resolve-release.outputs.version }} · <a href="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}">View logs →</a>
+        run: |
+          if [[ "$EXPECT" == active ]]; then
+            CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
+            CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
+          else
+            CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
+          fi
           curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             -d chat_id="$CHAT_ID" \
             --data-urlencode "text=$MSG" \
