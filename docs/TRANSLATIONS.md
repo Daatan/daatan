@@ -86,9 +86,16 @@ slug is generated:
      one. Both translate prompts (this one and the per-locale one) also carry a general rule:
      change the language, not the content; never correct or update it from the model's own
      knowledge; transliterate an unknown name.
-   - Cost: the author of a non-English forecast waits about 5 s more for the check, and about
-     15 s more when it flags something. Only the original → English translation is checked;
-     the per-locale translations from English get the general rule only.
+   - Cost: the author of a non-English forecast waits about 5 s more for the check (translate
+     and check together took 10–15 s live), and about 25 s more when it flags something (36–38 s
+     in all). A moderation reject on a non-English forecast also waits for the check, since
+     both run side by side. Only the original → English translation is checked; the per-locale
+     translations from English get the general rule only.
+   - Measured 2026-12-06 with `scripts/eval-translation-check.ts` (`MODE=check|retry|e2e`):
+     on the stored translations of all 66 translated public forecasts the check flagged 1, the
+     real error; the searching retry fixed it 4/4. In the full create path, the first
+     translation of a sibling forecast wrote "Yisrael party" for ישר in 2 of 3 runs; the check
+     caught both and the retry wrote "Yashar". So the general rule alone is not enough.
    - The same check runs on an original-language edit and on the backfill canonicalization.
      The dedup translation (`normalizeTitleForDedup`) skips it, because that text is only
      compared, never stored.

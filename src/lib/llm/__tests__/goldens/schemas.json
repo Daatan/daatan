@@ -767,6 +767,44 @@
       ]
     }
   },
+  "translationCheckSchema": {
+    "sha256": "8c679807f7789b80",
+    "schema": {
+      "description": "The changes of meaning between an original forecast text and its English translation",
+      "type": "object",
+      "properties": {
+        "mismatches": {
+          "type": "array",
+          "description": "Empty when the translation keeps the meaning.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "original": {
+                "type": "string",
+                "description": "The words in the original text."
+              },
+              "english": {
+                "type": "string",
+                "description": "The words in the English translation; an empty string when it drops them."
+              },
+              "why": {
+                "type": "string",
+                "description": "What changed in the meaning."
+              }
+            },
+            "required": [
+              "original",
+              "english",
+              "why"
+            ]
+          }
+        }
+      },
+      "required": [
+        "mismatches"
+      ]
+    }
+  },
   "voteDecisionSchema": {
     "sha256": "760c1ac2e80b7285",
     "schema": {

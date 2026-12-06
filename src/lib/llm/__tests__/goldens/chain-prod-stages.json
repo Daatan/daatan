@@ -1565,45 +1565,13 @@
             }
           ],
           "generationConfig": {
-            "responseMimeType": "text/plain",
+            "responseMimeType": "application/json",
+            "responseSchema": "sha256:8c679807f7789b80",
             "temperature": 0
           }
         },
         "timers": [
           15000
-        ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
-        "leg": "openrouter",
-        "url": "https://openrouter.ai/api/v1/chat/completions",
-        "body": {
-          "model": "meta-llama/llama-3.3-70b-instruct",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0
-        },
-        "timers": [
-          30000
         ]
       }
     ]

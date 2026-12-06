@@ -176,13 +176,15 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     params: { temperature: 0 },
     timeoutMs: 15_000,
     note:
-      "daatan#2473: before a non-English forecast is saved (created, or edited in its original language), compares the author's text with the English canonical and lists every change of meaning: another or a dropped entity, a changed number, date, condition or negation. Inline, so the author waits for it. Measured 2026-12-06 on 12 translated public forecasts: gemini-2.5-flash p50 5.1 s / max 9.3 s, gemini-2.5-pro p50 12.7 s / max 18.1 s; both flagged only the one real error (Eisenkot's ישר rendered as another party). On all 66 translated public forecasts the check flagged 3, of which 1 real.",
+      "daatan#2473: before a non-English forecast is saved (created, or edited in its original language), compares the author's text with the English canonical and lists every change of meaning (another, an added or a dropped entity; a changed number, date, condition or negation). Inline, so the author waits for it: primary leg only, and the 15 s caps the whole call (checkTranslation); a failure leaves the translation unchecked. Measured 2026-12-06 with the shipped prompt and schema on gemini-2.5-flash, over the stored translations of all 66 translated public forecasts: 1 flagged, the one real error (Eisenkot's ישר rendered as Yisrael Beiteinu), none failed; p50 5.7 s / p90 7.5 s / max 12.9 s. Without the schema 2 of 66 answers had no JSON; without the do-not-report list and the unknown-name line it flagged 7, then 3. An earlier prompt on gemini-2.5-pro flagged the same error at p50 12.7 s.",
+    eval: 'scripts/eval-translation-check.ts',
+    evalResult: { model: 'gemini-2.5-flash', ref: 'daatan#2473, 2026-12-06: 1/66 flagged (the real one); retry fixed 4/4' },
   },
   translation_grounded: {
     params: { temperature: 0 },
     timeoutMs: 20_000,
     note:
-      'Not on the chain: one Vertex call with the googleSearch tool (`groundedTranslateToEnglish` in translation.ts), only after translation_check flags the first translation. It is told what the check found and to search names it is unsure of: then it searched and wrote "Yashar" 3/3 in 9–12 s (2026-12-06); without that instruction it did not search.',
+      'Not on the chain: one Vertex call with the googleSearch tool (`groundedTranslateToEnglish` in translation.ts), only after translation_check flags the first translation. It is told what the check found and to search names it is unsure of; without that instruction it did not search (2026-12-06). With the shipped prompt it fixed the stored Eisenkot translation 4/4 (`MODE=retry` of scripts/eval-translation-check.ts), and in the full create path a first translation that wrote "Yisrael party" 2/2 (`MODE=e2e`). A create that needs it took 36–38 s in all, against 10–15 s for one that passes the first check.',
   },
   search_query: {
     params: { temperature: 0, reasoningBudget: 0 },

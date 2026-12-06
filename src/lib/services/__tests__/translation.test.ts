@@ -482,6 +482,45 @@ describe('normalizeForecastToEnglish — meaning check (daatan#2473)', () => {
     expect(out.verification?.problems).toHaveLength(1)
   })
 
+  it('saves the retry but says so when its own check fails', async () => {
+    vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+    vi.stubGlobal('fetch', vi.fn(async () => groundedReply(RIGHT)))
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+      .mockRejectedValueOnce(new Error('LLM down'))
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(out.english.claimText).toContain('Yashar')
+    expect(out.verification).toEqual({
+      status: 'mismatch',
+      problems: [{ original: 'ישר', english: 'National Unity', why: 'a different party' }],
+      recheckFailed: true,
+    })
+  })
+
+  it('caps the check and keeps it on the primary leg (the author waits for it)', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(llmService.generateContent)
+        .mockResolvedValueOnce({ text: WRONG } as never)
+        .mockImplementationOnce(((req: { signal?: AbortSignal }) =>
+          new Promise((_, reject) => req.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as never)
+
+      const pending = normalizeForecastToEnglish({ claimText: ORIGINAL })
+      await vi.advanceTimersByTimeAsync(15_000)
+      const out = await pending
+
+      expect(out.english.claimText).toContain('National Unity')
+      expect(out.verification).toEqual({ status: 'unchecked', problems: [] })
+      const check = vi.mocked(llmService.generateContent).mock.calls[1][0]
+      expect(check.primaryOnly).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps the first translation when the searching call fails', async () => {
     vi.mocked(vertexEnv).mockReturnValue(VERTEX)
     vi.stubGlobal('fetch', vi.fn(async () => new Response('quota', { status: 429 })))
@@ -524,7 +563,7 @@ describe('normalizeForecastToEnglish — meaning check (daatan#2473)', () => {
     reportTranslationVerification(forecast, base)
     expect(notifyTranslationMismatch).not.toHaveBeenCalled()
     reportTranslationVerification(forecast, { ...base, verification: { status: 'mismatch', problems } })
-    expect(notifyTranslationMismatch).toHaveBeenCalledWith(forecast, 'he', problems)
+    expect(notifyTranslationMismatch).toHaveBeenCalledWith(forecast, 'he', problems, false)
   })
 })
 
