@@ -1,8 +1,8 @@
 # Moving daatan from AWS to Google Cloud
 
-Tracking: Daatan/platform#71 (staging on GCE), under the AWS-exit umbrella. This page covers
-the daatan repo only: how its staging deploys to a Google Compute Engine VM today, and every
-place the app and its CI still depend on AWS.
+Tracking: Daatan/platform#71 (staging on GCE) and #74 (production on GCE), under the AWS-exit
+umbrella. This page covers the daatan repo only: how its staging deploys to a Google Compute
+Engine VM today, how production will, and every place the app and its CI still depend on AWS.
 
 ## Staging on GCE: how it deploys
 
@@ -109,9 +109,77 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
   `aws secretsmanager get-secret-value --secret-id daatan-env-staging --query SecretString --output text | gcloud secrets versions add daatan-env-staging --data-file=-`.
   The box cannot read SSM, so if `OPENROUTER_API_KEY` or `ORACLE_API_KEY` live only in SSM
   Parameter Store (`/daatan/staging/...`), add them to this copy too.
+- **Production (`daatan-prod`)**, all in Daatan/platform `gcp/`: the VM's service account reads
+  `daatan-env-prod`, `daatan-env-prod-rehearsal` and `elections-env` (`secrets.tf`), and has
+  Artifact Registry reader on `daatan` and `elections` (`registry.tf`) and `logging.logWriter`
+  (`iam.tf`). `gha-prod`, from `v*` tags only, logs in to this VM alone (`iam.tf`, platform#93).
 - **Workflow on `main`.** GitHub lists a `workflow_dispatch` workflow only once it is on the
   default branch, and only `main` or a `v*` tag can authenticate. So it deploys code that is
   already merged: `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref main`.
+
+### Production on GCE (platform#74): standby, rehearsal, active
+
+Production still serves from AWS. The VM `daatan-prod` gets the same on-box path as staging,
+`infra/gcp/deploy-on-vm.sh production` through `.github/actions/gce-deploy`, so the cutover
+window deploys the release that is already live on AWS rather than a new one. The workflows that
+call it on production come separately (daatan#2466); the GCE deploy SA for production,
+`gha-prod`, authenticates only from a `v*` tag (Daatan/platform#93).
+
+**The VM's own state picks what a production deploy does**, never the caller. It prints one line,
+`DAATAN_MODE=<mode>`, before anything else:
+
+| Mode | On the VM | What a deploy does |
+|---|---|---|
+| `standby` | neither file below | bootstrap, pull and tag both images. Reads no secret, starts nothing. The state until the window |
+| `rehearsal` | `/etc/daatan/rehearsal` | a full blue-green deploy with `daatan-env-prod-rehearsal` |
+| `active` | `/etc/daatan/gce-live` | a full blue-green deploy with `daatan-env-prod`; the certificates must be real |
+
+Both files at once is an error. No script creates or removes either: a person does, as root, in
+the rehearsal and the window. **The marker comes before the window's deploy**: it is what lets
+the box read `daatan-env-prod`, so the order in the window is marker, deploy, health on the box,
+then DNS. Before DNS moves, a deploy here reaches no user. The way back is to stop the app
+(`docker rm -f daatan-app`), then remove the marker and `.env`: the marker alone does not stop a
+running app that holds the real keys.
+
+**Why the real bundle needs the marker.** For the rehearsal the box holds a restored copy of
+real users while AWS is still production. With the real keys it could mail them, push to their
+browsers and post to the Telegram channels. So `scripts/fetch-secrets.sh` on GCP:
+
+- refuses `daatan-env-prod` unless `/etc/daatan/gce-live` exists, whoever runs it;
+- reads the secret named in `DAATAN_ENV_SECRET` instead of `daatan-env-<env>` when it is set
+  (`deploy-on-vm.sh` sets `daatan-env-prod-rehearsal` in rehearsal mode, and
+  `blue-green-deploy.sh` runs `fetch-secrets.sh` again with the same environment);
+- for a `*-rehearsal` secret, writes no `.env` if any of these keys has a value:
+  `RESEND_API_KEY`, `TELEGRAM_BOT_TOKEN`, `VAPID_PRIVATE_KEY`, `INDEXNOW_KEY`,
+  `GOOGLE_INDEXING_PRIVATE_KEY`, `BOT_RUNNER_SECRET`, `GH_ROLLBACK_TOKEN`. It prints key names,
+  never values. The app starts without them: each sender checks its key and does nothing.
+
+What else differs from staging:
+
+- `vm-bootstrap.sh production` pins `daatan.com`, `www`, `prod` and `elections.daatan.com` to
+  `127.0.0.1`. It keeps two certificate directories, `daatan.com` (which covers daatan.com,
+  www and prod) and `elections.daatan.com`, as `nginx-prod-ssl.conf` reads them.
+- It never powers the VM off, and removes `daatan-staging-stop.timer` if a staging-style run
+  left one there.
+- In `active` mode `deploy-on-vm.sh` runs it with `REQUIRE_REAL_CERTS=1`. The deploy then fails
+  on a placeholder, on a certificate that expires within 7 days, or on one that does not cover
+  its names. daatan.com sends HSTS with `includeSubDomains`, so browsers do not let users click
+  through a bad certificate. The certificates are issued on the VM by DNS-01 before the flip
+  (platform#74, step 1g); the AWS ones are never copied.
+- `docker-compose.prod.gcp.yml` logs nginx and postgres through `gcplogs`. It runs
+  `certbot/certbot`, which renews over HTTP-01 webroot, instead of AWS's `certbot/dns-route53`.
+- `gce-deploy` ships `docker-compose.prod*.yml`, `nginx-prod-ssl.conf` and
+  `refuse-downgrade.sh`. It sets `REFUSE_DOWNGRADE=1` (blue-green Phase 4a, against the running
+  container) unless the caller passes `refuse-downgrade: false`, as a rollback will. It never
+  sets `ALLOW_TINY_DB_BACKUP` or a stop timer for production.
+- `deploy-on-vm.sh` checks the VM's name with the metadata server: `production` runs only on
+  `daatan-prod`, `staging` only on `daatan-staging`.
+
+**A dropped session does not stop a deploy halfway**, on either VM. `deploy-on-vm.sh` ignores
+SIGHUP and writes its output through `tee -p` into `/var/log/daatan-deploy.log` (one older copy
+kept as `.1` past 10 MB). The ssh session sends keepalives. If the job fails with a connection
+error, read that log on the VM before running the deploy again. A second deploy that starts
+while one is still running stops at once (`flock` on `/run/daatan-deploy.lock`).
 
 ### The tiny staging database
 
@@ -169,7 +237,8 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 ### Not covered yet
 
-- Production on GCE.
+- Production on GCE: the workflows that deploy and roll it back (daatan#2466). The on-box path
+  above is in place.
 - Backups to GCS.
 - Alerts.
 - DNS cutover beyond `staging` and `next`.

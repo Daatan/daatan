@@ -1,12 +1,12 @@
 name: 'GCE deploy'
-description: 'Ship the deploy files to a daatan GCE VM over IAP + OS Login and run infra/gcp/deploy-on-vm.sh (Daatan/platform#71). Run gce-vm-up first; the caller authenticates to Google Cloud.'
+description: 'Ship the deploy files to a daatan GCE VM over IAP + OS Login and run infra/gcp/deploy-on-vm.sh (Daatan/platform#71 staging, #74 production). Run gce-vm-up first; the caller authenticates to Google Cloud.'
 
 inputs:
   vm:
     description: 'Instance name, e.g. daatan-staging'
     required: true
   environment:
-    description: 'staging (the only environment deploy-on-vm.sh accepts so far)'
+    description: 'staging or production. On the production VM, the VM itself picks standby, rehearsal or active (infra/gcp/deploy-on-vm.sh)'
     required: true
   app-image:
     description: 'App image by digest, <AR repo>/daatan-app@sha256:...'
@@ -18,9 +18,13 @@ inputs:
     description: 'X.Y.Z the app must report after the deploy'
     required: true
   stop-after-minutes:
-    description: 'Power the VM off this many minutes after a successful deploy (0 = leave it to the nightly 03:00 UTC stop)'
+    description: 'Staging only: power the VM off this many minutes after a successful deploy (0 = leave it to the nightly 03:00 UTC stop)'
     required: false
     default: '0'
+  refuse-downgrade:
+    description: 'auto (on for production, off for staging), true or false. A rollback passes false: it is a downgrade on purpose'
+    required: false
+    default: auto
   project:
     description: 'GCP project'
     required: false
@@ -36,8 +40,12 @@ runs:
     - name: Ship deploy files and deploy (IAP + OS Login)
       # One session: the tarball arrives on stdin, then deploy-on-vm.sh runs as root with
       # HOME=/home/ubuntu (as the SSM deploy does). gcloud returns the remote exit code.
-      # ALLOW_TINY_DB_BACKUP=1: GCE staging holds no restored data, so its pre-migrate dump is
-      # always under blue-green's 256 KiB floor; deploy-on-vm.sh migrates such a DB itself.
+      # ALLOW_TINY_DB_BACKUP=1, staging only: GCE staging holds no restored data, so its
+      # pre-migrate dump is always under blue-green's 256 KiB floor; deploy-on-vm.sh migrates
+      # such a DB itself.
+      # Keepalives: a deploy that dumps the DB before a migration runs for minutes. If the
+      # session drops anyway, the deploy goes on, and its log is /var/log/daatan-deploy.log on
+      # the VM (deploy-on-vm.sh, header).
       shell: bash
       env:
         VM: ${{ inputs.vm }}
@@ -46,6 +54,7 @@ runs:
         MIGRATIONS_IMAGE: ${{ inputs.migrations-image }}
         VERSION: ${{ inputs.version }}
         STOP_AFTER: ${{ inputs.stop-after-minutes }}
+        REFUSE_DOWNGRADE_INPUT: ${{ inputs.refuse-downgrade }}
         GCP_PROJECT: ${{ inputs.project }}
         GCP_ZONE: ${{ inputs.zone }}
       run: |
@@ -58,14 +67,36 @@ runs:
         DEPLOY_FILES=(
           scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh
           scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh
-          docker-compose.staging.yml docker-compose.staging.gcp.yml infra/nginx/nginx-staging-ssl.conf
           infra/gcp/vm-bootstrap.sh infra/gcp/deploy-on-vm.sh
         )
+        case "$ENVIRONMENT" in
+          staging)
+            DEPLOY_FILES+=(docker-compose.staging.yml docker-compose.staging.gcp.yml infra/nginx/nginx-staging-ssl.conf)
+            ALLOW_TINY=1
+            REFUSE_DOWNGRADE=0
+            ;;
+          production)
+            DEPLOY_FILES+=(docker-compose.prod.yml docker-compose.prod.gcp.yml infra/nginx/nginx-prod-ssl.conf
+                           scripts/refuse-downgrade.sh)
+            ALLOW_TINY=0
+            REFUSE_DOWNGRADE=1
+            (( STOP_AFTER == 0 )) || { echo "::error::production never powers off on a timer"; exit 1; }
+            ;;
+          *) echo "::error::environment must be staging or production, got '$ENVIRONMENT'"; exit 1 ;;
+        esac
+        case "$REFUSE_DOWNGRADE_INPUT" in
+          auto) ;;
+          true) REFUSE_DOWNGRADE=1 ;;
+          false) REFUSE_DOWNGRADE=0 ;;
+          *) echo "::error::refuse-downgrade must be auto, true or false, got '$REFUSE_DOWNGRADE_INPUT'"; exit 1 ;;
+        esac
         REMOTE="sudo mkdir -p /home/ubuntu/app"
         REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
-        REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=1 bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
+        REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=$ALLOW_TINY"
+        REMOTE+=" REFUSE_DOWNGRADE=$REFUSE_DOWNGRADE bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
         REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
-        echo "Deploying v$VERSION ($GITHUB_SHA) to $VM"
+        echo "Deploying v$VERSION ($GITHUB_SHA) to $VM ($ENVIRONMENT, refuse-downgrade=$REFUSE_DOWNGRADE)"
         tar -czf - "${DEPLOY_FILES[@]}" |
           gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
-            --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h --command "$REMOTE"
+            --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h \
+            --ssh-flag=-oServerAliveInterval=30 --ssh-flag=-oServerAliveCountMax=10 --command "$REMOTE"

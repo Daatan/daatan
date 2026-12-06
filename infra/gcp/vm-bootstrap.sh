@@ -2,9 +2,10 @@
 # Prepare a Google Compute Engine VM to run the daatan stack (Daatan/platform#71).
 #
 # Idempotent: infra/gcp/deploy-on-vm.sh runs it at the start of every deploy, and it is safe
-# as a GCE startup-script too. Run as root. Staging only for now.
+# as a GCE startup-script too. Run as root.
 #
-#   sudo bash infra/gcp/vm-bootstrap.sh staging
+#   sudo bash infra/gcp/vm-bootstrap.sh staging|production
+#   sudo REQUIRE_REAL_CERTS=1 bash infra/gcp/vm-bootstrap.sh production   # the live box (platform#74)
 #
 # What it ensures:
 #   - Docker Engine + compose plugin, and the Google Cloud CLI (skipped when present: the
@@ -17,15 +18,37 @@
 #   - a self-signed placeholder certificate for each hostname with no certificate yet, so
 #     nginx can start, trusted by this host only (CA:FALSE, so it cannot sign anything else).
 #     Once a real (not self-signed) certificate is at that path, the trust entry is dropped;
-#   - the nightly 03:00 UTC power-off that EventBridge does for AWS staging
+#   - staging only: the nightly 03:00 UTC power-off that EventBridge does for AWS staging
 #     (terraform/staging_schedule.tf). A guest power-off stops a GCE instance (TERMINATED).
+#     Production never powers off: the timer is removed if a staging-style run left one there.
+#
+# REQUIRE_REAL_CERTS=1 (deploy-on-vm.sh sets it on the live production box, the one with
+# /etc/daatan/gce-live): each certificate must be a real one, not the placeholder, valid for 7
+# more days, and cover its hostnames. Otherwise this fails: daatan.com sends HSTS with
+# includeSubDomains, so a browser will not click through a bad certificate.
 set -euo pipefail
 
 ENVIRONMENT="${1:-staging}"
+REQUIRE_REAL_CERTS="${REQUIRE_REAL_CERTS:-0}"
+# DOMAINS: the hostnames pinned to this box. CERT_SANS: one entry per certificate directory
+# (certbot/conf/live/<name>, as the nginx config reads it) and the names it must cover.
+declare -A CERT_SANS
 case "$ENVIRONMENT" in
-    staging) DOMAINS=(staging.daatan.com next.daatan.com) ;;
-    *) echo "❌ vm-bootstrap.sh: only 'staging' is supported so far (got '$ENVIRONMENT')"; exit 1 ;;
+    staging)
+        DOMAINS=(staging.daatan.com next.daatan.com)
+        CERT_NAMES=(staging.daatan.com next.daatan.com)
+        CERT_SANS=([staging.daatan.com]="staging.daatan.com" [next.daatan.com]="next.daatan.com")
+        ;;
+    production)
+        # The names nginx-prod-ssl.conf serves, plus prod.daatan.com, which the daatan.com
+        # certificate also covers on AWS. api.daatan.com has no certificate (Mark, 2026-12-06).
+        DOMAINS=(daatan.com www.daatan.com prod.daatan.com elections.daatan.com)
+        CERT_NAMES=(daatan.com elections.daatan.com)
+        CERT_SANS=([daatan.com]="daatan.com www.daatan.com prod.daatan.com" [elections.daatan.com]="elections.daatan.com")
+        ;;
+    *) echo "❌ vm-bootstrap.sh: environment must be staging or production (got '$ENVIRONMENT')"; exit 1 ;;
 esac
+[[ "$REQUIRE_REAL_CERTS" =~ ^[01]$ ]] || { echo "❌ REQUIRE_REAL_CERTS must be 0 or 1"; exit 1; }
 
 [ "$(id -u)" = 0 ] || { echo "❌ vm-bootstrap.sh must run as root"; exit 1; }
 
@@ -85,19 +108,34 @@ is_self_signed() {
       "$(openssl x509 -in "$1" -noout -subject 2>/dev/null | sed 's/^subject=//')" ]
 }
 TRUST_CHANGED=0
-for d in "${DOMAINS[@]}"; do
+CERT_PROBLEMS=()
+for d in "${CERT_NAMES[@]}"; do
     LIVE="$APP_DIR/certbot/conf/live/$d"
     TRUST="/usr/local/share/ca-certificates/daatan-placeholder-$d.crt"
+    read -r -a SANS <<< "${CERT_SANS[$d]}"
     if [ ! -s "$LIVE/fullchain.pem" ] || [ ! -s "$LIVE/privkey.pem" ]; then
+        [ "$REQUIRE_REAL_CERTS" = 0 ] || { echo "❌ $d: no certificate at $LIVE"; exit 1; }
         mkdir -p "$LIVE"
+        SAN_EXT=$(printf 'DNS:%s,' "${SANS[@]}")
         openssl req -x509 -newkey rsa:2048 -nodes -days 365 \
             -keyout "$LIVE/privkey.pem" -out "$LIVE/fullchain.pem" \
-            -subj "/CN=$d" -addext "subjectAltName=DNS:$d" \
+            -subj "/CN=$d" -addext "subjectAltName=${SAN_EXT%,}" \
             -addext "basicConstraints=critical,CA:FALSE" \
             -addext "keyUsage=critical,digitalSignature,keyEncipherment" \
             -addext "extendedKeyUsage=serverAuth" 2>/dev/null
         chmod 600 "$LIVE/privkey.pem"
         echo "   ⚠️  $d: no certificate, created a self-signed placeholder (see docs/GCP_MIGRATION.md)"
+    fi
+    if [ "$REQUIRE_REAL_CERTS" = 1 ]; then
+        if is_self_signed "$LIVE/fullchain.pem"; then
+            CERT_PROBLEMS+=("$d: the self-signed placeholder")
+        elif ! openssl x509 -in "$LIVE/fullchain.pem" -noout -checkend 604800 >/dev/null; then
+            CERT_PROBLEMS+=("$d: expires within 7 days")
+        fi
+        for h in "${SANS[@]}"; do
+            openssl x509 -in "$LIVE/fullchain.pem" -noout -checkhost "$h" 2>/dev/null | grep -q ' does match ' ||
+                CERT_PROBLEMS+=("$d: does not cover $h")
+        done
     fi
     if is_self_signed "$LIVE/fullchain.pem"; then
         if ! cmp -s "$LIVE/fullchain.pem" "$TRUST"; then
@@ -113,8 +151,24 @@ done
 if [ "$TRUST_CHANGED" = 1 ]; then
     update-ca-certificates --fresh >/dev/null
 fi
+if [ "${#CERT_PROBLEMS[@]}" -gt 0 ]; then
+    printf '❌ certificate: %s\n' "${CERT_PROBLEMS[@]}"
+    echo "❌ REQUIRE_REAL_CERTS=1: the live box needs real certificates (docs/GCP_MIGRATION.md)"
+    exit 1
+fi
+[ "$REQUIRE_REAL_CERTS" = 0 ] || echo "   ✅ certificates: real, valid 7+ days, cover ${DOMAINS[*]}"
 
-# ── Nightly power-off (staging) ────────────────────────────────────────────────
+# ── Nightly power-off (staging only) ───────────────────────────────────────────
+if [ "$ENVIRONMENT" != staging ]; then
+    if [ -e /etc/systemd/system/daatan-staging-stop.timer ] || [ -e /etc/systemd/system/daatan-staging-stop.service ]; then
+        systemctl disable --now daatan-staging-stop.timer >/dev/null 2>&1 || true
+        rm -f /etc/systemd/system/daatan-staging-stop.timer /etc/systemd/system/daatan-staging-stop.service
+        systemctl daemon-reload
+        echo "   ✅ daatan-staging-stop.timer removed: $ENVIRONMENT never powers off on a timer"
+    fi
+    echo "✅ vm-bootstrap done"
+    exit 0
+fi
 cat > /etc/systemd/system/daatan-staging-stop.service <<'UNIT'
 [Unit]
 Description=Power off daatan staging nightly (mirrors the AWS EventBridge staging stop)
