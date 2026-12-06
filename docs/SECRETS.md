@@ -146,7 +146,7 @@ the one deliberate exception — both envs read the same value there). (Until
 
 ### Current Approach
 
-**Source of truth:** AWS Secrets Manager bundles — `daatan-env-prod` and `daatan-env-staging` — each holding a full `.env` blob. A few secrets are additionally (and preferentially) read at runtime from **SSM SecureStrings** — `/daatan/<env>/secrets/OPENROUTER_API_KEY` and the shared `/daatan/shared/secrets/ORACLE_API_KEY` — which rotate without a redeploy; new app secrets go there. See [the SSM model above](#the-model) for that model.
+**Source of truth:** for production, the AWS Secrets Manager bundle `daatan-env-prod`, a full `.env` blob. **Staging (the GCE VM since 2026-12-04) reads `daatan-env-staging` from Google Secret Manager**, a copy of the AWS secret of that name; a change to it has to be made there (`docs/GCP_MIGRATION.md`). The AWS `daatan-env-staging` is no longer read by anything. A few secrets are additionally (and preferentially) read at runtime from **SSM SecureStrings** — `/daatan/<env>/secrets/OPENROUTER_API_KEY` and the shared `/daatan/shared/secrets/ORACLE_API_KEY` — which rotate without a redeploy; new app secrets go there. See [the SSM model above](#the-model) for that model.
 
 On every deploy, `scripts/blue-green-deploy.sh` invokes `scripts/fetch-secrets.sh <env>` which pulls the bundle and writes it to `~/app/.env` on the instance. The container is then (re)started with those vars via `docker-compose.{prod,staging}.yml` and the `ENV_ARGS` list in `blue-green-deploy.sh`. On first boot, the staging EC2 user data (Terraform `ec2.tf`) performs the same pull to seed `~/app/.env`; the prod user data is bootstrap-only (daatan#2022) and a rebuilt prod box gets its `.env` via the Daatan/docs `runbooks/prod-restore.md` procedure.
 
@@ -209,14 +209,14 @@ If this table drifts from reality, the canonical cross-check is `scripts/blue-gr
 
 **File:** `/home/ubuntu/app/.env` (owner `ubuntu`, mode `600`).
 
-**Access:** **AWS SSM only** — port 22 is closed on both instances (see [INFRASTRUCTURE_SPLIT.md](../INFRASTRUCTURE_SPLIT.md)).
+**Access:** production over **AWS SSM only**, staging (the GCE VM since 2026-12-04) over **IAP + OS Login**. Port 22 is closed to the internet on both (see [INFRASTRUCTURE_SPLIT.md](../INFRASTRUCTURE_SPLIT.md)).
 
 ```bash
 # Production
 aws ssm start-session --target i-04ea44d4243d35624
 
-# Staging
-aws ssm start-session --target i-0406d237ca5d92cdf
+# Staging (normally off: gh workflow run staging-up.yml -R Daatan/daatan)
+gcloud compute ssh daatan-staging --project daatan --zone europe-west3-a --tunnel-through-iap
 ```
 
 Once inside a session, `sudo -u ubuntu -i` and `cat ~/app/.env`. Do **not** attempt `ssh -i …` — the key files referenced in historical runbooks are no longer active and port 22 is blocked at the security group.

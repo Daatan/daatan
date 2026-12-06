@@ -57,13 +57,12 @@ Version tags follow semver (e.g. `1.7.140`). ECR stores images tagged with the v
 1. Go to **GitHub → Actions → Rollback**
 2. Click **Run workflow**
 3. Fill in:
-   - **Environment**: `production` or `staging`
+   - **Environment**: `production`. **`staging` is refused**: the workflow's staging path still drives the old AWS box, and staging has run on the GCE VM since 2026-12-04. To put staging on an older version (v1.94.0 or later), dispatch `deploy-gcp.yml` from its tag: `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref vX.Y.Z`. The next merge to `main` deploys `main` there again.
    - **Version**: the version number to restore (e.g. `1.7.140`) — must exist in ECR
    - **Reason**: brief description for the Telegram notification (optional)
 4. Click **Run workflow**
 5. Monitor the run — it will:
    - Verify the ECR image exists before touching the server
-   - For staging, wake the instance if it is off (see "Staging is normally off" in `docs/DEPLOYMENT.md`)
    - Pull the image and run `blue-green-deploy.sh` with `SKIP_BUILD=true`
    - Send a Telegram notification on success or failure
 
@@ -71,8 +70,9 @@ Total time: ~5–8 minutes.
 
 ### Triggering it from Telegram (`/rollback`)
 
-The same workflow can be started from Telegram with `/rollback 1.7.x` (or
-`/rollback staging 1.7.x`), handled by `POST /api/telegram/rollback`. The same
+The same workflow can be started from Telegram with `/rollback 1.7.x`, handled by
+`POST /api/telegram/rollback`. `/rollback staging 1.7.x` dispatches nothing: it replies
+with the `deploy-gcp.yml --ref v1.7.x` command above (daatan#2463). The same
 bot answers `/status` (versions running on prod and staging) and `/versions`
 (available ECR tags).
 
@@ -105,7 +105,7 @@ Use this if GitHub Actions is down or the Actions runner cannot reach the instan
 
 1. Open AWS Systems Manager → Run Command
 2. Document: `AWS-RunShellScript`
-3. Target: instance `i-04ea44d4243d35624` (prod) or `i-0406d237ca5d92cdf` (staging)
+3. Target: instance `i-04ea44d4243d35624` (prod). Staging is not on AWS any more (the GCE VM since 2026-12-04): use `deploy-gcp.yml --ref vX.Y.Z` as in Option A, or reach the VM with `gcloud compute ssh daatan-staging --project daatan --zone europe-west3-a --tunnel-through-iap`.
 4. Commands (adjust `VERSION`, `ENV`, and `LOCAL_TAG` as needed):
 
 ```bash
@@ -134,7 +134,7 @@ export IMAGE_TAG="$VERSION"
 **Via AWS CLI (from your machine):**
 
 ```bash
-INSTANCE_ID="i-04ea44d4243d35624"   # prod; use i-0406d237ca5d92cdf for staging
+INSTANCE_ID="i-04ea44d4243d35624"   # prod (staging is a GCE VM now: see Option A)
 aws ssm send-command \
   --document-name "AWS-RunShellScript" \
   --targets "Key=instanceids,Values=$INSTANCE_ID" \

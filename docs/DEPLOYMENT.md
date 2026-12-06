@@ -314,7 +314,7 @@ free -m
 with `status: "memory-pressure"` once RSS crosses 1600 MB (`src/app/api/health/route.ts`)
 — below the 2048 MB cgroup limit, above the ~1.4 GB day-old plateau. This alone changes
 nothing: Docker's `--restart unless-stopped` restarts on process *exit*, not on a failed
-healthcheck. `.github/workflows/watchdog.yml`'s disk-watchdog job (every 5 min) is what
+healthcheck. `.github/workflows/watchdog.yml`'s disk-watchdog job (scheduled every 5 min; GitHub runs it a few times a day; production only) is what
 closes the loop — it runs `scripts/check-system-health.sh` over SSM, which reads
 `/api/health` from inside the app container (`docker exec … wget`; the app has no published
 host port) and, after **2 consecutive** `memory-pressure` readings, issues
@@ -529,9 +529,11 @@ latest `main`, because every merge deploys there.
 - **The timers live on the VM** (`shutdown`, and the systemd timer `daatan-staging-stop.timer`
   that `infra/gcp/vm-bootstrap.sh` installs), so a cancelled run or a GitHub outage still stops it.
 - **Nightly stop:** the VM powers off at 03:00 UTC every day, including during a manual session.
-- **`watchdog.yml` and `cert-expiry.yml`** check staging only while the AWS box runs, so for now
-  they do not check GCE staging. The deploy's own health check on the VM is the signal. Every
-  deploy also starts the `certbot` renewal loop.
+- **`watchdog.yml` and `cert-expiry.yml`** read the GCE VM's state (daatan#2463) and probe staging
+  only while it is `RUNNING` (the page probes after 5 minutes of uptime). GitHub runs both a few
+  times a day, so most staging sessions get no outside probe: the deploy's own health check on the
+  VM is still the main signal. The on-box disk/CPU/memory checks cover production only (SSM does
+  not reach the VM). Every deploy also starts the `certbot` renewal loop.
 - **Rollback:** `rollback.yml` refuses `environment: staging`. To put staging on an older
   version, dispatch `deploy-gcp.yml` from that version's tag (`v1.94.0` or later; older tags
   have no `deploy-gcp.yml`). The Telegram `/rollback staging` command dispatches `rollback.yml`,

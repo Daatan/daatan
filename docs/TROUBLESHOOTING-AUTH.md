@@ -64,7 +64,9 @@ instance ID: `i-04ea44d4243d35624`).
    - `NEXTAUTH_URL` must be exactly `https://daatan.com` for production.
 
 2. **Optional: compare with staging**
-   Run the same command against the staging instance (`i-0406d237ca5d92cdf`). If the **same**
+   Staging is the GCE VM `daatan-staging` since 2026-12-04 (no SSM there): run the same
+   `grep` on it over IAP, `gcloud compute ssh daatan-staging --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo grep -E "^GOOGLE_CLIENT_ID=|^NEXTAUTH_URL=" /home/ubuntu/app/.env'`.
+   The VM is normally off (`gh workflow run staging-up.yml -R Daatan/daatan` starts it). If the **same**
    `GOOGLE_CLIENT_ID` is used for both, the OAuth client in Google must have **both** redirect
    URIs (see step 4).
 

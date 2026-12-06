@@ -1,11 +1,12 @@
 name: TLS Cert Expiry Watch
 #
-# Proactive companion to watchdog.yml. The 5-minute watchdog only notices an
+# Proactive companion to watchdog.yml. The watchdog only notices an
 # EXPIRED cert (curl error 60) AFTER the site is already down over HTTPS. This
 # job warns DAYS ahead: it reads the served leaf certificate's notAfter and
 # alerts Telegram when fewer than WARN_DAYS remain, so a stalled renewal can be
 # fixed before it becomes an outage (cf. the 2026-06-20 cert-expiry outage).
-# Runs from a GitHub Actions runner — independent of the EC2 box and SSM.
+# Runs from a GitHub Actions runner — independent of the boxes. Only the staging leg
+# authenticates (to Google Cloud, read-only) to see whether the VM is on.
 #
 # Every host we serve over HTTPS must be listed here. On 2026-07-13 oracle.daatan.com's
 # cert expired and took down every daatan->Oracul call for ~19h: this job existed, but
@@ -23,6 +24,15 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: true
+
+# Staging on Google Cloud. The Workload Identity provider admits this repository only from
+# refs/heads/main and refs/tags/v*; scheduled runs and dispatches from main qualify.
+env:
+  GCP_PROJECT: daatan
+  GCP_ZONE: europe-west3-a
+  STAGING_VM: daatan-staging
+  WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+  WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
 
 jobs:
   cert-expiry:
@@ -55,12 +65,16 @@ jobs:
             host: elections.daatan.com
             clean: true
     steps:
-      - name: Configure AWS credentials (staging)
+      - name: Authenticate to Google Cloud (staging)
         if: matrix.env.name == 'staging'
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud (staging)
+        if: matrix.env.name == 'staging'
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Check days until expiry
         id: check
@@ -73,11 +87,13 @@ jobs:
           # Every deploy still runs `certbot renew`, and an expired cert fails the
           # deploy's HTTPS health check.
           if [ "${{ matrix.env.name }}" = "staging" ]; then
-            STATE=$(aws ec2 describe-instances \
-              --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=staging" \
-              --query "Reservations[0].Instances[0].State.Name" --output text)
-            if [ "$STATE" != "running" ]; then
-              echo "Staging is $STATE — skipping"
+            if ! STATE=$(gcloud compute instances describe "$STAGING_VM" --project "$GCP_PROJECT" \
+                --zone "$GCP_ZONE" --format='value(status)'); then
+              echo "::error::Could not read the state of the $STAGING_VM VM"
+              exit 1
+            fi
+            if [ "$STATE" != "RUNNING" ]; then
+              echo "Staging VM is $STATE — skipping"
               echo "failed=false" >> "$GITHUB_OUTPUT"
               exit 0
             fi

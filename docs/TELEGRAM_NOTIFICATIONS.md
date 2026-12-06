@@ -27,11 +27,11 @@ Sent by `deploy.yml`, `backup.yml`, `rollback.yml`. **Production** events route 
 
 ---
 
-## Watchdog Notifications (`watchdog.yml` — every 5 min)
+## Watchdog Notifications (`watchdog.yml` — scheduled every 5 min; GitHub runs it a few times a day)
 
 ### HTTP health checks
 
-Sent directly by `watchdog.yml` from the **GitHub Actions runner**. Both `production` and `staging` are checked. Prod-side alerts route to the **clean** channel (with noisy fallback); staging health-check failures stay on **noisy**.
+Sent directly by `watchdog.yml` from the **GitHub Actions runner**. `production` is always checked; `staging` only while its GCE VM has been running for 5 minutes (daatan#2463). Prod-side alerts route to the **clean** channel (with noisy fallback); staging health-check failures stay on **noisy**.
 
 | Event | Icon | Channel | Message |
 |---|---|---|---|
@@ -67,7 +67,7 @@ Any unexpected redirect also counts as a failure (guards against redirect loops)
 
 ### Disk / CPU / Memory checks (EC2)
 
-Sent by shell scripts **executing on the EC2 server** via SSM from `watchdog.yml`'s `disk-watchdog` job. Alerts use the server's `TELEGRAM_BOT_TOKEN` from `.env` — independent of GitHub Actions credentials.
+Sent by shell scripts **executing on the prod EC2 server** via SSM from `watchdog.yml`'s `disk-watchdog` job (production only: staging runs on a GCE VM, which SSM does not reach). Alerts use the server's `TELEGRAM_BOT_TOKEN` from `.env` — independent of GitHub Actions credentials.
 
 | Script | Event | Icon | Threshold |
 |---|---|---|---|
