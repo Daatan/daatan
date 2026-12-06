@@ -36,7 +36,10 @@ if [[ "$ENV" == "prod" ]]; then
   echo "    --document-name AWS-RunShellScript \\"
   echo "    --parameters 'commands=[\"cd ~/app && docker compose -f docker-compose.prod.yml restart app\"]'"
 else
-  echo "  aws ssm send-command --instance-ids i-0406d237ca5d92cdf \\"
-  echo "    --document-name AWS-RunShellScript \\"
-  echo "    --parameters 'commands=[\"cd ~/app && docker compose -f docker-compose.prod.yml restart app-staging\"]'"
+  # Staging is the GCE VM since 2026-12-04 and reads Google Secret Manager, not this
+  # AWS secret (docs/GCP_MIGRATION.md). Restoring here changes nothing staging reads.
+  echo "  Staging runs on the GCE VM and reads Google Secret Manager, not this AWS secret."
+  echo "  Copy it across, then redeploy (merge to main, or dispatch deploy-gcp.yml from main):"
+  echo "  aws secretsmanager get-secret-value --secret-id daatan-env-staging --query SecretString --output text \\"
+  echo "    | gcloud secrets versions add daatan-env-staging --project daatan --data-file=-"
 fi

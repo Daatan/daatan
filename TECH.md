@@ -57,7 +57,9 @@
 
 ### High-Level Architecture
 
-Production and staging run on **two independent EC2 instances** in `eu-central-1`. Each instance is a self-contained Docker Compose stack (nginx + Next.js app + Postgres + certbot). See [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) for instance IDs and IPs.
+Production and staging run on **two independent boxes**. Production is an EC2 instance in `eu-central-1`. **Staging has been the GCE VM `daatan-staging` in `europe-west3-a` (Google Cloud, Frankfurt) since 2026-12-04** (Daatan/platform#71); production moves next (Daatan/platform#74). Each box is a self-contained Docker Compose stack (nginx + Next.js app + Postgres + certbot). See [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) for the production instance.
+
+> **Staging on Google Cloud:** images from Artifact Registry, `.env` from Google Secret Manager, access over IAP + OS Login instead of SSM, a nightly 03:00 UTC self-stop. All of it is in [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md). Where this file still describes staging as EC2/SSM/ECR, GCP_MIGRATION.md is current.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -68,12 +70,12 @@ Production and staging run on **two independent EC2 instances** in `eu-central-1
 │                       AWS Route 53 (DNS)                        │
 │  daatan.com          (A)  → 3.126.238.216  (prod EIP)           │
 │  api.daatan.com      (A)  → 3.126.238.216  (prod EIP)           │
-│  staging.daatan.com  (A)  → 63.180.208.34  (staging EIP)        │
+│  staging.daatan.com  (A)  → 34.89.144.157  (GCE staging VM)     │
 └───────────────┬───────────────────────────────┬─────────────────┘
                 ▼                               ▼
 ┌─────────────────────────────────┐ ┌─────────────────────────────────┐
-│  EC2 i-04ea44d4243d35624 (prod) │ │ EC2 i-0406d237ca5d92cdf (staging)│
-│  t3.medium · eu-central-1       │ │ t3.small · eu-central-1          │
+│  EC2 i-04ea44d4243d35624 (prod) │ │ GCE VM daatan-staging (staging)  │
+│  t3.medium · eu-central-1       │ │ e2-small · europe-west3-a        │
 │  ┌───────────────────────────┐  │ │  ┌───────────────────────────┐   │
 │  │  daatan-nginx (80/443)    │  │ │  │  daatan-nginx (80/443)    │   │
 │  │           │               │  │ │  │           │               │   │
@@ -376,14 +378,14 @@ tests/
 | Resource | Type | Details |
 |----------|------|---------|
 | EC2 Instance (prod) | t3.medium | Ubuntu 24.04, 4GB RAM |
-| EC2 Instance (staging) | t3.small | Ubuntu 24.04, 2GB RAM |
+| EC2 Instance (staging) | t3.small | **Out of service since 2026-12-04** (staging runs on the GCE VM `daatan-staging`, e2-small); kept stopped until the AWS exit deletes it (Daatan/platform#76) |
 | Elastic IP | Static | Assigned to EC2 |
 | Route 53 | Hosted Zone | daatan.com |
 | S3 Bucket | Production DB backups | `daatan-db-backups-272007598366` |
 | S3 Bucket | Staging DB backups | `daatan-db-backups-staging-272007598366` |
 | S3 Bucket | Avatar/upload storage | `daatan-uploads-prod-272007598366`, `daatan-uploads-staging-272007598366` |
 | ECR | Container registry | `daatan-app` repository (app + `-migrations` images) |
-| EventBridge Scheduler | Staging backstop stop | Stops staging at 03:00 UTC every day, in case its own stop timer did not fire (`terraform/staging_schedule.tf`, #2089) |
+| EventBridge Scheduler | Staging backstop stop | Stops the old EC2 staging box at 03:00 UTC every day (`terraform/staging_schedule.tf`, #2089). The GCE VM stops itself at 03:00 UTC (`infra/gcp/vm-bootstrap.sh`) |
 | EventBridge Scheduler | Hourly market sync | At :47 every hour, sends SSM `AWS-RunShellScript` to prod, which curls `/api/cron/external-market-sync` with the cron secret from `~/app/.env` (`terraform/market_sync_schedule.tf`, #2325). Reuses the `daatan-backup-scheduler` role |
 | Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
 | IAM Role | EC2 Profile (prod) | `daatan-ec2-role-prod` — SSM + S3 backup/upload access (prod buckets) + Secrets Manager (`daatan-env-prod`) |
@@ -467,7 +469,7 @@ EC2/Route53/S3 costs only — excludes LLM/Bedrock spend, which dominates actual
 | Service | Cost |
 |---------|------|
 | EC2 t3.medium (prod) | ~$30 |
-| EC2 t3.small (staging) | ~$17 |
+| EC2 t3.small (staging) | ~$17 while it ran; stopped since 2026-12-04 (staging is on GCE) |
 | Route 53 | ~$0.50 |
 | S3 (backups) | ~$0.10 |
 | **Total (infra only)** | **~$48/month** |
@@ -492,7 +494,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 
 | Workflow | Schedule | Purpose |
 |----------|----------|---------|
-| `watchdog.yml` | every 5 min (GitHub actually runs it ~every 4 h) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the EC2 hosts. **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
+| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the prod EC2 host. **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
 | `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
 | `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger is EventBridge Scheduler → SSM (`terraform/market_sync_schedule.tf`, #2325); this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
@@ -522,7 +524,7 @@ The Schedule column is the cron GitHub is asked for, not when the job runs: GitH
 
 Two cron routes have no scheduled caller at all — no workflow, no EventBridge schedule, no crontab on the box: `/api/cron/cleanup` (notification retention) and `/api/cron/oracle-health` (Oracul-down alert).
 
-Since #1952 the scheduled workflows target production only (staging is normally off, #2089); `cert-expiry.yml` checks staging only while it is running.
+Since #1952 the scheduled workflows target production only (staging is normally off, #2089); `watchdog.yml` and `cert-expiry.yml` check staging only while its GCE VM is running (daatan#2463).
 
 Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`, `backfill-english-canonical.yml`, `backfill-oracle-sources.yml`, `backfill-tags.yml` (re-push resolved forecasts' topic tags to the Oracul, #1917). `android-release.yml` uploads to a Play testing track on `android-v*` tags, `android/**` pushes to `main` and dispatch, and on the 1st of each month (05:23) builds without uploading (see `android/README.md`); `version.yml`, `terraform-validate.yml` (when `terraform/**` changes) and `docker-build-check.yml` (builds both images without pushing when `Dockerfile`/`.dockerignore` change, #1960) run on pull requests. Dependabot (`.github/dependabot.yml`) opens weekly npm, Docker and GitHub Actions update PRs.
 
@@ -550,13 +552,11 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 - On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to ECR, started in parallel with the tests (#1992); AWS access is via the OIDC role in `AWS_ROLE_ARN`
 - On `v*` tags the test jobs are skipped — the tagged commit already passed them on `main` (#1990)
 
-**Deploy Stage (Staging):**
-- Wake the staging instance if it is off, wait for SSM to come online, and set its 20-minute stop timer
-- Send command via AWS SSM (SSH port 22 is blocked)
-- Download deploy scripts from GitHub at the current commit SHA
-- Retag the tested images `X.Y.Z` / `staging-latest` and pull them **by digest** (#1954)
-- Run blue-green deployment (`scripts/blue-green-deploy.sh staging`)
-- Verify health check externally
+**Deploy Stage (Staging)** — the GCE VM since 2026-12-04; details in [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md):
+- Authenticate to Google Cloud through Workload Identity as `gha-deploy` (admitted only from `main` and `v*` tags)
+- Start or resume the `daatan-staging` VM if it is off (`.github/actions/gce-vm-up`); it stays on until its nightly 03:00 UTC stop
+- Over IAP + OS Login (port 22 is open only to IAP), unpack the deploy files and run `infra/gcp/deploy-on-vm.sh` (`.github/actions/gce-deploy`), which pulls the tested images from Artifact Registry **by digest**, reads `.env` from Secret Manager and runs the blue-green deploy
+- Verify on the VM itself (the hostnames are pinned to 127.0.0.1 there), so the check does not depend on public DNS
 
 **Deploy Stage (Production):**
 - Triggered by a version tag (`v*`); nothing is rebuilt
@@ -661,7 +661,7 @@ gh workflow run backup.yml
 
 ### Prod/Staging DB Separation
 
-Each database runs on its **own EC2 instance** (prod and staging hosts), in separate containers:
+Each database runs on its **own box** (prod EC2 instance; staging GCE VM since 2026-12-04), in separate containers:
 
 | | Production | Staging |
 |---|---|---|

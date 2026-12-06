@@ -5,7 +5,9 @@
  *   /versions        — List available ECR version tags
  *   /status          — Show versions currently running on prod and staging
  *   /rollback 1.7.x  — Trigger GitHub Actions rollback workflow for production
- *   /rollback staging 1.7.x — Trigger rollback for staging
+ *   /rollback staging 1.7.x — Reply with how to put staging on that version: staging runs on
+ *                     the GCE VM, which rollback.yml no longer reaches (daatan#2463), so
+ *                     nothing is dispatched
  *
  * Security: only allowed Telegram chat IDs can use these commands.
  * Required env vars:
@@ -425,7 +427,7 @@ export async function POST(request: Request) {
     if (!text.startsWith('/')) {
       await sendMessage(
         chatId,
-        'Commands:\n/status — current versions\n/versions — available versions\n/rollback 1.7.x — roll back production\n/rollback staging 1.7.x — roll back staging',
+        'Commands:\n/status — current versions\n/versions — available versions\n/rollback 1.7.x — roll back production\n/rollback staging 1.7.x — how to roll back staging',
       )
       return NextResponse.json({ ok: true })
     }
@@ -471,7 +473,7 @@ export async function POST(request: Request) {
       } else {
         await sendMessage(
           chatId,
-          '❌ Usage:\n<code>/rollback 1.7.x</code> — rolls back production\n<code>/rollback staging 1.7.x</code> — rolls back staging',
+          '❌ Usage:\n<code>/rollback 1.7.x</code> — rolls back production\n<code>/rollback staging 1.7.x</code> — how to roll back staging',
         )
         return NextResponse.json({ ok: true })
       }
@@ -481,6 +483,20 @@ export async function POST(request: Request) {
         await sendMessage(
           chatId,
           `❌ Invalid version format: <code>${version}</code>\nExpected format: <code>1.7.174</code>`,
+        )
+        return NextResponse.json({ ok: true })
+      }
+
+      // Staging runs on the GCE VM (Daatan/platform#71). rollback.yml refuses staging
+      // because its path still drives the AWS box, so dispatching it would only produce a
+      // red run. Say what works instead (daatan#2463).
+      if (environment === 'staging') {
+        await sendMessage(
+          chatId,
+          `ℹ️ Staging runs on the Google Cloud VM, which the rollback workflow no longer reaches.\n\n` +
+            `To put staging on v${version} (v1.94.0 or later; older tags have no deploy-gcp.yml):\n` +
+            `<code>gh workflow run deploy-gcp.yml -R ${GITHUB_REPO} --ref v${version}</code>\n\n` +
+            `The next merge to main deploys main there again.`,
         )
         return NextResponse.json({ ok: true })
       }

@@ -147,11 +147,13 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
   2026** (Daatan/platform#71). The VM is off from 03:00 UTC until the next merge or
   `staging-up.yml`, so a connection error then means it is off, not an outage. `next.daatan.com`
   answers 502: nothing runs behind its nginx block on this VM.
-  - `watchdog.yml` and `cert-expiry.yml` check staging only while the AWS box runs, so nothing
-    probes GCE staging from outside yet. The deploy's own checks on the VM are the signal.
-  - `rollback.yml` refuses `environment: staging` (the Telegram `/rollback staging` command too,
-    since it dispatches `rollback.yml`). It points at `deploy-gcp.yml --ref v<version>`, which
-    works from `v1.94.0` on.
+  - `watchdog.yml` and `cert-expiry.yml` read this VM's state through Workload Identity
+    (`compute.viewer`) and probe staging only while it is `RUNNING` (daatan#2463). GitHub runs
+    them a few times a day, so the deploy's own checks on the VM remain the main signal. The
+    disk-watchdog's on-box checks cover production only.
+  - `rollback.yml` refuses `environment: staging`. It points at `deploy-gcp.yml --ref v<version>`,
+    which works from `v1.94.0` on. The Telegram `/rollback staging` command replies with that
+    command and dispatches nothing (daatan#2463).
   - A pending `shutdown -h +N` or the 03:00 UTC stop can fire during a deploy. The AWS path
     re-armed its timer first; this one does not. The staging job then fails, and a `v*` tag of
     that commit waits until the job is re-run.
@@ -159,7 +161,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
     GitHub keeps one pending job per group. So a `deploy-gcp.yml` dispatch while a merge's deploy
     is queued cancels that deploy, and its commit can't be tagged. Don't dispatch while a merge
     deploy is queued.
-  - Staging certificates are not watched from outside yet (`cert-expiry.yml` above). The
+  - `cert-expiry.yml` reads the staging certificate only when its daily run finds the VM on. The
     `certbot` loop runs `renew` on start and every 12 h, and the VM starts the loop on every boot.
 - **compose warns about variables the secret does not set** (`RESEND_API_KEY`, `INDEXNOW_KEY`, `GOOGLE_VERTEX_LOCATION` and others).
   - The secret is a copy of the AWS one, so staging behaves as it does on AWS.
@@ -207,8 +209,8 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
 | `ssm-deploy` action | Polls the SSM command |
 | `backup.yml` | SSM to prod |
-| `watchdog.yml` | EC2 state, SSM restarts, CloudWatch alarms, S3 backup freshness |
-| `cert-expiry.yml` | EC2 state |
+| `watchdog.yml` | SSM disk/system checks on prod, CloudWatch alarms, S3 backup freshness (the staging gate reads the GCE VM since daatan#2463) |
+| `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
 | `oracle-jev-watchdog.yml` | SSM to the Oracul box |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
 | `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer |

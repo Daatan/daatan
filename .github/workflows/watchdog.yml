@@ -15,6 +15,17 @@ name: Health Watchdog
 #     The shell scripts (check-disk-space.sh, check-system-health.sh) EXECUTE ON
 #     the EC2 instance. Telegram alerts from those scripts are sent FROM the server
 #     using the TELEGRAM_BOT_TOKEN in the server's .env file — independent of GH.
+#     Production only: staging runs on a GCE VM (Daatan/platform#71), which SSM
+#     cannot reach. The on-box checks move to GCE with production (daatan#2466).
+#
+#   Staging (watchdog job): the VM `daatan-staging` is normally off (#2089). Its state is
+#     read from Google Cloud (Workload Identity, read-only `compute.viewer`) and it is
+#     probed only once it has been RUNNING for 5 minutes (daatan#2463).
+#
+# CADENCE: the cron below asks for every 5 minutes, but GitHub runs it a few times a
+# day: a median gap of 8.5 h and up to 26 h in 2026-11-29..12-06 (daatan#1956, #2468).
+# This is a backstop, not a pager. Fast prod paging is the Route 53 health check
+# `prod-daatan-com-down` (Daatan/docs monitoring.md).
 
 on:
   schedule:
@@ -27,6 +38,15 @@ permissions:
 concurrency:
   group: ${{ github.workflow }}
   cancel-in-progress: false
+
+# Staging on Google Cloud. The Workload Identity provider admits this repository only from
+# refs/heads/main and refs/tags/v*; scheduled runs and dispatches from main qualify.
+env:
+  GCP_PROJECT: daatan
+  GCP_ZONE: europe-west3-a
+  STAGING_VM: daatan-staging
+  WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+  WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
 
 jobs:
   watchdog:
@@ -46,29 +66,38 @@ jobs:
             base_url: https://staging.daatan.com
 
     steps:
-      - name: Configure AWS credentials (staging)
+      - name: Authenticate to Google Cloud (staging)
         if: matrix.env.name == 'staging'
-        uses: aws-actions/configure-aws-credentials@45666896f5d8e0f10ae255413f3a4cdd03bdc8f5 # v6.3.1
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
         with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud (staging)
+        if: matrix.env.name == 'staging'
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       # Staging is normally off (#2089), and probing it then is a guaranteed failure,
-      # not a signal. Probe it only when it is running and has had 5 minutes to boot.
-      # Production is always probed.
+      # not a signal. Probe it only when the GCE VM is RUNNING and has had 5 minutes to
+      # boot. Production is always probed.
       - name: Skip staging unless it is running
         id: sleep_window
         run: |
           SKIP=false
           if [ "${{ matrix.env.name }}" = "staging" ]; then
-            INSTANCE=$(aws ec2 describe-instances \
-              --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=staging" \
-              --query "Reservations[0].Instances[0].[State.Name,LaunchTime]" --output text)
-            read -r STATE LAUNCH <<< "$INSTANCE"
-            UPTIME=$(( $(date +%s) - $(date -d "$LAUNCH" +%s) ))
-            if [ "$STATE" != "running" ] || [ "$UPTIME" -lt 300 ]; then
+            if ! VMSTATE=$(gcloud compute instances describe "$STAGING_VM" --project "$GCP_PROJECT" \
+                --zone "$GCP_ZONE" --format='value(status,lastStartTimestamp)'); then
+              echo "::error::Could not read the state of the $STAGING_VM VM"
+              exit 1
+            fi
+            read -r STATE STARTED <<< "$VMSTATE"
+            UPTIME=0
+            if [ "$STATE" = "RUNNING" ] && [ -n "$STARTED" ]; then
+              UPTIME=$(( $(date +%s) - $(date -d "$STARTED" +%s) ))
+            fi
+            if [ "$STATE" != "RUNNING" ] || [ "$UPTIME" -lt 300 ]; then
               SKIP=true
-              echo "Staging is $STATE, launched ${UPTIME}s ago — skipping"
+              echo "Staging VM is $STATE, up ${UPTIME}s — skipping"
             fi
           fi
           echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
@@ -198,10 +227,9 @@ jobs:
 
           # The stop timer may have fired during the probes: that is not an outage.
           if [ ${#FAILED[@]} -gt 0 ] && [ "${{ matrix.env.name }}" = "staging" ]; then
-            STATE=$(aws ec2 describe-instances \
-              --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=staging" \
-              --query "Reservations[0].Instances[0].State.Name" --output text)
-            if [ "$STATE" != "running" ]; then
+            STATE=$(gcloud compute instances describe "$STAGING_VM" --project "$GCP_PROJECT" \
+              --zone "$GCP_ZONE" --format='value(status)' || echo unknown)
+            if [ "$STATE" != "RUNNING" ]; then
               echo "Staging went $STATE during the probes — ignoring ${#FAILED[@]} failure(s)"
               FAILED=()
             fi
@@ -333,8 +361,6 @@ jobs:
         env:
           - name: production
             tag: prod
-          - name: staging
-            tag: staging
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -344,27 +370,6 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: eu-central-1
-
-      # Staging is normally off (#2089): send-command to a stopped box fails with
-      # InvalidInstanceId and turned every watchdog run red. Run the on-box checks
-      # only once it has been running 5 minutes (SSM agent registered), as the page
-      # probes above do; production is always checked.
-      - name: Skip staging unless it is running
-        id: awake
-        run: |
-          SKIP=false
-          if [ "${{ matrix.env.tag }}" = "staging" ]; then
-            INSTANCE=$(aws ec2 describe-instances \
-              --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=staging" \
-              --query "Reservations[0].Instances[0].[State.Name,LaunchTime]" --output text)
-            read -r STATE LAUNCH <<< "$INSTANCE"
-            UPTIME=$(( $(date +%s) - $(date -d "$LAUNCH" +%s) ))
-            if [ "$STATE" != "running" ] || [ "$UPTIME" -lt 300 ]; then
-              SKIP=true
-              echo "Staging is $STATE, launched ${UPTIME}s ago — skipping on-box checks"
-            fi
-          fi
-          echo "skip=$SKIP" >> "$GITHUB_OUTPUT"
 
       # SSM's own send-command dispatches without awaiting delivery: if the agent is
       # unreachable, the two script steps below still exit 0 having done nothing (this
@@ -403,7 +408,6 @@ jobs:
           fi
 
       - name: Run Disk Check via SSM
-        if: steps.awake.outputs.skip != 'true'
         run: |
           INSTANCE_ID=$(aws ec2 describe-instances \
             --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=${{ matrix.env.tag }}" \
@@ -443,7 +447,6 @@ jobs:
             --output text
 
       - name: Run System Health Check via SSM
-        if: steps.awake.outputs.skip != 'true'
         run: |
           INSTANCE_ID=$(aws ec2 describe-instances \
             --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=${{ matrix.env.tag }}" \
