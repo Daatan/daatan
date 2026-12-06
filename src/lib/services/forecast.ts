@@ -5,6 +5,7 @@ import { prisma } from '@/lib/prisma'
 import { deadlineEndsAt } from '@/lib/utils/date'
 import { slugify, generateUniqueSlug } from '@/lib/utils/slugify'
 import { tagConnectOrCreate } from '@/lib/services/tag'
+import { normalizeForecastTags, withIsraeliElectionsTag } from '@/lib/forecast-tags'
 import { hashUrl } from '@/lib/utils/hash'
 import { embedText, embedAndStoreForecast } from '@/lib/services/embedding'
 import { generateAndStoreHeadline } from '@/lib/llm/headline'
@@ -338,7 +339,11 @@ export async function createForecast(input: CreateForecastInput) {
     .then(rows => rows.map(r => r.slug).filter((s): s is string => s !== null))
 
   let uniqueSlug = generateUniqueSlug(baseSlug, existingSlugs)
-  const tagEntries = input.tags?.length ? await tagConnectOrCreate(input.tags) : []
+  const finalTags = withIsraeliElectionsTag(
+    normalizeForecastTags(input.tags),
+    claimText, detailsText, resolutionRules, input.claimText, input.detailsText,
+  )
+  const tagEntries = finalTags.length ? await tagConnectOrCreate(finalTags) : []
   let prediction: { id: string } | null = null
   let retries = 0
 
