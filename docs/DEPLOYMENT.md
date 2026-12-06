@@ -663,7 +663,10 @@ Go to **Actions → CI/CD Pipeline → Run workflow**, select `staging`.
 ### Manual production deploy (workflow dispatch)
 
 Go to **Actions → CI/CD Pipeline → Run workflow**, select `production`, enter the
-version tag (e.g. `v1.30.9`).
+version tag (e.g. `v1.30.9`). `target` stays `ec2` (the AWS box). The `gce-*` targets deploy to
+the GCE VM `daatan-prod` and run only on the version's own tag (`--ref vX.Y.Z`); after the
+cutover (repository variable `PROD_PLATFORM=gce`) the AWS box takes a dispatch only with
+`confirm: EC2-ROLLBACK`. See `docs/GCP_MIGRATION.md`, "Which workflow run deploys what".
 
 ### Rollback production
 

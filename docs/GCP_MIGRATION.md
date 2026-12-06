@@ -121,9 +121,9 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
 
 Production still serves from AWS. The VM `daatan-prod` gets the same on-box path as staging,
 `infra/gcp/deploy-on-vm.sh production` through `.github/actions/gce-deploy`, so the cutover
-window deploys the release that is already live on AWS rather than a new one. The workflows that
-call it on production come separately (daatan#2466); the GCE deploy SA for production,
-`gha-prod`, authenticates only from a `v*` tag (Daatan/platform#93).
+window deploys the release that is already live on AWS rather than a new one. `deploy.yml`'s
+`Deploy to Production (GCE)` job calls it (below); the GCE deploy SA for production, `gha-prod`,
+authenticates only from a `v*` tag ref (Daatan/platform#93), so every run of that job is on one.
 
 **The VM's own state picks what a production deploy does**, never the caller. It prints one line,
 `DAATAN_MODE=<mode>`, before anything else:
@@ -174,6 +174,45 @@ What else differs from staging:
   sets `ALLOW_TINY_DB_BACKUP` or a stop timer for production.
 - `deploy-on-vm.sh` checks the VM's name with the metadata server: `production` runs only on
   `daatan-prod`, `staging` only on `daatan-staging`.
+
+#### Which workflow run deploys what
+
+The repository variable **`PROD_PLATFORM`** says where production runs. It is unset until the
+window's W1, when it is set by hand (`gh variable set PROD_PLATFORM -R Daatan/daatan --body
+gce`); unsetting it is part of going back to AWS. The rule: `PROD_PLATFORM=gce` goes with the VM
+in mode `active`, and nothing else does. `infra/gcp/prod-deploy-gate.sh` holds the decisions
+(tested in `__tests__/scripts/prod-deploy-gate.test.ts`), and `deploy-on-vm.sh` refuses again on
+the VM if its mode is not the expected one (`EXPECT_MODE`), so a mode change between the job's
+read and the deploy fails the job instead of running the wrong mode.
+
+| Run | `PROD_PLATFORM` | AWS job (`Deploy to Production`) | GCE job (`Deploy to Production (GCE)`) |
+|---|---|---|---|
+| `v*` tag push | unset | deploys, as before | VM running in `standby`: sync (pull, start nothing). Stopped, or in `rehearsal`: skipped with a warning. Any other state or failure: the job fails, but the release stays green (`continue-on-error`) and the noisy Telegram chat hears of it |
+| `v*` tag push | `gce` | skipped | the production deploy: the VM must be running in `active` |
+| dispatch, `target: ec2` (default) | unset | deploys the `version` input, as before | skipped |
+| dispatch, `target: ec2` | `gce` | only with `confirm: EC2-ROLLBACK`; resolve-release fails otherwise | skipped |
+| dispatch, `target: gce-standby` / `gce-rehearsal` | unset | skipped | the VM must be running in that mode |
+| dispatch, `target: gce-active` | `gce` | skipped | the VM must be running in `active` (the window's W4) |
+
+A dispatch to the VM runs on the version's own tag, because `gha-prod` accepts only `v*` refs:
+
+```bash
+gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-rehearsal
+```
+
+The GCE job deploys the image built from the tag's commit (`sha-<short>` in Artifact Registry),
+and only if `daatan-app:X.Y.Z` and `daatan-migrations:X.Y.Z` point at the same digests.
+`deploy-staging` adds those tags after the tests pass, and never moves an existing one
+(Daatan/platform#83 item 1), so releases before the one carrying this have none and cannot be
+deployed to the VM. `gha-prod` cannot start the VM: start it by hand before the rehearsal. A tag
+push refuses a downgrade on the box; a dispatch does not (it is how a deliberate one is done).
+Telegram: `active` results go to the clean chat like the AWS deploy; a standby or rehearsal
+failure goes to the noisy chat; a skip and a standby success send nothing.
+
+**The AWS fence is only as old as this workflow file.** A dispatch or a re-run on a tag released
+before this change still runs the old AWS job, which knows nothing of `PROD_PLATFORM`. The hard
+fence is on the AWS side: after the cutover the AWS box is stopped (the AWS job's SSM ping check
+then fails it), and decommissioning removes the AWS deploy role.
 
 **A dropped session does not stop a deploy halfway**, on either VM. `deploy-on-vm.sh` ignores
 SIGHUP and writes its output through `tee -p` into `/var/log/daatan-deploy.log` (one older copy
@@ -237,8 +276,10 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 ### Not covered yet
 
-- Production on GCE: the workflows that deploy and roll it back (daatan#2466). The on-box path
-  above is in place.
+- Production on GCE: `rollback.yml` and Telegram `/rollback` still drive the AWS box
+  (daatan#2466). Until they move, roll back on the VM with a dispatch of the older version's
+  tag: `--ref vX.Y.Z -f target=gce-active` (the version must be one deploy-staging tagged in
+  Artifact Registry).
 - Backups to GCS.
 - Alerts.
 - DNS cutover beyond `staging` and `next`.
@@ -273,7 +314,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 | Workflow or action | What it does on AWS |
 |---|---|
-| `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploy to production (staging deploys to GCE) |
+| `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploy to production until `PROD_PLATFORM=gce` (staging deploys to GCE; production also syncs the GCE VM, see "Which workflow run deploys what") |
 | `rollback.yml` | ECR lookup; SSM deploy to production (the staging path refuses to run) |
 | `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
 | `ssm-deploy` action | Polls the SSM command |

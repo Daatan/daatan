@@ -12,7 +12,9 @@
 # deploy; 0/unset = leave it to the nightly 03:00 UTC stop), GCP_PROJECT (default daatan),
 # ALLOW_TINY_DB_BACKUP=1 (staging only; see "Tiny staging database" below), REFUSE_DOWNGRADE=1
 # (blue-green Phase 4a: refuse a version below the running container's; gce-deploy sets it for
-# production unless it is a rollback).
+# production unless it is a rollback), EXPECT_MODE=standby|rehearsal|active (production: refuse
+# to run if the VM is in another mode; the deploy workflow always sets it, so a W4 dispatch with
+# the marker forgotten fails instead of running standby green).
 #
 # Production runs only on the VM daatan-prod, and the VM's own state picks the mode. It prints
 # one line `DAATAN_MODE=<mode>` first:
@@ -44,6 +46,7 @@ GIT_COMMIT="${5:-}"
 STOP_AFTER_MINUTES="${STOP_AFTER_MINUTES:-0}"
 ALLOW_TINY_DB_BACKUP="${ALLOW_TINY_DB_BACKUP:-0}"
 REFUSE_DOWNGRADE="${REFUSE_DOWNGRADE:-0}"
+EXPECT_MODE="${EXPECT_MODE:-}"
 
 LOG_FILE=/var/log/daatan-deploy.log
 LIVE_MARKER=/etc/daatan/gce-live
@@ -99,6 +102,13 @@ if [ "$ENVIRONMENT" = production ]; then
 else
     MODE=active
 fi
+case "$EXPECT_MODE" in
+    "" | "$MODE") ;;
+    standby | rehearsal | active)
+        echo "DAATAN_MODE=$MODE"
+        die "this deploy expects mode $EXPECT_MODE, but $THIS_VM is in mode $MODE (docs/GCP_MIGRATION.md)" ;;
+    *) die "EXPECT_MODE must be standby, rehearsal or active, got '$EXPECT_MODE'" ;;
+esac
 
 main() {
     echo "DAATAN_MODE=$MODE"

@@ -25,6 +25,10 @@ inputs:
     description: 'auto (on for production, off for staging), true or false. A rollback passes false: it is a downgrade on purpose'
     required: false
     default: auto
+  expect-mode:
+    description: 'Production: the mode the VM must be in (standby, rehearsal or active); deploy-on-vm.sh refuses to run in any other. Empty = no check (staging)'
+    required: false
+    default: ''
   project:
     description: 'GCP project'
     required: false
@@ -55,6 +59,7 @@ runs:
         VERSION: ${{ inputs.version }}
         STOP_AFTER: ${{ inputs.stop-after-minutes }}
         REFUSE_DOWNGRADE_INPUT: ${{ inputs.refuse-downgrade }}
+        EXPECT_MODE: ${{ inputs.expect-mode }}
         GCP_PROJECT: ${{ inputs.project }}
         GCP_ZONE: ${{ inputs.zone }}
       run: |
@@ -90,12 +95,14 @@ runs:
           false) REFUSE_DOWNGRADE=0 ;;
           *) echo "::error::refuse-downgrade must be auto, true or false, got '$REFUSE_DOWNGRADE_INPUT'"; exit 1 ;;
         esac
+        [[ "$EXPECT_MODE" =~ ^(|standby|rehearsal|active)$ ]] ||
+          { echo "::error::expect-mode must be standby, rehearsal, active or empty, got '$EXPECT_MODE'"; exit 1; }
         REMOTE="sudo mkdir -p /home/ubuntu/app"
         REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
         REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=$ALLOW_TINY"
-        REMOTE+=" REFUSE_DOWNGRADE=$REFUSE_DOWNGRADE bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
+        REMOTE+=" REFUSE_DOWNGRADE=$REFUSE_DOWNGRADE EXPECT_MODE=$EXPECT_MODE bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
         REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
-        echo "Deploying v$VERSION ($GITHUB_SHA) to $VM ($ENVIRONMENT, refuse-downgrade=$REFUSE_DOWNGRADE)"
+        echo "Deploying v$VERSION ($GITHUB_SHA) to $VM ($ENVIRONMENT, refuse-downgrade=$REFUSE_DOWNGRADE, expect-mode=${EXPECT_MODE:-none})"
         tar -czf - "${DEPLOY_FILES[@]}" |
           gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
             --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h \
