@@ -104,7 +104,7 @@ describe('POST /api/telegram/rollback — /rollback staging (daatan#2463)', () =
 
     expect(res.status).toBe(200)
     const urls = fetchMock.mock.calls.map((c) => c[0] as string)
-    expect(urls.some((u) => u.includes('api.github.com'))).toBe(false)
+    expect(urls.some((u) => new URL(u).hostname === 'api.github.com')).toBe(false)
     expect(urls).toHaveLength(1)
     expect(urls[0]).toContain('/sendMessage')
     const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string)
