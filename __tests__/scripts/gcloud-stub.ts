@@ -1,9 +1,10 @@
 // Stubs for scripts that talk to GCS through gcloud (DEPLOY_PLATFORM=gcp, Daatan/platform#74).
 // Imported by the script tests; not a test file itself.
 
-// GCS is the directory $STUB_DIR/gcs. Answers the gcloud calls backup-db.sh and verify-backup.sh
-// make: `storage objects list <glob> --format=value(name,size)` (direct children of backups/
-// only, like the real glob), `storage objects describe`, `storage cp` in all three directions.
+// GCS is the directory $STUB_DIR/gcs. Answers the gcloud calls backup-db.sh, verify-backup.sh and
+// strip-snapshot-sources.sh make: `storage objects list <glob>` (printing name<TAB>size, with
+// GCS's glob rule that `*` stops at `/`; STUB_LIST_FAIL=1 makes it fail as on a 403),
+// `storage objects describe`, `storage cp` in all three directions.
 // Refuses `rm` the way the bucket's 14-day retention does; exits 2 on anything else.
 // Every call is appended to $STUB_DIR/gcloud.log.
 export const GCLOUD_STUB = `#!/bin/bash
@@ -14,11 +15,19 @@ for a in "$@"; do case "$a" in --*) ;; *) pos+=("$a") ;; esac; done
 k() { echo "\${1#gs://*/}"; }
 case "\${pos[0]} \${pos[1]} \${pos[2]}" in
   "storage objects list")
-    # Only the glob the scripts use: a wider one (backups/**) would also list incoming/.
-    case "\${pos[3]}" in gs://*/backups/\\*.sql.gz) ;; *) echo "gcloud stub: unexpected glob \${pos[3]}" >&2; exit 2 ;; esac
-    [ -z "\${PREV_BYTES_STUB:-}" ] || printf 'backups/20261201T160015Z.sql.gz\\t%s\\n' "$PREV_BYTES_STUB"
-    for f in "$G"/backups/*.sql.gz; do
-      if [ -e "$f" ]; then printf 'backups/%s\\t%s\\n' "$(basename "$f")" "$(stat -c %s "$f")"; fi
+    # Only the globs the scripts use. Under backups/ only the exact one: a wider glob
+    # (backups/**) would also list incoming/. Under archive/, what strip-snapshot-sources.sh asks.
+    case "\${pos[3]}" in
+      gs://*/backups/\\*.sql.gz | gs://*/archive/*) ;;
+      *) echo "gcloud stub: unexpected glob \${pos[3]}" >&2; exit 2 ;;
+    esac
+    [ "\${STUB_LIST_FAIL:-0}" != 1 ] || { echo "ERROR: (gcloud.storage.objects.list) 403 Forbidden" >&2; exit 1; }
+    case "\${pos[3]}" in
+      */backups/*) [ -z "\${PREV_BYTES_STUB:-}" ] || printf 'backups/20261201T160015Z.sql.gz\\t%s\\n' "$PREV_BYTES_STUB" ;;
+    esac
+    # Bash's glob, like GCS's, never lets \`*\` cross a \`/\`.
+    for f in $G/$(k "\${pos[3]}"); do
+      if [ -e "$f" ]; then printf '%s\\t%s\\n' "\${f#"$G"/}" "$(stat -c %s "$f")"; fi
     done
     ;;
   "storage objects describe") stat -c %s "$G/$(k "\${pos[3]}")" ;;
