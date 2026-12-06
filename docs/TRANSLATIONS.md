@@ -68,6 +68,30 @@ slug is generated:
 2. Non-Latin input → one Gemini call detects the source language and translates each
    field to English. The English text becomes canonical (and the slug + embedding are
    built from it); `predictions.original_language` records the detected language.
+   **Meaning check** (daatan#2473), before the forecast is saved:
+   - A second call (stage `translation_check`) compares the original with the English and
+     lists every change of meaning: another, an added or a dropped entity (person, party,
+     organisation, place, law), or a changed number, date, condition or negation.
+   - When it lists one, the fields are translated again on Vertex with the Google Search tool
+     (stage `translation_grounded`, outside the chain, as for the grounded date lookup). That
+     call is told what the check found and to search names it is unsure of. Its result is
+     checked again.
+   - The searched translation is kept whenever it succeeds. When the second check still lists
+     a change, the forecast is saved anyway and the noisy Telegram channel gets
+     "Translation may change the meaning" with the remaining differences and a link.
+   - A failed check, or a searching call that fails (no Vertex, timeout), leaves the first
+     translation; it never blocks creation. Outcomes other than a clean pass are logged as
+     `Translation check` with `status` `fixed` / `mismatch` / `unchecked`.
+   - Why: gemini-2.5-flash rewrote a party it did not know (Eisenkot's ישר) as a better-known
+     one. Both translate prompts (this one and the per-locale one) also carry a general rule:
+     change the language, not the content; never correct or update it from the model's own
+     knowledge; transliterate an unknown name.
+   - Cost: the author of a non-English forecast waits about 5 s more for the check, and about
+     15 s more when it flags something. Only the original → English translation is checked;
+     the per-locale translations from English get the general rule only.
+   - The same check runs on an original-language edit and on the backfill canonicalization.
+     The dedup translation (`normalizeTitleForDedup`) skips it, because that text is only
+     compared, never stored.
 3. The author's **original wording is preserved** as a `PredictionTranslation` for its
    own language (hashed to the English source, so it's served as that locale's text and
    never re-translated back).

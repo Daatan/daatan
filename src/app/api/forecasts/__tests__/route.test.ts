@@ -29,6 +29,7 @@ vi.mock('@/lib/services/moderation', () => ({
 vi.mock('@/lib/services/translation', () => ({
     translatePredictionToAllLocales: mockTranslate,
     normalizeForecastToEnglish: mockNormalize,
+    reportTranslationVerification: vi.fn(),
     sourceHash: (s: string) => `hash-${s.length}`,
     TRANSLATABLE_FIELDS: ['claimText', 'detailsText', 'resolutionRules'],
 }))
@@ -577,6 +578,12 @@ describe('/api/forecasts', () => {
             expect(response.status).toBe(201)
             // createForecast reuses the route's result instead of normalizing again.
             expect(mockNormalize).toHaveBeenCalledTimes(1)
+            // daatan#2473: and reports that result's meaning check once the forecast exists.
+            const { reportTranslationVerification } = await import('@/lib/services/translation')
+            expect(reportTranslationVerification).toHaveBeenCalledWith(
+                expect.objectContaining({ claimText: 'Parallel Forecast' }),
+                await mockNormalize.mock.results[0].value,
+            )
         })
 
         it('returns 401 when not authenticated', async () => {

@@ -33,7 +33,7 @@ const stages = Object.entries(STAGES) as [LlmStage, (typeof STAGES)[LlmStage]][]
 
 /** The models a stage's request can reach: its primary, then every non-Google chain leg. */
 function stageModels(stage: LlmStage): string[] {
-  if (stage === 'grounded_date') return [stageModel(stage)]
+  if (stage === 'grounded_date' || stage === 'translation_grounded') return [stageModel(stage)]
   return [stageModel(stage), ...CHAIN.filter((l) => l.provider !== 'google').map((l) => l.model)]
 }
 

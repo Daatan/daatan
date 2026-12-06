@@ -707,6 +707,30 @@ export function notifyTranslationFailed(
   sendChannelNotification(msg)
 }
 
+/**
+ * daatan#2473: the meaning check still finds a difference between the author's original
+ * and the saved English canonical after the searching retry. The forecast is saved; an
+ * admin decides whether to fix the English.
+ */
+export function notifyTranslationMismatch(
+  prediction: ForecastInfo,
+  language: string,
+  problems: ReadonlyArray<{ original: string; english: string; why: string }>,
+): void {
+  if (isDevEnv()) return
+  if (!canNotify(`translation-mismatch:${prediction.id}`)) return
+
+  const msg = [
+    `🌐 <b>Translation may change the meaning</b>`,
+    `Original language: <b>${escapeHtml(language)}</b>`,
+    `English: ${truncate(prediction.claimText, 200)}`,
+    ...problems.map((p) => `• ${truncate(p.original, 80)} → ${truncate(p.english, 80)}: ${truncate(p.why, 160)}`),
+    `<a href="${forecastUrl(prediction)}">View forecast →</a>`,
+  ].join('\n')
+
+  sendChannelNotification(msg)
+}
+
 export function notifyDiskSpaceLow(
   instanceId: string,
   usage: string,

@@ -322,4 +322,12 @@ describe('LLM request goldens — outgoing requests (daatan#2287)', () => {
     await lookupGroundedEventDate('user input', 'claim text', new Date('2026-11-23T00:00:00Z'))
     expectGolden('grounded-date', captured)
   })
+
+  it('grounded re-translation (direct Vertex, googleSearch tool, daatan#2473)', async () => {
+    setEnv({ ...VERTEX_ENV })
+    vi.resetModules()
+    const { groundedTranslateToEnglish } = await import('@/lib/services/translation')
+    await groundedTranslateToEnglish({ claimText: 'claim' }, [{ original: 'a', english: 'b', why: 'c' }], { claimText: 'first' })
+    expectGolden('grounded-translation', captured)
+  })
 })

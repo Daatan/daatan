@@ -21,6 +21,7 @@ import { findForecastView } from '@/lib/services/forecast-view'
 import { isPrivilegedVisitor, PUBLISHED_FORECAST_SQL, type VisitorContext } from '@/lib/forecast-visibility'
 import {
   normalizeForecastToEnglish,
+  reportTranslationVerification,
   translatePredictionToAllLocales,
   sourceHash,
   TRANSLATABLE_FIELDS,
@@ -420,6 +421,7 @@ export async function createForecast(input: CreateForecastInput) {
     })
     if (rows.length) await prisma.predictionTranslation.createMany({ data: rows, skipDuplicates: true })
   }
+  reportTranslationVerification({ id: prediction.id, slug: uniqueSlug, claimText }, normalized)
 
   // Fire-and-forget: store embedding for similar-forecast search (English claim)
   embedAndStoreForecast(prediction.id, claimText).catch((err) =>
@@ -708,6 +710,8 @@ export async function canonicalizeForecastToEnglish(predictionId: string): Promi
     }
   })
 
+  reportTranslationVerification({ id: p.id, slug: newSlug, claimText: norm.english.claimText }, norm)
+
   await embedAndStoreForecast(p.id, norm.english.claimText).catch((err) =>
     log.error({ err, id: p.id }, 'embed failed during canonicalization'),
   )
@@ -905,6 +909,8 @@ async function saveOriginalLanguageEdit(
       include: UPDATE_INCLUDE,
     })
   })
+
+  reportTranslationVerification({ id, slug: result.slug, claimText: norm.english.claimText }, norm)
 
   await embedAndStoreForecast(id, norm.english.claimText).catch((err) =>
     log.error({ err, id }, 'embed failed during original-language edit'),

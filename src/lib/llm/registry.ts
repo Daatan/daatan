@@ -172,6 +172,18 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
   prediction_extract: { params: { temperature: 0 } },
   translation: { params: { temperature: 0 } },
   translation_detect: { params: { temperature: 0 } },
+  translation_check: {
+    params: { temperature: 0 },
+    timeoutMs: 15_000,
+    note:
+      "daatan#2473: before a non-English forecast is saved (created, or edited in its original language), compares the author's text with the English canonical and lists every change of meaning: another or a dropped entity, a changed number, date, condition or negation. Inline, so the author waits for it. Measured 2026-12-06 on 12 translated public forecasts: gemini-2.5-flash p50 5.1 s / max 9.3 s, gemini-2.5-pro p50 12.7 s / max 18.1 s; both flagged only the one real error (Eisenkot's ישר rendered as another party). On all 66 translated public forecasts the check flagged 3, of which 1 real.",
+  },
+  translation_grounded: {
+    params: { temperature: 0 },
+    timeoutMs: 20_000,
+    note:
+      'Not on the chain: one Vertex call with the googleSearch tool (`groundedTranslateToEnglish` in translation.ts), only after translation_check flags the first translation. It is told what the check found and to search names it is unsure of: then it searched and wrote "Yashar" 3/3 in 9–12 s (2026-12-06); without that instruction it did not search.',
+  },
   search_query: {
     params: { temperature: 0, reasoningBudget: 0 },
     note: 'Thinking off for the query extraction (daatan#1890).',

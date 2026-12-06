@@ -229,6 +229,15 @@
     }
   },
   {
+    "stage": "translation_check",
+    "file": "lib/services/translation.ts",
+    "model": null,
+    "params": {
+      "googleTimeoutMs": 15000,
+      "temperature": 0
+    }
+  },
+  {
     "stage": "translation_detect",
     "file": "lib/services/translation.ts",
     "model": null,

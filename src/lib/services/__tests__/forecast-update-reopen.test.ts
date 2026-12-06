@@ -26,6 +26,7 @@ vi.mock('@/lib/logger', () => ({
 }))
 vi.mock('@/lib/services/translation', () => ({
   normalizeForecastToEnglish: vi.fn(),
+  reportTranslationVerification: vi.fn(),
   translatePredictionToAllLocales: vi.fn().mockResolvedValue(undefined),
   sourceHash: (s: string) => `h${s.length}`,
   TRANSLATABLE_FIELDS: ['claimText', 'detailsText', 'resolutionRules'],
