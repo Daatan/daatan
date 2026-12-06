@@ -27,8 +27,115 @@ permissions:
   contents: read
 
 jobs:
+  # Production on the GCE VM (repository variable PROD_PLATFORM=gce, Daatan/platform#74): a
+  # rollback is deploy.yml dispatched on the older version's own tag with target gce-active, the
+  # only ref gha-prod accepts. That run ships the version's tested image and its own deploy files,
+  # and does not refuse the downgrade. This job dispatches it, waits for it and reports. Telegram
+  # /rollback dispatches this workflow, so it follows the same path.
+  rollback-gce:
+    name: Rollback production on GCE to v${{ inputs.version }}
+    if: inputs.environment == 'production' && vars.PROD_PLATFORM == 'gce'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    timeout-minutes: 50
+    concurrency:
+      group: rollback-production-gce
+      cancel-in-progress: false
+    env:
+      ROLLBACK_VERSION: ${{ inputs.version }}
+      ROLLBACK_REASON: ${{ inputs.reason }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Validate the version
+        run: |
+          [[ "$ROLLBACK_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::version must be X.Y.Z (e.g. 1.94.11)"; exit 1; }
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/v$ROLLBACK_VERSION" --jq .ref >/dev/null ||
+            { echo "::error::No tag v$ROLLBACK_VERSION: a rollback target must be a released version."; exit 1; }
+
+      - name: Dispatch deploy.yml on v${{ inputs.version }} (target gce-active) and wait
+        id: deploy
+        run: |
+          # Versions released before the GCE job existed have no 'target' input: GitHub refuses the
+          # dispatch, and the error says so. The new run is found by id (run ids only grow), not by
+          # time, so a runner clock ahead of GitHub's cannot lose it.
+          RUNS="repos/$GITHUB_REPOSITORY/actions/workflows/deploy.yml/runs?event=workflow_dispatch&branch=v$ROLLBACK_VERSION&per_page=20"
+          BEFORE=$(gh api "$RUNS" --jq '[.workflow_runs[].id] | max // 0')
+          gh workflow run deploy.yml -R "$GITHUB_REPOSITORY" --ref "v$ROLLBACK_VERSION" \
+            -f environment=production -f target=gce-active
+          RUN_ID=""
+          for _ in $(seq 1 20); do
+            sleep 6
+            RUN_ID=$(gh api "$RUNS" --jq "[.workflow_runs[] | select(.id > $BEFORE) | .id] | min // empty")
+            [[ -n "$RUN_ID" ]] && break
+          done
+          [[ -n "$RUN_ID" ]] || { echo "::error::The dispatched deploy run did not appear within 2 min."; exit 1; }
+          URL="https://github.com/$GITHUB_REPOSITORY/actions/runs/$RUN_ID"
+          echo "url=$URL" >> "$GITHUB_OUTPUT"
+          echo "Deploy run: $URL"
+          # Wait for the whole run to complete (up to 45 min), polling: a watch that dies early
+          # would read a deploy still in progress as a failure.
+          STATUS=""
+          for _ in $(seq 1 90); do
+            STATUS=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" --jq .status || echo unknown)
+            [[ "$STATUS" == completed ]] && break
+            sleep 30
+          done
+          [[ "$STATUS" == completed ]] || { echo "::error::The deploy run has not completed after 45 min ($STATUS): $URL"; exit 1; }
+          JOB=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.name == "Deploy to Production (GCE)") | "\(.status) \(.conclusion)"')
+          echo "Deploy to Production (GCE): ${JOB:-not run}"
+          [[ "$JOB" == "completed success" ]] || { echo "::error::The GCE deploy of v$ROLLBACK_VERSION did not succeed (${JOB:-not run}): $URL"; exit 1; }
+
+      - name: Verify the live version
+        run: |
+          for i in $(seq 1 10); do
+            LIVE=$(curl -s --max-time 10 https://daatan.com/api/health | jq -r '.version // empty' 2>/dev/null || true)
+            echo "Attempt $i: daatan.com reports ${LIVE:-nothing}"
+            [[ "$LIVE" == "$ROLLBACK_VERSION" ]] && exit 0
+            sleep 15
+          done
+          echo "::error::daatan.com does not report $ROLLBACK_VERSION after the deploy."
+          exit 1
+
+      - name: Notify Telegram - Rollback Success
+        if: success()
+        env:
+          MSG: |-
+            🔄 [production] Rollback to v${{ inputs.version }} complete (GCE).${{ inputs.reason != '' && format(' Reason: {0}', inputs.reason) || '' }}
+
+            Triggered by: ${{ github.actor }}
+            <a href="${{ steps.deploy.outputs.url }}">Deploy run</a> · <a href="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}">View logs</a>
+        run: |
+          CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
+          CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="$CHAT_ID" \
+            --data-urlencode "text=$MSG" \
+            -d parse_mode="HTML" \
+            -d disable_web_page_preview="true"
+
+      - name: Notify Telegram - Rollback Failed
+        if: failure()
+        env:
+          MSG: |-
+            ❌ [production] Rollback to v${{ inputs.version }} FAILED (GCE). Manual intervention required.${{ inputs.reason != '' && format(' Reason: {0}', inputs.reason) || '' }}
+
+            <a href="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}">View logs</a>
+        run: |
+          CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
+          CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
+          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+            -d chat_id="$CHAT_ID" \
+            --data-urlencode "text=$MSG" \
+            -d parse_mode="HTML" \
+            -d disable_web_page_preview="true"
+
+  # The AWS path: production while PROD_PLATFORM is not gce.
   rollback:
     name: Rollback ${{ inputs.environment }} to v${{ inputs.version }}
+    if: inputs.environment != 'production' || vars.PROD_PLATFORM != 'gce'
     runs-on: ubuntu-latest
     permissions:
       id-token: write

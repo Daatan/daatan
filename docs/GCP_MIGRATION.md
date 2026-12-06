@@ -279,10 +279,9 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 ### Not covered yet
 
-- Production on GCE: `rollback.yml` and Telegram `/rollback` still drive the AWS box
-  (daatan#2466). Until they move, roll back on the VM with a dispatch of the older version's
-  tag: `--ref vX.Y.Z -f target=gce-active` (the version must be one deploy-staging tagged in
-  Artifact Registry).
+- Production on GCE: backups, host timers and alerts (platform#74 steps 1c, 1d). Deploy and
+  rollback are in place: with `PROD_PLATFORM=gce`, `rollback.yml` and Telegram `/rollback`
+  dispatch `deploy.yml` on the older version's tag (`docs/ROLLBACK.md`).
 - Backups to GCS.
 - Alerts.
 - DNS cutover beyond `staging` and `next`.
@@ -318,7 +317,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Workflow or action | What it does on AWS |
 |---|---|
 | `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploy to production until `PROD_PLATFORM=gce` (staging deploys to GCE; production also syncs the GCE VM, see "Which workflow run deploys what") |
-| `rollback.yml` | ECR lookup; SSM deploy to production (the staging path refuses to run) |
+| `rollback.yml` | ECR lookup; SSM deploy to production until `PROD_PLATFORM=gce`, then it dispatches `deploy.yml` on the older tag (the staging path refuses to run) |
 | `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
 | `ssm-deploy` action | Polls the SSM command |
 | `backup.yml` | SSM to prod |
@@ -327,7 +326,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `oracle-jev-watchdog.yml` | SSM to the Oracul box |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
 | `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer |
-| Telegram `/rollback` | `src/app/api/telegram/rollback/route.ts` dispatches `rollback.yml`, so it inherits that workflow's AWS path |
+| Telegram `/rollback` | `src/app/api/telegram/rollback/route.ts` dispatches `rollback.yml`, so it follows that workflow: the AWS box until `PROD_PLATFORM=gce`, then the GCE VM |
 
 **Account-level resources in `terraform/`:**
 

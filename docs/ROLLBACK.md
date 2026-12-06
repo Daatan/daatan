@@ -52,6 +52,38 @@ Version tags follow semver (e.g. `1.7.140`). ECR stores images tagged with the v
 
 ---
 
+## Production on GCE (after the cutover)
+
+Once production runs on the GCE VM `daatan-prod` (repository variable `PROD_PLATFORM=gce`,
+Daatan/platform#74), Option A and `/rollback` take a different path. `rollback.yml`'s
+`rollback-gce` job dispatches `deploy.yml` on the older version's own tag with
+`target=gce-active`, waits for that run, and checks that `daatan.com/api/health` reports the
+version. By hand, the same thing is:
+
+```bash
+gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-active
+```
+
+- The target must be a release from the one that carries the GCE job (daatan#2477) onward. An
+  older tag has no `target` input, so GitHub refuses the dispatch, and Artifact Registry has no
+  `X.Y.Z` tag for it.
+- That run skips the `build` job (no dependency install, no `npm audit`): the version's image
+  was tested when it was released.
+- It ships the version's own deploy files and its own migrations image. That image's
+  `migrate status` checks only the migrations it has, so against the newer database it reports
+  the schema up to date: the deploy takes no pre-migrate dump and runs no migration, and the
+  newer schema stays, as on AWS. Checked locally (daatan#2477): a database migrated with 136
+  migrations, then the set without the last two (`migrate status` exit 0; `migrate deploy` run
+  anyway: "No pending migrations to apply"). The older code must still work with the newer
+  schema: expand/contract (`docs/DEPLOYMENT.md`) is what keeps that true.
+- `rollback.yml` takes this path only once `PROD_PLATFORM=gce`, so it cannot be tried before the
+  cutover. Its first run is a planned drill in the week after it (platform#74), not an incident.
+- A dispatch does not refuse a downgrade (a tag push does).
+- Option B (SSM) does not apply: reach the VM with
+  `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap`.
+- Rolling production back to AWS itself is not a version rollback: see the cutover plan on
+  Daatan/platform#74 (`confirm: EC2-ROLLBACK`, DNS back, `PROD_PLATFORM` removed).
+
 ## Option A: GitHub Actions rollback workflow (preferred)
 
 1. Go to **GitHub → Actions → Rollback**
