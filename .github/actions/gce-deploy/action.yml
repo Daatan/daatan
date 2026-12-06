@@ -72,6 +72,7 @@ runs:
         DEPLOY_FILES=(
           scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh
           scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh
+          scripts/backup-db.sh scripts/verify-backup.sh
           infra/gcp/vm-bootstrap.sh infra/gcp/deploy-on-vm.sh
         )
         case "$ENVIRONMENT" in

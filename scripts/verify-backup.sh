@@ -5,6 +5,9 @@
 # container and runs a sanity query; sends a Telegram alert and exits 1 if
 # anything fails.
 # Executes ON the EC2 server (invoked via AWS SSM from backup.yml).
+# DEPLOY_PLATFORM=gcp (the GCE VM daatan-prod, Daatan/platform#74) reads the latest backup from
+# the GCS bucket GCS_BACKUP_BUCKET instead; unset, everything runs exactly as on AWS. Kept one
+# self-contained file because backup.yml ships it alone.
 #
 # Why a separate container (#1808): restoring into a temp DB inside the live
 # daatan-postgres pushed the ~1.1 GB dump (and ~2.5 GB of restored data)
@@ -28,7 +31,9 @@ if ! flock -n 9; then
     exit 0
 fi
 
+DEPLOY_PLATFORM="${DEPLOY_PLATFORM:-aws}"
 S3_BUCKET="${S3_BACKUP_BUCKET:-daatan-db-backups-272007598366}"
+GCS_BUCKET="${GCS_BACKUP_BUCKET:-daatan-prod-backups-654644841675}"
 DB_CONTAINER="${DB_CONTAINER:-daatan-postgres}"
 DB_USER="${DB_USER:-daatan}"
 VERIFY_CONTAINER="daatan-backup-verify"
@@ -71,19 +76,42 @@ cleanup() {
 }
 trap cleanup EXIT
 
+case "$DEPLOY_PLATFORM" in
+    aws | gcp) ;;
+    *) send_alert "DEPLOY_PLATFORM must be aws or gcp, got '$DEPLOY_PLATFORM'"; exit 1 ;;
+esac
+
+# The backup named $1, to stdout.
+read_backup() {
+    if [ "$DEPLOY_PLATFORM" = gcp ]; then
+        gcloud storage cp --no-user-output-enabled "gs://${GCS_BUCKET}/backups/$1" -
+    else
+        aws s3 cp --no-progress "s3://${S3_BUCKET}/backups/$1" -
+    fi
+}
+
 # Same image as the live database, so the restore runs on the exact server
 # version and extensions (pgvector) the dump came from. No pull needed.
 IMAGE=$(docker inspect -f '{{.Config.Image}}' "$DB_CONTAINER")
 
 # Find latest backup
-echo "Looking for latest backup in s3://${S3_BUCKET}/backups/ ..."
-LATEST_LINE=$(aws s3 ls "s3://${S3_BUCKET}/backups/" | sort | tail -1)
-LATEST=$(awk '{print $4}' <<< "$LATEST_LINE")
+if [ "$DEPLOY_PLATFORM" = gcp ]; then
+    # Only checked dumps: backup-db.sh copies one into backups/ after checking it in incoming/.
+    echo "Looking for latest backup in gs://${GCS_BUCKET}/backups/ ..."
+    LATEST_LINE=$(gcloud storage objects list "gs://${GCS_BUCKET}/backups/*.sql.gz" --format='value(name,size)' | sort | tail -1)
+    LATEST=$(cut -f1 <<< "$LATEST_LINE")
+    LATEST=${LATEST#backups/}
+    SIZE_BYTES=$(cut -s -f2 <<< "$LATEST_LINE")
+else
+    echo "Looking for latest backup in s3://${S3_BUCKET}/backups/ ..."
+    LATEST_LINE=$(aws s3 ls "s3://${S3_BUCKET}/backups/" | sort | tail -1)
+    LATEST=$(awk '{print $4}' <<< "$LATEST_LINE")
+    SIZE_BYTES=$(awk '{print $3}' <<< "$LATEST_LINE")
+fi
 if [ -z "$LATEST" ]; then
-    send_alert "No backup files found in S3 bucket"
+    send_alert "No backup files found in the $DEPLOY_PLATFORM backup bucket"
     exit 1
 fi
-SIZE_BYTES=$(awk '{print $3}' <<< "$LATEST_LINE")
 [[ "$SIZE_BYTES" =~ ^[0-9]+$ ]] || SIZE_BYTES=0
 SIZE_MIB=$(( SIZE_BYTES / 1048576 ))
 echo "Latest backup: $LATEST ($SIZE_MIB MiB)"
@@ -162,7 +190,7 @@ fi
 # stopped by cleanup (docker rm -f) on exit.
 echo "Restoring $LATEST into $VERIFY_CONTAINER (time budget ${RESTORE_TIMEOUT}s)..."
 START=$(date +%s)
-if ! aws s3 cp --no-progress "s3://${S3_BUCKET}/backups/$LATEST" - \
+if ! read_backup "$LATEST" \
     | gunzip -c \
     | timeout --kill-after=30 "$RESTORE_TIMEOUT" \
         docker exec -i "$VERIFY_CONTAINER" psql -U "$DB_USER" -d "$VERIFY_DB" -q -v ON_ERROR_STOP=1 >/dev/null; then
