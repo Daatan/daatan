@@ -399,3 +399,29 @@ export const groundedDateReleaseSchema: Schema = {
   },
   required: ['publication', 'editionWords', 'release'],
 }
+
+/**
+ * Paired with the translation meaning check (daatan#2473, `checkTranslation` in
+ * src/lib/services/translation.ts). Asked for JSON in prose instead, the model answered with
+ * no JSON at all on 1 of 66 forecasts, every time (2026-12-06).
+ */
+export const translationCheckSchema: Schema = {
+  description: 'The changes of meaning between an original forecast text and its English translation',
+  type: SchemaType.OBJECT,
+  properties: {
+    mismatches: {
+      type: SchemaType.ARRAY,
+      description: 'Empty when the translation keeps the meaning.',
+      items: {
+        type: SchemaType.OBJECT,
+        properties: {
+          original: { type: SchemaType.STRING, description: 'The words in the original text.' },
+          english: { type: SchemaType.STRING, description: 'The words in the English translation; an empty string when it drops them.' },
+          why: { type: SchemaType.STRING, description: 'What changed in the meaning.' },
+        },
+        required: ['original', 'english', 'why'],
+      },
+    },
+  },
+  required: ['mismatches'],
+}

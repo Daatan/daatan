@@ -8,7 +8,12 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 vi.mock('@/lib/llm', () => ({ llmService: { generateContent: vi.fn() } }))
-vi.mock('@/lib/services/telegram', () => ({ notifyTranslationFailed: vi.fn() }))
+vi.mock('@/lib/services/telegram', () => ({ notifyTranslationFailed: vi.fn(), notifyTranslationMismatch: vi.fn() }))
+vi.mock('@/lib/llm/providers/vertex', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/llm/providers/vertex')>()),
+  vertexEnv: vi.fn(() => null),
+  vertexAccessToken: vi.fn(async () => 'test-token'),
+}))
 
 import {
   translatePrediction,
@@ -22,9 +27,12 @@ import {
   normalizeTitleForDedup,
   detectScriptLanguage,
   localizeForecastForAuthor,
+  reportTranslationVerification,
 } from '../translation'
 import { prisma } from '@/lib/prisma'
 import { llmService } from '@/lib/llm'
+import { vertexEnv } from '@/lib/llm/providers/vertex'
+import { notifyTranslationMismatch } from '@/lib/services/telegram'
 
 const HEBREW_CLAIM = 'לפחות שתי מפלגות ערביות יתמודדו בבחירות 2026.'
 
@@ -66,6 +74,9 @@ describe('callGeminiTranslate prompt', () => {
     expect(prompt).toContain('the forecast claim')
     expect(prompt).toContain('Hello')
     expect(prompt).not.toContain('two lines of a phone screen')
+    // daatan#2473: the faithfulness rule, for every target language.
+    expect(prompt).toContain('change the language, not the content')
+    expect(prompt).toContain("standard Hebrew form, transliterate it")
   })
 
   it('adds the card-headline length and qualifier rule only for headlines', async () => {
@@ -334,9 +345,11 @@ describe('normalizeForecastToEnglish', () => {
   })
 
   it('detects + translates non-Latin input, keeping the original', async () => {
-    vi.mocked(llmService.generateContent).mockResolvedValue({
-      text: '{"language":"he","claimText":"At least two Arab parties will run in the 2026 elections."}',
-    } as never)
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({
+        text: '{"language":"he","claimText":"At least two Arab parties will run in the 2026 elections."}',
+      } as never)
+      .mockResolvedValueOnce({ text: '{"mismatches":[]}' } as never)
 
     const out = await normalizeForecastToEnglish({ claimText: HEBREW_CLAIM })
 
@@ -344,6 +357,13 @@ describe('normalizeForecastToEnglish', () => {
     expect(out.language).toBe('he')
     expect(out.english.claimText).toBe('At least two Arab parties will run in the 2026 elections.')
     expect(out.original.claimText).toBe(HEBREW_CLAIM) // author's wording preserved
+    expect(out.verification).toEqual({ status: 'ok', problems: [] })
+    const [detect, check] = vi.mocked(llmService.generateContent).mock.calls.map((c) => c[0])
+    expect(detect.stage).toBe('translation_detect')
+    expect(detect.prompt).toContain('change the language, not the content')
+    expect(check.stage).toBe('translation_check')
+    expect(check.prompt).toContain(HEBREW_CLAIM)
+    expect(check.prompt).toContain('At least two Arab parties will run in the 2026 elections.')
   })
 
   it('treats a detected "en" as already-English (no canonicalization)', async () => {
@@ -362,6 +382,233 @@ describe('normalizeForecastToEnglish', () => {
     const out = await normalizeForecastToEnglish({ claimText: HEBREW_CLAIM })
     expect(out).toMatchObject({ language: null, isEnglish: true })
     expect(out.english.claimText).toBe(HEBREW_CLAIM)
+  })
+})
+
+describe('normalizeForecastToEnglish — meaning check (daatan#2473)', () => {
+  const ORIGINAL = 'אייזנקוט יציע לנתניהו ממשלת אחדות עם מפלגת ישר'
+  const WRONG = '{"language":"he","claimText":"Eisenkot will offer Netanyahu a unity government with National Unity."}'
+  const RIGHT = '{"language":"he","claimText":"Eisenkot will offer Netanyahu a unity government with the Yashar party."}'
+  const FLAG = '{"mismatches":[{"original":"ישר","english":"National Unity","why":"a different party"}]}'
+  const CLEAN = '{"mismatches":[]}'
+  const VERTEX = { projectId: 'p', location: 'global', clientEmail: 'e', privateKey: 'k' }
+
+  function groundedReply(text: string) {
+    // A grounded answer can arrive split across parts.
+    const mid = Math.floor(text.length / 2)
+    return new Response(
+      JSON.stringify({ candidates: [{ content: { parts: [{ text: text.slice(0, mid) }, { text: text.slice(mid) }] } }] }),
+      { status: 200 },
+    )
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.mocked(vertexEnv).mockReturnValue(null)
+    vi.unstubAllGlobals()
+  })
+
+  it('retries with Google Search when the check flags a change, and keeps the retry once it passes', async () => {
+    vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+    const fetchMock = vi.fn(async () => groundedReply(RIGHT))
+    vi.stubGlobal('fetch', fetchMock)
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+      .mockResolvedValueOnce({ text: CLEAN } as never)
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(out.english.claimText).toBe('Eisenkot will offer Netanyahu a unity government with the Yashar party.')
+    expect(out.verification).toEqual({
+      status: 'fixed',
+      problems: [{ original: 'ישר', english: 'National Unity', why: 'a different party' }],
+    })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
+    expect(url).toContain('/models/gemini-2.5-flash:generateContent')
+    const body = JSON.parse(String(init.body))
+    expect(body.tools).toEqual([{ googleSearch: {} }])
+    expect(body.generationConfig).toEqual({ temperature: 0 })
+    const prompt: string = body.contents[0].parts[0].text
+    expect(prompt).toContain('"ישר" became "National Unity": a different party')
+    expect(prompt).toContain('search for it')
+    expect(prompt).toContain(ORIGINAL)
+  })
+
+  it('keeps the retry and reports a mismatch when the second check still flags it', async () => {
+    vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+    vi.stubGlobal('fetch', vi.fn(async () => groundedReply(RIGHT)))
+    const left = '{"mismatches":[{"original":"ישר","english":"Yashar","why":"still unsure"}]}'
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+      .mockResolvedValueOnce({ text: left } as never)
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(out.english.claimText).toContain('Yashar')
+    expect(out.verification).toEqual({ status: 'mismatch', problems: [{ original: 'ישר', english: 'Yashar', why: 'still unsure' }] })
+  })
+
+  it('fills a field the searching retry leaves out from the first translation, never the original', async () => {
+    vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+    vi.stubGlobal('fetch', vi.fn(async () => groundedReply(RIGHT)))
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({
+        text: '{"language":"he","claimText":"Eisenkot will offer Netanyahu a unity government with National Unity.","resolutionRules":"YES if the offer is reported."}',
+      } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+      .mockResolvedValueOnce({ text: CLEAN } as never)
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL, resolutionRules: 'כן אם ההצעה מדווחת' })
+
+    expect(out.english.claimText).toContain('Yashar')
+    expect(out.english.resolutionRules).toBe('YES if the offer is reported.')
+  })
+
+  it('keeps the first translation and reports a mismatch when Vertex is not configured', async () => {
+    const fetchMock = vi.fn()
+    vi.stubGlobal('fetch', fetchMock)
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(fetchMock).not.toHaveBeenCalled()
+    expect(out.english.claimText).toContain('National Unity')
+    expect(out.verification?.status).toBe('mismatch')
+    expect(out.verification?.problems).toHaveLength(1)
+  })
+
+  it('saves the retry but says so when its own check fails', async () => {
+    vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+    vi.stubGlobal('fetch', vi.fn(async () => groundedReply(RIGHT)))
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+      .mockRejectedValueOnce(new Error('LLM down'))
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(out.english.claimText).toContain('Yashar')
+    expect(out.verification).toEqual({
+      status: 'mismatch',
+      problems: [{ original: 'ישר', english: 'National Unity', why: 'a different party' }],
+      caveat: 'recheck-failed',
+    })
+  })
+
+  it('does not start the check when the first translation used up the time budget', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(llmService.generateContent).mockImplementationOnce((() =>
+        new Promise((resolve) => setTimeout(() => resolve({ text: WRONG }), 61_000))) as never)
+
+      const pending = normalizeForecastToEnglish({ claimText: ORIGINAL })
+      await vi.advanceTimersByTimeAsync(61_000)
+      const out = await pending
+
+      expect(out.verification).toEqual({ status: 'unchecked', problems: [] })
+      expect(llmService.generateContent).toHaveBeenCalledTimes(1)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('skips the searching retry when too little of the budget is left, and says so', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+      const fetchMock = vi.fn(async () => groundedReply(RIGHT))
+      vi.stubGlobal('fetch', fetchMock)
+      const after = (ms: number, text: string) => (() =>
+        new Promise((resolve) => setTimeout(() => resolve({ text }), ms))) as never
+      vi.mocked(llmService.generateContent)
+        .mockImplementationOnce(after(30_000, WRONG))
+        .mockImplementationOnce(after(11_000, FLAG))
+
+      const pending = normalizeForecastToEnglish({ claimText: ORIGINAL })
+      await vi.advanceTimersByTimeAsync(41_000)
+      const out = await pending
+
+      expect(fetchMock).not.toHaveBeenCalled()
+      expect(out.english.claimText).toContain('National Unity')
+      expect(out.verification).toEqual({
+        status: 'mismatch',
+        problems: [{ original: 'ישר', english: 'National Unity', why: 'a different party' }],
+        caveat: 'retry-skipped',
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('caps the check and keeps it on the primary leg (the author waits for it)', async () => {
+    vi.useFakeTimers()
+    try {
+      vi.mocked(llmService.generateContent)
+        .mockResolvedValueOnce({ text: WRONG } as never)
+        .mockImplementationOnce(((req: { signal?: AbortSignal }) =>
+          new Promise((_, reject) => req.signal?.addEventListener('abort', () => reject(new Error('aborted'))))) as never)
+
+      const pending = normalizeForecastToEnglish({ claimText: ORIGINAL })
+      await vi.advanceTimersByTimeAsync(15_000)
+      const out = await pending
+
+      expect(out.english.claimText).toContain('National Unity')
+      expect(out.verification).toEqual({ status: 'unchecked', problems: [] })
+      const check = vi.mocked(llmService.generateContent).mock.calls[1][0]
+      expect(check.primaryOnly).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('keeps the first translation when the searching call fails', async () => {
+    vi.mocked(vertexEnv).mockReturnValue(VERTEX)
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('quota', { status: 429 })))
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockResolvedValueOnce({ text: FLAG } as never)
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(out.english.claimText).toContain('National Unity')
+    expect(out.verification?.status).toBe('mismatch')
+  })
+
+  it('saves the translation unchecked when the check itself fails', async () => {
+    vi.mocked(llmService.generateContent)
+      .mockResolvedValueOnce({ text: WRONG } as never)
+      .mockRejectedValueOnce(new Error('LLM down'))
+
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL })
+
+    expect(out.isEnglish).toBe(false)
+    expect(out.english.claimText).toContain('National Unity')
+    expect(out.verification).toEqual({ status: 'unchecked', problems: [] })
+  })
+
+  it('skips the check with verify: false (dedup only compares)', async () => {
+    vi.mocked(llmService.generateContent).mockResolvedValueOnce({ text: WRONG } as never)
+    const out = await normalizeForecastToEnglish({ claimText: ORIGINAL }, { verify: false })
+    expect(llmService.generateContent).toHaveBeenCalledTimes(1)
+    expect(out.verification).toBeUndefined()
+  })
+
+  it('alerts an admin only for a mismatch', () => {
+    const forecast = { id: 'p1', slug: 's', claimText: 'c' }
+    const base = { language: 'he', isEnglish: false, english: { claimText: 'c' }, original: { claimText: ORIGINAL } }
+    const problems = [{ original: 'ישר', english: 'National Unity', why: 'x' }]
+    for (const status of ['ok', 'fixed', 'unchecked'] as const) {
+      reportTranslationVerification(forecast, { ...base, verification: { status, problems } })
+    }
+    reportTranslationVerification(forecast, base)
+    expect(notifyTranslationMismatch).not.toHaveBeenCalled()
+    reportTranslationVerification(forecast, { ...base, verification: { status: 'mismatch', problems } })
+    expect(notifyTranslationMismatch).toHaveBeenCalledWith(forecast, 'he', problems, undefined)
   })
 })
 

@@ -16,6 +16,8 @@ export const LLM_STAGES = [
   'prediction_extract',
   'translation',
   'translation_detect',
+  'translation_check',
+  'translation_grounded',
   'search_query',
   'context_summary',
   'ai_estimate',

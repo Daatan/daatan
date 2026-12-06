@@ -210,6 +210,20 @@ word/char guards in `headline.ts`, the card layout, and the translation rule for
 stored headlines and their cached translations are not regenerated (#1846), because the
 backfill is off and translations are cached against the source hash of the unchanged headline.
 
+### Translation meaning check (daatan#2473)
+
+A non-English forecast is translated to English before it is saved (`translation_detect`), then
+checked: `translation_check` (gemini-2.5-flash with a response schema, primary leg only, one
+15 s abort over the whole call) compares the author's original with the English and lists only
+changes of meaning that alter what the forecast is about or how it resolves. When it lists
+one, `translation_grounded` translates again on Vertex with the `googleSearch` tool, outside
+the chain like the grounded date lookup (20 s; its request shape is pinned in the
+`grounded-translation` golden), and the check runs once more. A step that could not finish
+inside 75 s of the start of normalization is skipped, since nginx cuts the request at 120 s.
+Any failure keeps the first translation, and a difference that is left is saved and alerted
+on Telegram. Re-measure with `scripts/eval-translation-check.ts`. Flow, costs and what is
+skipped: [TRANSLATIONS.md](TRANSLATIONS.md).
+
 ## Usage
 
 ### Standard requests (Gemini → Oracul → OpenRouter → Ollama fallback)

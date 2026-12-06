@@ -20,6 +20,7 @@ vi.mock('@/lib/logger', () => ({
 }))
 vi.mock('@/lib/services/translation', () => ({
   normalizeForecastToEnglish: vi.fn(),
+  reportTranslationVerification: vi.fn(),
   translatePredictionToAllLocales: vi.fn().mockResolvedValue(undefined),
   sourceHash: (s: string) => `h${s.length}`,
   TRANSLATABLE_FIELDS: ['claimText', 'detailsText', 'resolutionRules'],
@@ -27,7 +28,7 @@ vi.mock('@/lib/services/translation', () => ({
 
 import { prisma } from '@/lib/prisma'
 import { embedAndStoreForecast } from '@/lib/services/embedding'
-import { normalizeForecastToEnglish } from '@/lib/services/translation'
+import { normalizeForecastToEnglish, reportTranslationVerification } from '@/lib/services/translation'
 import { updateForecast, ForecastTranslationUnavailableError } from '../forecast'
 
 const HEBREW = 'לפחות מפלגה אחת תפרוש מהמרוץ'
@@ -63,6 +64,11 @@ describe('updateForecast — original-language edit', () => {
     expect(seeded).toContainEqual(expect.objectContaining({ fieldName: 'claimText', language: 'he', translatedText: HEBREW }))
     // English re-embedded
     expect(embedAndStoreForecast).toHaveBeenCalledWith('p1', ENGLISH)
+    // daatan#2473: the meaning check's outcome is reported for the saved English
+    expect(reportTranslationVerification).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'p1', claimText: ENGLISH }),
+      expect.objectContaining({ language: 'he' }),
+    )
   })
 
   it('throws ForecastTranslationUnavailableError when translation is down (never stores untranslated as canonical)', async () => {

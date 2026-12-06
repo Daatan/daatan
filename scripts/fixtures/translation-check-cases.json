@@ -1,0 +1,47 @@
+{
+ "cases": [
+  {
+   "id": "eisenkot-will-offer-netanyahu-a-unity-government-with-a-stat",
+   "expect": "flag",
+   "note": "daatan#2473: stored English (2026-10-30) names Yisrael Beiteinu for ישר (Yashar).",
+   "original": {
+    "claimText": "איזנקוט יציע לנתניהו ממשלת אחדות עם ועדת חקירה ממלכתית ומתווה מוסכם לחוק הגיוס.",
+    "resolutionRules": "התחזית תתממש אם איזנקוט או מפלגת ישר יציעו לנתניהו או לליכוד ממשלת אחדות שבה הקמת ועדת חקירה ממלכתית ומתווה מוסכם לחוק הגיוס הם תנאים מרכזיים. ההצעה יכולה להימסר בפומבי או במסגרת מו״מ שדווח באופן מהימן. אם תוקם ממשלה חדשה בלי שהוצעה הצעה כזו, התחזית תוכרע כ״לא״."
+   },
+   "english": {
+    "claimText": "Eisenkot will offer Netanyahu a unity government with a state commission of inquiry and an agreed framework for the conscription law.",
+    "resolutionRules": "The forecast will be fulfilled if Eisenkot or the Yisrael Beiteinu party offers Netanyahu or the Likud a unity government in which the establishment of a state commission of inquiry and an agreed framework for the conscription law are key conditions. The offer can be made publicly or as part of reliably reported negotiations. If a new government is formed without such an offer being made, the forecast will be resolved as 'No'."
+   }
+  },
+  {
+   "id": "benjamin-netanyahu-will-refuse-gadi-eisenkots-unity-governme",
+   "expect": "pass",
+   "note": "Same party, rendered correctly as Yashar.",
+   "original": {
+    "claimText": "בנימין נתניהו יסרב להצעת ממשלת האחדות של גדי איזנקוט",
+    "detailsText": "תוצאות הבחירות לא העניקו רוב לאף אחד מהגושים, ואפשרות של ממשלת אחדות בין איזנקוט לנתניהו כבר עולה בדיונים הפוליטיים. התחזית בודקת כיצד יגיב נתניהו אם איזנקוט יציע ממשלת אחדות הכוללת ועדת חקירה ממלכתית ומתווה מוסכם לחוק הגיוס.",
+    "resolutionRules": "התחזית תתממש אם איזנקוט או מפלגת ישר יציעו לנתניהו או לליכוד ממשלת אחדות בהתאם למתווה שהוגדר, ונתניהו או הליכוד ידחו את ההצעה או יסרבו לתנאיה המרכזיים. אם נתניהו יסכים להצעה, התחזית תוכרע כ״לא״. אם לא תוגש הצעה כזו, התחזית תבוטל ולא תוכרע."
+   },
+   "english": {
+    "claimText": "Benjamin Netanyahu will refuse Gadi Eisenkot's unity government offer.",
+    "detailsText": "The election results did not grant a majority to any of the blocs, and the possibility of a unity government between Eisenkot and Netanyahu is already being discussed in political circles. This forecast examines how Netanyahu will react if Eisenkot proposes a unity government that includes a state commission of inquiry and an agreed-upon framework for the conscription law.",
+    "resolutionRules": "The forecast will resolve as 'Yes' if Eisenkot or the Yashar party offers Netanyahu or the Likud a unity government according to the defined framework, and Netanyahu or the Likud rejects the offer or refuses its main conditions. If Netanyahu agrees to the offer, the forecast will resolve as 'No'. If no such offer is made, the forecast will be canceled and will not resolve."
+   }
+  },
+  {
+   "id": "gadi-eisenkot-will-form-a-minority-government",
+   "expect": "pass",
+   "note": "Correct translation.",
+   "original": {
+    "claimText": "גדי איזנקוט יקים ממשלת מיעוט",
+    "detailsText": "איזנקוט הודיע שאם הניסיונות להקים ממשלה רחבה לא יבשילו, הוא עשוי לקדם ממשלה המבוססת על גוש השינוי, עם תמיכה או הימנעות של מפלגות שאינן חברות בקואליציה.",
+    "resolutionRules": "התחזית תתממש אם עד 27 בדצמבר 2026 תושבע ממשלה בראשות גדי איזנקוט, כאשר הסיעות החברות בקואליציה מחזיקות יחד בפחות מ־61 מושבים בכנסת. תמיכה או הימנעות של מפלגות מחוץ לקואליציה לא ייחשבו כחברות בממשלה."
+   },
+   "english": {
+    "claimText": "Gadi Eisenkot will form a minority government.",
+    "detailsText": "Eisenkot announced that if attempts to form a broad government do not materialize, he may advance a government based on the Change Bloc, with the support or abstention of parties not part of the coalition.",
+    "resolutionRules": "The forecast will resolve as Yes if, by December 27, 2026, a government led by Gadi Eisenkot is sworn in, with the coalition factions collectively holding fewer than 61 seats in the Knesset. Support or abstention by parties outside the coalition will not be considered as government membership."
+   }
+  }
+ ]
+}
