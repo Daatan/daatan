@@ -8,7 +8,7 @@ import { createBotLLMService } from '@/lib/llm'
 import { getPromptTemplate, fillPrompt } from '@/lib/llm/bedrock-prompts'
 import { ensureRulesDirection } from '@/lib/llm/rulesDirection'
 import { slugify, generateUniqueSlug } from '@/lib/utils/slugify'
-import { normalizeForecastTags } from '@/lib/forecast-tags'
+import { normalizeForecastTags, withIsraeliElectionsTag } from '@/lib/forecast-tags'
 import { tagConnectOrCreate } from '@/lib/services/tag'
 import { forecastBatchSchema } from '@/lib/llm/schemas'
 import {
@@ -189,7 +189,9 @@ export async function processSourcelessForecast(
     }).then(rows => rows.map(r => r.slug).filter((s): s is string => s !== null))
     const uniqueSlug = generateUniqueSlug(baseSlug, existingSlugs)
 
-    const tagEntries = await tagConnectOrCreate(forecast.tags)
+    const tagEntries = await tagConnectOrCreate(
+      withIsraeliElectionsTag(normalizeForecastTags(forecast.tags), forecast.claimText, forecast.detailsText, forecast.resolutionRules),
+    )
     const predictionCreateData = {
       authorId: bot.userId,
       claimText: forecast.claimText.slice(0, 499),
