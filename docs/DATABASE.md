@@ -251,6 +251,13 @@ before `CUTOFF` that a newer row has superseded. It keeps the newest non-empty p
 `deploy.yml` ships the script to `~/app/scripts` on prod and staging. The prod instance role
 may write the whole bucket (checked live on 2026-12-01). The script's header lists the steps.
 
+On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74) the archive goes to
+`gs://daatan-prod-backups-654644841675/archive/context-snapshot-sources/` instead (another bucket
+via `GCS_BACKUP_BUCKET`), through `gcloud storage`; everything else is the same. That bucket also
+refuses deletes for 14 days and never expires `archive/`. A restore reads only from the bucket of
+the platform it runs on, so copy `archive/` from S3 to GCS, and compare object counts and sizes,
+before the first strip or restore on GCE.
+
 **It runs daily on prod** at 10:00 UTC, midway between the 04:00 and 16:00 backups
 (`terraform/snapshot_strip_schedule.tf`, EventBridge Scheduler → SSM, since v1.93.5). The run uses
 `APPLY=1 STRIP_NOTIFY=1`, with no `VACUUM FULL`: plain `VACUUM` lets the table reuse the space
@@ -315,6 +322,7 @@ What it guarantees:
 | `STRIP_NOTIFY` | `0` | `1` (the schedule): Telegram on failure (clean) and on success (noisy), and a held lock fails instead of skipping. Credentials from `~/app/.env` |
 | `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`). Set but empty is refused, so an unfilled `RESTORE=$NAME` can't turn into a fresh strip |
 | `DB_CONTAINER` / `DB_NAME` / `S3_BACKUP_BUCKET` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` / `daatan-db-backups-staging-272007598366` |
+| `DEPLOY_PLATFORM` / `GCS_BACKUP_BUCKET` | `aws` / `daatan-prod-backups-654644841675` | `gcp` keeps the archive in GCS. Staging runs on its GCE VM since 2026-12-04, so a staging run there needs `DEPLOY_PLATFORM=gcp` and `GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675` in place of `S3_BACKUP_BUCKET`: without them it lists the production bucket, which the staging VM may not read, and stops |
 
 **The one-off backfill.** Done on 2026-12-01: 38,233 rows archived (6.74 GB) and stripped in
 3 h 39 min. `context_snapshots` went from 16 GB to 1154 MB and the database from 16 GB to
@@ -333,6 +341,9 @@ step.
 
 1. **Rehearse on staging.**
    - Turn staging on: `gh workflow run staging-up.yml -R Daatan/daatan`.
+   - Staging is the GCE VM `daatan-staging` since 2026-12-04, reached over IAP rather than SSM: swap
+     `--setenv=S3_BACKUP_BUCKET=…` below for `--setenv=DEPLOY_PLATFORM=gcp
+     --setenv=GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675` (see the table).
    - Each run uses the staging values from the table:
      `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DB_CONTAINER=daatan-postgres-staging --setenv=DB_NAME=daatan_staging --setenv=S3_BACKUP_BUCKET=daatan-db-backups-staging-272007598366 <env> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
      (`--wait --pipe` prints the output into the SSM command's own).

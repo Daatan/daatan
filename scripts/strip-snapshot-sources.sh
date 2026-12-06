@@ -14,7 +14,8 @@
 #      row per (forecast, kind, insufficient_data) by (createdAt, id), so a reader filtering on
 #      any of those still finds its newest pool; with each row's md5(oracle_snapshot);
 #   4. streams exactly those rows, as gzip JSONL, to a new object
-#      s3://$S3_BUCKET/$ARCHIVE_PREFIX/<cutoff>-<now>.jsonl.gz (never over an existing one),
+#      s3://$S3_BUCKET/$ARCHIVE_PREFIX/<cutoff>-<now>.jsonl.gz, or on GCS
+#      gs://$GCS_BUCKET/$ARCHIVE_PREFIX/<cutoff>-<now>.jsonl.gz (never over an existing one),
 #      BATCH ids per query and staging nothing on the local disk, then reads it back and checks it
 #      holds exactly those ids;
 #   5. strips exactly the listed ids, BATCH per transaction, skipping any whose blob no longer
@@ -40,6 +41,9 @@
 #
 # Runs ON the prod box as root, via SSM, like backup-db.sh. Takes the backup lock, so it never
 # overlaps a backup or a restore check (and a backup that fires meanwhile skips its slot).
+# DEPLOY_PLATFORM=gcp (the GCE VM daatan-prod, Daatan/platform#74) keeps the archive in the GCS
+# bucket GCS_BACKUP_BUCKET instead, with gcloud storage; unset, everything runs exactly as on AWS.
+# That bucket refuses deletes for 14 days and its lifecycle rule never touches archive/, as on S3.
 #
 # Daily: terraform/snapshot_strip_schedule.tf runs it at 10:00 UTC with STRIP_NOTIFY=1. Then a
 # failure posts to the clean Telegram channel, a finished run posts one line to the noisy one, and
@@ -56,9 +60,11 @@ MIN_FREE_GB="${MIN_FREE_GB:-5}"
 CUTOFF="${CUTOFF:-$(date -u -d '1 hour ago' +%Y-%m-%dT%H:%M:%SZ)}"
 RESTORE_GIVEN="${RESTORE+yes}"
 RESTORE="${RESTORE:-}"
+DEPLOY_PLATFORM="${DEPLOY_PLATFORM:-aws}"
 S3_BUCKET="${S3_BACKUP_BUCKET:-daatan-db-backups-272007598366}"
+GCS_BUCKET="${GCS_BACKUP_BUCKET:-daatan-prod-backups-654644841675}"
 ARCHIVE_PREFIX="${ARCHIVE_PREFIX:-archive/context-snapshot-sources}"
-ARCHIVE_DIR="${ARCHIVE_DIR:-}" # tests: keep the archive in this directory instead of S3
+ARCHIVE_DIR="${ARCHIVE_DIR:-}" # tests: keep the archive in this directory instead of S3 or GCS
 DB_CONTAINER="${DB_CONTAINER:-daatan-postgres}"
 DB_NAME="${DB_NAME:-daatan}"
 DB_USER="${DB_USER:-daatan}"
@@ -92,11 +98,18 @@ on_exit() {
   if [ "$rc" -ne 0 ]; then
     telegram clean "🚨 [production] Snapshot strip FAILED (exit $rc, cutoff ${CUTOFF:-?})
 $(tail -n 1 "$ERR_FILE")
-Nothing is stripped before its archive is verified; the next run takes what is left. Full output: SSM command history, comment \"Daily snapshot strip\"."
+Nothing is stripped before its archive is verified; the next run takes what is left. Full output: $LOG_HINT"
   fi
   rm -f "$ERR_FILE"
 }
+LOG_HINT="SSM command history, comment \"Daily snapshot strip\"."
+[ "$DEPLOY_PLATFORM" != gcp ] || LOG_HINT="the journal on $(hostname)."
 trap on_exit EXIT
+
+case "$DEPLOY_PLATFORM" in
+  aws | gcp) ;;
+  *) die "DEPLOY_PLATFORM must be aws or gcp, got '$DEPLOY_PLATFORM'" ;;
+esac
 
 # `RESTORE=$NAME` with an empty $NAME would otherwise run a fresh strip, not a restore.
 [ -n "$RESTORE" ] || [ -z "$RESTORE_GIVEN" ] || die "RESTORE is set but empty: give the archive object name, or unset it"
@@ -141,6 +154,14 @@ check_disk() {
 archive_exists() {
   if [ -n "$ARCHIVE_DIR" ]; then [ -e "$ARCHIVE_DIR/$1" ]; return; fi
   local n
+  if [ "$DEPLOY_PLATFORM" = gcp ]; then
+    # The same prefix match as on S3. `*` stops at `/`, and a glob that matches nothing is an
+    # empty answer with exit 0; a missing bucket or no access exits non-zero.
+    n=$(gcloud storage objects list "gs://$GCS_BUCKET/$ARCHIVE_PREFIX/$1*" --format='value(name)' | wc -l) \
+      || die "cannot list gs://$GCS_BUCKET/$ARCHIVE_PREFIX/"
+    [ "$n" != 0 ]
+    return
+  fi
   # Not `--query KeyCount`: CLI v2 auto-paginates and keeps only Contents, so it prints "None".
   n=$(aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$ARCHIVE_PREFIX/$1" --query 'length(Contents || `[]`)' --output text) \
     || die "cannot list s3://$S3_BUCKET/$ARCHIVE_PREFIX/"
@@ -149,14 +170,17 @@ archive_exists() {
 }
 archive_put() {
   if [ -n "$ARCHIVE_DIR" ]; then cat > "$ARCHIVE_DIR/$1"
+  elif [ "$DEPLOY_PLATFORM" = gcp ]; then gcloud storage cp --no-user-output-enabled - "$(archive_uri "$1")"
   else aws s3 cp --no-progress - "s3://$S3_BUCKET/$ARCHIVE_PREFIX/$1"; fi
 }
 archive_get() {
   if [ -n "$ARCHIVE_DIR" ]; then cat "$ARCHIVE_DIR/$1"
+  elif [ "$DEPLOY_PLATFORM" = gcp ]; then gcloud storage cp --no-user-output-enabled "$(archive_uri "$1")" -
   else aws s3 cp --no-progress "s3://$S3_BUCKET/$ARCHIVE_PREFIX/$1" -; fi
 }
 archive_uri() {
   if [ -n "$ARCHIVE_DIR" ]; then echo "$ARCHIVE_DIR/$1"
+  elif [ "$DEPLOY_PLATFORM" = gcp ]; then echo "gs://$GCS_BUCKET/$ARCHIVE_PREFIX/$1"
   else echo "s3://$S3_BUCKET/$ARCHIVE_PREFIX/$1"; fi
 }
 
@@ -167,11 +191,15 @@ SELECT 'context_snapshots ' || pg_size_pretty(pg_total_relation_size('context_sn
 SQL
 }
 
-# Tools and S3 access, checked in a dry run too, so the dry run proves the real run can start.
+# Tools and bucket access, checked in a dry run too, so the dry run proves the real run can start.
 for tool in docker gzip gunzip sed cut paste split sort cmp awk; do
   command -v "$tool" >/dev/null || die "$tool is not on PATH ($PATH)"
 done
-if [ -z "$ARCHIVE_DIR" ]; then
+if [ -z "$ARCHIVE_DIR" ] && [ "$DEPLOY_PLATFORM" = gcp ]; then
+  command -v gcloud >/dev/null || die "gcloud is not on PATH ($PATH)"
+  gcloud storage objects list "gs://$GCS_BUCKET/$ARCHIVE_PREFIX/*" --limit=1 --format='value(name)' >/dev/null \
+    || die "cannot list gs://$GCS_BUCKET/$ARCHIVE_PREFIX/ (VM service account, network?)"
+elif [ -z "$ARCHIVE_DIR" ]; then
   command -v aws >/dev/null || die "aws is not on PATH ($PATH)"
   aws s3api list-objects-v2 --bucket "$S3_BUCKET" --prefix "$ARCHIVE_PREFIX/" --max-items 1 >/dev/null \
     || die "cannot list s3://$S3_BUCKET/$ARCHIVE_PREFIX/ (instance role, region, network?)"

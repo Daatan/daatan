@@ -6,10 +6,12 @@ import path from 'path'
 import { gunzipSync, gzipSync } from 'zlib'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
+import { GCLOUD_STUB, RECORD_STUB } from './gcloud-stub'
 
 /**
  * scripts/strip-snapshot-sources.sh (daatan#2434) against the integration Postgres container,
- * with the archive kept in a temp dir instead of S3.
+ * with the archive kept in a temp dir instead of S3. One case runs the GCS path
+ * (DEPLOY_PLATFORM=gcp) through a gcloud stub instead.
  */
 
 const ROOT = path.resolve(__dirname, '../..')
@@ -450,5 +452,41 @@ describe('strip-snapshot-sources.sh (daatan#2434)', () => {
     } finally {
       for (const fn of triggerFunctions('20261201120000_snapshot_sources_strip_prep')) await prisma.$executeRawUnsafe(fn)
     }
+  })
+
+  it('on GCS (DEPLOY_PLATFORM=gcp), archives through gcloud and restores from there', async () => {
+    const p = await makePrediction()
+    const old = await snap(p.id, T(0), [src('a')])
+    await snap(p.id, T(1), [src('a'), src('b')])
+    const before = await blobs()
+
+    const bin = path.join(dir, 'bin')
+    mkdirSync(bin)
+    for (const [name, body] of Object.entries({ gcloud: GCLOUD_STUB, aws: RECORD_STUB('aws') })) {
+      writeFileSync(path.join(bin, name), body)
+      chmodSync(path.join(bin, name), 0o755)
+    }
+    const gcs = { DEPLOY_PLATFORM: 'gcp', ARCHIVE_DIR: '', STUB_DIR: dir, PATH: `${bin}:${process.env.PATH}` }
+
+    const { code, out } = run(gcs)
+    expect(out).toContain('stripped 1 rows; 0 skipped')
+    expect(code).toBe(0)
+    expect(hasSources((await blobs()).get(old.id))).toBe(false)
+
+    const archiveDir = path.join(dir, 'gcs/archive/context-snapshot-sources')
+    const [name, ...more] = readdirSync(archiveDir)
+    expect(more).toEqual([])
+    expect(name).toMatch(new RegExp(`^${RUN_ID}-\\d{8}T\\d{6}Z\\.jsonl\\.gz$`))
+    expect(out).toContain(`archived 1 rows to gs://daatan-prod-backups-654644841675/archive/context-snapshot-sources/${name} (verified)`)
+    const lines = gunzipSync(readFileSync(path.join(archiveDir, name))).toString('utf8').split('\n').filter(Boolean)
+    expect(lines.map((l) => JSON.parse(l).id)).toEqual([old.id])
+
+    const restore = run({ ...gcs, RESTORE: name })
+    expect(restore.out).toContain('restored 1 of 1 rows')
+    expect(restore.code).toBe(0)
+    expect(await blobs()).toEqual(before)
+
+    expect(readFileSync(path.join(dir, 'gcloud.log'), 'utf8')).not.toMatch(/(^|\n)storage rm /)
+    expect(existsSync(path.join(dir, 'aws.log'))).toBe(false)
   })
 })
