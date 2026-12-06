@@ -174,6 +174,45 @@ What else differs from staging:
   sets `ALLOW_TINY_DB_BACKUP` or a stop timer for production.
 - `deploy-on-vm.sh` checks the VM's name with the metadata server: `production` runs only on
   `daatan-prod`, `staging` only on `daatan-staging`.
+- **Scheduled host jobs.** On AWS, EventBridge runs these over SSM; here they are systemd timers.
+  `vm-bootstrap.sh production` installs the units from `infra/gcp/systemd/` through
+  `install-host-jobs.sh`:
+
+  | Timer | When (UTC) | Runs (`infra/gcp/host-job.sh`) | Mirrors |
+  |---|---|---|---|
+  | `daatan-backup.timer` | 04:00, 16:00 | `backup-db.sh`, then `verify-backup.sh` | `terraform/backup_schedule.tf` |
+  | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` | `terraform/snapshot_strip_schedule.tf` |
+  | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` | `terraform/market_sync_schedule.tf` |
+
+  - Each job runs as root with `HOME=/home/ubuntu` and `DEPLOY_PLATFORM=gcp`, from private
+    copies of the scripts, under the same time limit as its SSM command. market-sync calls
+    `https://daatan.com`, which `/etc/hosts` points at the VM, with the cron secret on stdin.
+  - A failed job (an error, or the time limit) starts `daatan-job-failed@<unit>`, which posts the
+    run's last journal lines to the clean Telegram channel. The backup and strip scripts alert
+    too, so a failure there can bring two messages. Without Telegram credentials in `.env` the
+    handler prints the alert to the journal instead.
+  - **The timers run only where production is live.** Without `/etc/daatan/gce-live` (standby,
+    rehearsal) every deploy stops and disables them: a rehearsal holds a copy of real users, and
+    a backup or strip from it would write undeletable objects to the production bucket. With the
+    marker, a deploy leaves them as they are and warns for each one that is off. **Nothing turns
+    them on but a person**, in the cutover window (platform#74, W7):
+    ```bash
+    sudo systemctl enable --now daatan-backup.timer daatan-market-sync.timer
+    # Only after archive/context-snapshot-sources/ is synced from S3 and compared (docs/DATABASE.md):
+    sudo systemctl enable --now daatan-snapshot-strip.timer
+    systemctl list-timers 'daatan-*'
+    ```
+    No timer has `Persistent=`, so enabling one never fires a catch-up run. One run by hand on
+    the live VM: `sudo systemctl start daatan-backup.service`, then
+    `journalctl -u daatan-backup.service`.
+  - **On a rehearsal VM, never start the backup or strip units by hand**: the strip unit always
+    runs with `APPLY=1`, and both write to the production bucket. To watch `OnFailure=` work
+    there, start `daatan-market-sync.service`: the rehearsal `.env` has no `BOT_RUNNER_SECRET`, so
+    it fails before `curl`, and the handler prints its alert to the journal.
+  - **Taking production back to AWS after the timers are on:** removing the marker does not stop
+    them. Run `sudo systemctl disable --now daatan-backup.timer daatan-snapshot-strip.timer
+    daatan-market-sync.timer` first, or deploy once more after the marker is gone.
+  - Staging has none of these units; `install-host-jobs.sh staging` removes any it finds.
 
 #### Which workflow run deploys what
 
@@ -279,11 +318,11 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 ### Not covered yet
 
-- Production on GCE: the snapshot strip on GCS, host timers and alerts (platform#74 steps 1c,
-  1d). Deploy and rollback are in place: with `PROD_PLATFORM=gce`, `rollback.yml` and Telegram
-  `/rollback` dispatch `deploy.yml` on the older version's tag (`docs/ROLLBACK.md`). Backup,
-  restore verification and the snapshot strip can use GCS (below), but nothing runs them on a VM
-  yet.
+- Production on GCE: monitoring and alerts beyond the host jobs' own (platform#74 step 1d), and
+  the S3 → GCS sync of the strip archive. Deploy and rollback are in place: with
+  `PROD_PLATFORM=gce`, `rollback.yml` and Telegram `/rollback` dispatch `deploy.yml` on the older
+  version's tag (`docs/ROLLBACK.md`). Backup, restore verification, the snapshot strip and the
+  market sync have systemd timers on the VM, installed off until the cutover (above).
 - Alerts.
 - DNS cutover beyond `staging` and `next`.
 - Removing the AWS SDK calls listed below.
@@ -310,7 +349,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Snapshot strip (`aws s3`) | `scripts/strip-snapshot-sources.sh` | **Done:** with `DEPLOY_PLATFORM=gcp` it keeps the archive in `gs://<GCS_BACKUP_BUCKET>/archive/context-snapshot-sources/` with `gcloud storage`; without it nothing changes. `gce-deploy` ships it to the VM. **Before its first run on GCE, sync `archive/` from S3 and compare object counts and sizes:** the archive is the only copy of what the strip removed, and a restore reads only from the platform's own bucket |
 | Operator scripts: `restore_secrets.sh` (Secrets Manager), `rollback.sh` (ECR), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
 | EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | The GCE metadata server (`Metadata-Flavor: Google`) |
-| EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | `terraform/backup_schedule.tf`, `snapshot_strip_schedule.tf`, `market_sync_schedule.tf` (prod only) | systemd timers on the VM |
+| EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | `terraform/backup_schedule.tf`, `snapshot_strip_schedule.tf`, `market_sync_schedule.tf` (prod only) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Installed off; turned on by hand in the cutover window |
 | EventBridge staging stop, 03 UTC | `terraform/staging_schedule.tf` | systemd timer, done here |
 | Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | HTTP-01 webroot, as staging already does, or a Cloud DNS plugin after the DNS move |
 

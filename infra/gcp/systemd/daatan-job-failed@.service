@@ -1,0 +1,11 @@
+# Installed by infra/gcp/install-host-jobs.sh. The host-job units name it in OnFailure=; the
+# instance is the failed unit. It has no OnFailure= of its own.
+[Unit]
+Description=Telegram alert: %i failed
+
+[Service]
+Type=oneshot
+Environment=HOME=/home/ubuntu
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+TimeoutStartSec=120
+ExecStart=/usr/bin/bash /home/ubuntu/app/infra/gcp/job-failed.sh %i

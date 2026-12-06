@@ -256,7 +256,9 @@ On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74) the archive goes to
 via `GCS_BACKUP_BUCKET`), through `gcloud storage`; everything else is the same. That bucket also
 refuses deletes for 14 days and never expires `archive/`. A restore reads only from the bucket of
 the platform it runs on, so copy `archive/` from S3 to GCS, and compare object counts and sizes,
-before the first strip or restore on GCE.
+before the first strip or restore on GCE. The daily run there is `daatan-snapshot-strip.timer`
+(10:00 UTC, the same `APPLY=1 STRIP_NOTIFY=1` run): it is installed off and turned on only after
+that sync (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
 
 **It runs daily on prod** at 10:00 UTC, midway between the 04:00 and 16:00 backups
 (`terraform/snapshot_strip_schedule.tf`, EventBridge Scheduler → SSM, since v1.93.5). The run uses

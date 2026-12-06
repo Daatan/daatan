@@ -624,8 +624,11 @@ kept, and every backup is restore-verified in a throwaway, memory-capped contain
   - Both scripts list `backups/*.sql.gz`, which matches only objects directly under `backups/`,
     so `verify-backup.sh` never restores a dump still in `incoming/`.
   - The failure alert points to the VM's journal instead of SSM.
-  - `gce-deploy` ships all three scripts to `~/app/scripts` on the VM. Nothing schedules them there
-    yet: the systemd timers come with a later step of platform#74.
+  - `gce-deploy` ships all three scripts to `~/app/scripts` on the VM. There the systemd timer
+    `daatan-backup.timer` runs backup and verify at 04:00 and 16:00 UTC, through
+    `infra/gcp/host-job.sh` with the same environment and time limit as the SSM command, and a
+    failed run alerts from its `OnFailure=` unit. The timers are off until the cutover window
+    turns them on (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
 
 ---
 
