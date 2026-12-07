@@ -48,10 +48,13 @@ const authed = withAuth(async (request: NextRequest) => {
  * blanket recompute (retro#626) instead of an A6-only remediation; `amnesty` targets the
  * one-time pre-08-05 `oracle_null_final` re-drive (daatan#1547) — the timeout-retirement
  * regime's terminal stamps, not genuine null verdicts; `text-edit` re-reads the rows read
- * before the forecast's last claim/rules edit and excludes the ones it cannot (daatan#2274).
+ * before the forecast's last claim/rules edit and excludes the ones it cannot (daatan#2274),
+ * one row per Oracul call with one estimate publish at the end; a long pool stops at a time
+ * budget (`stoppedEarly: "time_budget"`) and the next call carries on (daatan#2159).
  * Each forecast costs one Oracul
- * analysis per 15 target rows, so this is driven by hand over a reviewed list, not on a
- * schedule — the plan's human-review gate sits in front of it, not inside it.
+ * analysis per 15 target rows (per row in `text-edit`), so this is driven by hand over a
+ * reviewed list, not on a schedule — the plan's human-review gate sits in front of it, not
+ * inside it.
  *
  * Auth: an ADMIN session, OR the `x-cron-secret` (BOT_RUNNER_SECRET) header — same
  * pattern as the retry route.

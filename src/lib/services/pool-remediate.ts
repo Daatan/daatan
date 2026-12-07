@@ -9,6 +9,7 @@ import {
   TEXT_EDIT_GRACE_MS,
 } from '@/lib/services/evidence-pool'
 import { refreshOracleSnapshot, type SuppliedArticle } from '@/lib/services/oracle-backfill'
+import { republishForecasts } from '@/lib/services/forecast-republish'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('pool-remediate')
@@ -95,9 +96,67 @@ export function amnestyWhere(): Prisma.EvidencePoolArticleWhereInput {
  * stays null, so the next push of the same URL versions it and gets a current reading.
  * A batch that got no answer at all (Oracul down, thrown) keeps its readings and stops
  * that forecast, so an outage cannot empty a pool; its rows stay stale for the next run.
+ * So does a row the Oracul came back on without judging it — a timeout or an error on its side
+ * is not a verdict ({@link isOraculVerdict}, daatan#2159).
  * Apply is refused until the in-flight grace after the edit has passed (`applyAfter`).
+ *
+ * Rows go to the Oracul one per call ({@link TEXT_EDIT_BATCH_SIZE}) and only the pool is
+ * written per call; the estimate is published once, at the end of the run.
  */
 export const TEXT_EDIT_TARGET = 'text-edit' as const
+
+/**
+ * `text-edit` sends ONE article per Oracul call (daatan#2159). In a multi-article request
+ * retro's `CacheWriteCoordinator` holds every extraction until the first one finishes, and
+ * that wait counts against each article's own 35 s timeout, so the rest get ~35 s minus the
+ * first extraction: on 2026-12-07 that was 23 s, and 29 of 30 articles timed out. A
+ * single-article request skips the coordinator. On the Oracul's log for 12-05..12-07, 0 of
+ * 1,378 single-article requests reached the 35 s wall, against 12.6% at 2 articles and 36% at 5.
+ */
+export const TEXT_EDIT_BATCH_SIZE = 1
+
+/** `text-edit` starts no new call after this long, so one remediation call fits its caller's
+ *  window (a call takes ~15 s). The rows not reached keep their reading and their hash and stay
+ *  stale, so calling again carries on where this one stopped. */
+export const TEXT_EDIT_TIME_BUDGET_MS = 40 * 60_000
+
+/** Consecutive `text-edit` calls that came back without a verdict (no answer, a timeout, an
+ *  error on the Oracul's side) after which the run stops: an Oracul that cannot read one
+ *  article will not read the next, and every try still pays for a gate call. */
+export const TEXT_EDIT_MAX_UNANSWERED_STREAK = 3
+
+/** Per-article outcomes in the Oracul's `outcome_counts` (retro `forecaster.py`: the per-article
+ *  timings, plus the null run's aggregate labels) that judge the article under the claim's
+ *  current text. */
+const VERDICT_OUTCOMES = new Set([
+  'ok',
+  'gate_rejected',
+  'low_relevance',
+  'subject_absent',
+  'no_predictions',
+  'jev_gated',
+  'no_matching_antecedent',
+  'all_low_relevance',
+  'zero_weight_pool',
+  'low_evidence_mass',
+])
+/** Outcomes that say nothing about the article: the Oracul never finished with it. They arrive
+ *  as an ordinary abstention (`insufficient_data`), so the failure class cannot tell them apart. */
+const NOT_A_VERDICT_OUTCOMES = new Set(['timeout', 'gate_error', 'extract_error', 'unhandled_error', 'empty_text', 'unknown'])
+
+/**
+ * True when the Oracul's per-article histogram shows it JUDGED what it was sent: at least one
+ * verdict outcome and no outcome that means it never finished an article. Anything else — no
+ * histogram (a transport failure, an older retro), a timeout, an extractor/gate error, a label
+ * this list does not know — is not a verdict, so the `text-edit` scope keeps the row's reading
+ * rather than excluding it on an outage. Positive identification only: a Vertex outage comes back
+ * as HTTP 200 with `extract_error`, and must not empty a pool one row at a time.
+ */
+export function isOraculVerdict(counts: Record<string, number> | undefined): boolean {
+  if (!counts) return false
+  const seen = Object.keys(counts).filter((k) => counts[k] > 0)
+  return seen.some((k) => VERDICT_OUTCOMES.has(k)) && !seen.some((k) => NOT_A_VERDICT_OUTCOMES.has(k))
+}
 
 export type RemediationTarget = Prisma.EvidencePoolArticleWhereInput | typeof TEXT_EDIT_TARGET
 
@@ -113,7 +172,8 @@ export interface RemediationForecast {
   textChangedAt: Date | null
   /** Rows matching {@link remediableWhere} — what this run re-extracts. */
   targetRows: number
-  /** Oracul calls: one per DEFAULT_MAX_ARTICLES-row batch. */
+  /** Oracul calls: one per batch — DEFAULT_MAX_ARTICLES rows, or one row in the `text-edit`
+   *  scope ({@link TEXT_EDIT_BATCH_SIZE}). */
   batches: number
   /** Usable pool size before/after — the gauge for rows the gatekeeper drops on re-extraction. */
   poolBefore: number
@@ -140,6 +200,19 @@ export interface RemediationForecast {
    *  in-flight grace after the edit still counts as stale ({@link TEXT_EDIT_GRACE_MS}), so a
    *  re-read done then would never clear. Null on the other scopes. */
   applyAfter: Date | null
+  /** `text-edit` scope only: articles the Oracul reported as timed out. Their rows keep
+   *  their previous reading, stay stale, and the next run retries them (daatan#2159). */
+  timedOut: number
+  /** `text-edit` scope only: why the run stopped before its last row, or null when it got
+   *  there. `unanswered` = {@link TEXT_EDIT_MAX_UNANSWERED_STREAK} calls in a row came back
+   *  without a verdict; `time_budget` = {@link TEXT_EDIT_TIME_BUDGET_MS} spent. The rows not
+   *  reached are still stale, so running it again carries on. */
+  stoppedEarly: 'unanswered' | 'time_budget' | null
+  /** `text-edit` scope only: the run's one estimate publish, after the last call — the
+   *  re-publish status (`ok`/`unchanged`) or its failure reason (`not_active` on a forecast
+   *  no longer ACTIVE: its pool is re-read, no estimate is written). Null when the pool did
+   *  not change. */
+  republished: string | null
 }
 
 /** Row shape {@link remediatePool} reads for a target row — the parent of any new head. */
@@ -251,6 +324,9 @@ export async function remediatePool(
   target: RemediationTarget = remediableWhere(),
 ): Promise<RemediationResult> {
   const textEdit = target === TEXT_EDIT_TARGET
+  const batchSize = textEdit ? TEXT_EDIT_BATCH_SIZE : DEFAULT_MAX_ARTICLES
+  // Per call, not per forecast: the budget exists so ONE call fits its caller's window.
+  const startedAt = Date.now()
   const preds = await prisma.prediction.findMany({
     where: { id: { in: predictionIds } },
     select: {
@@ -283,7 +359,7 @@ export async function remediatePool(
       claimText: p.claimText,
       textChangedAt: p.textChangedAt,
       targetRows: targetRows.length,
-      batches: Math.ceil(rows.length / DEFAULT_MAX_ARTICLES),
+      batches: Math.ceil(rows.length / batchSize),
       poolBefore: await prisma.evidencePoolArticle.count({ where: { predictionId: p.id, ...USABLE_POOL_ROW_WHERE } }),
       poolAfter: null,
       confidenceBefore: p.confidence,
@@ -296,6 +372,9 @@ export async function remediatePool(
       restored: 0,
       excluded: 0,
       applyAfter: textEdit && p.textChangedAt ? new Date(p.textChangedAt.getTime() + TEXT_EDIT_GRACE_MS) : null,
+      timedOut: 0,
+      stoppedEarly: null,
+      republished: null,
     }
     forecasts.push(f)
     if (!apply || targetRows.length === 0 || (f.applyAfter && f.applyAfter.getTime() > Date.now())) continue
@@ -308,8 +387,13 @@ export async function remediatePool(
       f.excluded += count
     }
 
-    for (let i = 0; i < rows.length; i += DEFAULT_MAX_ARTICLES) {
-      const chunk = rows.slice(i, i + DEFAULT_MAX_ARTICLES)
+    let unansweredStreak = 0
+    for (let i = 0; i < rows.length; i += batchSize) {
+      if (textEdit && Date.now() - startedAt > TEXT_EDIT_TIME_BUDGET_MS) {
+        f.stoppedEarly = 'time_budget'
+        break
+      }
+      const chunk = rows.slice(i, i + batchSize)
       // Per batch rather than all up front: an aborted run then leaves the rows it
       // never reached with their hashes intact, so the next organic push of those
       // URLs still de-duplicates instead of versioning on unchanged content.
@@ -323,26 +407,40 @@ export async function remediatePool(
           : [],
       )
       let threw = false
-      let batchDown = false
+      // text-edit: the Oracul judged this batch's rows (or the claim gate refused them), so a
+      // row it did not re-read gets no say under the new text. Otherwise — no answer, a timeout,
+      // an error on its side — the rows keep their reading and stay stale for the next run.
+      let judged = false
+      let answered = false
+      let timeouts = 0
       try {
-        const r = await refreshOracleSnapshot(p, { articles, origin: 'remediate', reask: true })
+        // text-edit writes only the pool per call and publishes once after the loop: a
+        // snapshot per one-article call would write the whole ~720 KB source roster each time.
+        const r = await refreshOracleSnapshot(
+          p,
+          textEdit ? { articles, origin: 'remediate', poolOnly: true } : { articles, origin: 'remediate', reask: true },
+        )
+        if (r.status === 'ok' || r.status === 'no-oracle') timeouts = r.outcomeCounts?.timeout ?? 0
         if (r.status === 'ok') f.ok++
         else if (r.status === 'unchanged') f.unchanged++
         else if (r.status === 'insufficient') f.insufficient++
-        else {
-          f.noOracul++
-          batchDown = true
-        }
+        else f.noOracul++
+        judged =
+          r.status === 'unchanged' ||
+          r.status === 'insufficient' ||
+          ((r.status === 'ok' || r.status === 'no-oracle') && isOraculVerdict(r.outcomeCounts))
+        answered = r.status === 'ok' || judged
       } catch (err) {
         threw = true
-        batchDown = true
         f.failed++
         log.warn({ predictionId: p.id, batch: i / DEFAULT_MAX_ARTICLES, err }, 'pool-remediate.batch_failed')
       }
-      // text-edit excludes what a WORKING batch did not re-read; a batch that never got an
-      // answer (Oracul down, thrown) says nothing about its rows, so they keep their reading
-      // and stay stale for the next run — an outage must not empty the pool.
-      const excludeLeftovers = textEdit && !batchDown
+      if (textEdit) f.timedOut += timeouts
+      // text-edit excludes what a batch the Oracul JUDGED did not re-read. A batch that got no
+      // verdict (Oracul down, thrown, a timeout or an error on its side) says nothing about its
+      // rows — the response does not say which article timed out — so they keep their reading
+      // and stay stale for the next run: an outage must not empty the pool (daatan#2159).
+      const excludeLeftovers = textEdit && judged
       // A batch that threw never reached the claim release, so its heads may still be PENDING.
       const restored = await restoreUnfinishedHeads(chunk, threw ? ['FAILED', 'PENDING'] : ['FAILED'], {
         asExcluded: excludeLeftovers,
@@ -368,7 +466,24 @@ export async function remediatePool(
           'event=pool_remediate_restored — re-extraction did not finish for these rows; previous readings kept (daatan#2159)',
         )
       }
-      if (textEdit && batchDown) break
+      unansweredStreak = answered ? 0 : unansweredStreak + 1
+      if (textEdit && unansweredStreak >= TEXT_EDIT_MAX_UNANSWERED_STREAK) {
+        f.stoppedEarly = 'unanswered'
+        break
+      }
+    }
+
+    // text-edit published nothing per call (poolOnly), so publish the re-read pool once.
+    // republishForecasts writes only for an ACTIVE forecast: one no longer ACTIVE gets its
+    // pool re-read but no new estimate.
+    if (textEdit && (f.ok > 0 || f.excluded > 0)) {
+      try {
+        const one = (await republishForecasts([p.id], true)).forecasts[0]
+        f.republished = one ? (one.status === 'failed' ? (one.reason ?? 'failed') : one.status) : null
+      } catch (err) {
+        log.warn({ predictionId: p.id, err }, 'pool-remediate.republish_failed')
+        f.republished = 'error'
+      }
     }
 
     f.poolAfter = await prisma.evidencePoolArticle.count({ where: { predictionId: p.id, ...USABLE_POOL_ROW_WHERE } })
