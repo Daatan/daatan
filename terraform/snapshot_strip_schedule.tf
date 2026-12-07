@@ -53,7 +53,10 @@ locals {
 resource "aws_scheduler_schedule" "snapshot_strip" {
   name        = "daatan-prod-snapshot-strip"
   description = "Daily archive + strip of superseded context_snapshots pools via SSM at 10:00 UTC (daatan#2434)"
-  state       = "ENABLED"
+  # DISABLED since the GCE cutover (Daatan/platform#74): prod runs on the GCE VM, where
+  # the systemd timer daatan-snapshot-strip.timer (infra/gcp/systemd) does this job. Switched off by
+  # hand in the window (W1); this line makes the code agree. Rollback to EC2: ENABLED.
+  state = "DISABLED"
 
   schedule_expression          = "cron(0 10 * * ? *)"
   schedule_expression_timezone = "UTC"

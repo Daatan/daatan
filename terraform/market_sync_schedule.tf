@@ -27,7 +27,10 @@
 resource "aws_scheduler_schedule" "external_market_sync" {
   name        = "daatan-prod-external-market-sync"
   description = "Hourly linked Polymarket/Kalshi price sync via SSM curl to /api/cron/external-market-sync (#2325)"
-  state       = "ENABLED"
+  # DISABLED since the GCE cutover (Daatan/platform#74): prod runs on the GCE VM, where
+  # the systemd timer daatan-market-sync.timer (infra/gcp/systemd) does this job. Switched off by
+  # hand in the window (W1); this line makes the code agree. Rollback to EC2: ENABLED.
+  state = "DISABLED"
 
   schedule_expression          = "cron(47 * * * ? *)"
   schedule_expression_timezone = "UTC"
