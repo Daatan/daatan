@@ -273,7 +273,7 @@ printf '%s' "\${CURL_HTTP:-200}"
     const posts = () =>
       readFileSync(join(dir, 'curl.log'), 'utf8')
         .split('\n')
-        .filter((l) => l.startsWith('https://api.telegram.org')).length
+        .filter((l) => l === 'https://api.telegram.org/bottok/sendMessage').length
     fire(dir, 'daatan-health-check.service', { CURL_HTTP: '400' })
     fire(dir, 'daatan-health-check.service')
     expect(posts()).toBe(2)
