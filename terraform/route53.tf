@@ -9,13 +9,25 @@ data "aws_route53_zone" "main" {
 # ====================================================================
 # PRODUCTION DOMAIN RECORDS (daatan.com)
 # ====================================================================
-# Root domain A record pointing to production instance
+# The apex, `prod`, `api` and `elections` all answer with local.prod_ip. Today that is the AWS prod
+# box's EIP (aws_eip.production, 3.126.238.216). At the prod cutover (Daatan/platform#74, step W5)
+# a separate PR changes this one value to the GCE VM daatan-prod's reserved static address,
+# 35.198.68.225 (`daatan-prod-ip` in Daatan/platform's gcp module), and is applied with -target on
+# these four records. Keep the value literal, as for staging below, so that the flip is a one-line
+# diff and no other change to this file can move prod DNS. Daatan/platform's Cloud DNS copy
+# (gcp/dns.tf) must carry the same value and TTLs.
+locals {
+  prod_ip = "3.126.238.216"
+}
+
+# Root domain A record pointing to production. TTL 60 (was 300) so the cutover and any rollback
+# take effect within a minute.
 resource "aws_route53_record" "root" {
   zone_id = data.aws_route53_zone.main.zone_id
   name    = var.domain_name
   type    = "A"
-  ttl     = 300
-  records = [aws_eip.production.public_ip]
+  ttl     = 60
+  records = [local.prod_ip]
 }
 
 # Legacy prod subdomain A record, same target as the root domain. Live in Route53
@@ -27,28 +39,28 @@ resource "aws_route53_record" "prod" {
   name    = "prod.${var.domain_name}"
   type    = "A"
   ttl     = 60
-  records = [aws_eip.production.public_ip]
+  records = [local.prod_ip]
 }
 
-# API subdomain pointing to production instance
+# API subdomain pointing to production. Mark 12-06: it moves with the apex as it is, with no
+# certificate (HTTP redirects; HTTPS was already broken). TTL 60 (was 300).
 resource "aws_route53_record" "api" {
   zone_id = data.aws_route53_zone.main.zone_id
   name    = "api.${var.domain_name}"
   type    = "A"
-  ttl     = 300
-  records = [aws_eip.production.public_ip]
+  ttl     = 60
+  records = [local.prod_ip]
 }
 
-# Elections subdomain (elections.daatan.com) → production instance. Served by the
-# same app; src/middleware.ts host-routes it to the /elections section. TLS is the
-# daatan.com cert expanded to include this SAN (certbot --expand); nginx server
-# block in infra/nginx/nginx-prod-ssl.conf.
+# Elections subdomain (elections.daatan.com) → production. TTL 60 (was 300). Served by the
+# elections container (Daatan/elections) behind the same daatan-nginx, with its own certificate;
+# nginx server block in infra/nginx/nginx-prod-ssl.conf.
 resource "aws_route53_record" "elections" {
   zone_id = data.aws_route53_zone.main.zone_id
   name    = "elections.${var.domain_name}"
   type    = "A"
-  ttl     = 300
-  records = [aws_eip.production.public_ip]
+  ttl     = 60
+  records = [local.prod_ip]
 }
 
 # WWW CNAME pointing to root
