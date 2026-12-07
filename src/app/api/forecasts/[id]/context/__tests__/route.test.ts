@@ -418,6 +418,7 @@ describe('POST /api/forecasts/[id]/context', () => {
         'pred-1',
         ['https://a.com/1', 'https://b.com/2'],
         'oracle_omitted',
+        undefined,
       )
       const poolOrder = vi.mocked(addArticlesToPool).mock.invocationCallOrder[0]
       const releaseOrder = vi.mocked(failClaimedArticles).mock.invocationCallOrder[0]
@@ -436,6 +437,7 @@ describe('POST /api/forecasts/[id]/context', () => {
         'pred-1',
         ['https://a.com/1', 'https://b.com/2'],
         'oracle_timeout',
+        undefined,
       )
       expect(addArticlesToPool).not.toHaveBeenCalled()
       expect(guessChances).toHaveBeenCalledTimes(1)
@@ -451,7 +453,7 @@ describe('POST /api/forecasts/[id]/context', () => {
         await collectDoneEvent(await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) }))
 
         expect(guessChances).not.toHaveBeenCalled()
-        expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://a.com/1', 'https://b.com/2'], 'oracle_timeout')
+        expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://a.com/1', 'https://b.com/2'], 'oracle_timeout', undefined)
         expect(saveContextUpdate).toHaveBeenCalledWith(expect.objectContaining({
           externalProbability: null,
           insufficientData: false,
@@ -492,6 +494,7 @@ describe('POST /api/forecasts/[id]/context', () => {
         'pred-1',
         ['https://a.com/1', 'https://b.com/2'],
         'oracle_abstain',
+        undefined,
       )
       expect(addArticlesToPool).not.toHaveBeenCalled()
       expect(guessChances).not.toHaveBeenCalled()
@@ -507,7 +510,7 @@ describe('POST /api/forecasts/[id]/context', () => {
 
       await collectDoneEvent(await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) }))
 
-      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://b.com/2'], 'oracle_null')
+      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://b.com/2'], 'oracle_null', undefined)
     })
   })
 })

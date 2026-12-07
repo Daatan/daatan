@@ -1981,6 +1981,25 @@ describe('failClaimedArticles', () => {
     expect(updateMany).not.toHaveBeenCalled()
   })
 
+  // daatan#2485: a run whose histogram shows an article the Oracul never finished must not
+  // stamp its leftovers terminal — the timed-out article is among them.
+  it.each([
+    ['oracle_omitted', { ok: 2, timeout: 1 }, 'oracle_unfinished'],
+    ['oracle_omitted', { ok: 2, extract_error: 1 }, 'oracle_unfinished'],
+    ['oracle_abstain', { gate_rejected: 1, timeout: 1 }, 'oracle_unfinished'],
+    ['oracle_omitted', { ok: 2, gate_rejected: 1 }, 'oracle_omitted'],
+    ['oracle_omitted', null, 'oracle_omitted'],
+    ['oracle_omitted', undefined, 'oracle_omitted'],
+    ['oracle_timeout', { timeout: 3 }, 'oracle_timeout'],
+    ['oracle_http', { extract_error: 1 }, 'oracle_http'],
+  ])('%s with %j → %s', async (reason, counts, stamped) => {
+    updateMany.mockResolvedValue({ count: 1 })
+    await failClaimedArticles('pred-1', ['https://a.com/1'], reason, counts)
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: { status: 'FAILED', statusReason: stamped } }),
+    )
+  })
+
   it('never throws when the update itself fails', async () => {
     updateMany.mockRejectedValue(new Error('db down'))
     await expect(failClaimedArticles('pred-1', ['https://a.com/1'], 'extractor_error')).resolves.toBeUndefined()

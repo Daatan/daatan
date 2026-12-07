@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { DEFAULT_MAX_ARTICLES, ORACLE_NULL_REASONS, ATTRIBUTABLE_NULL_REASONS } from '@/lib/services/oracle'
 import { TERMINAL_POOL_REASONS } from '@/lib/services/evidence-pool'
 import { refreshOracleSnapshot, type SuppliedArticle } from '@/lib/services/oracle-backfill'
+import { hasUnfinishedArticles } from '@/lib/services/oracle-outcomes'
 import { createLogger } from '@/lib/logger'
 import { evidenceEligibleWhere } from '@/lib/services/evidence-eligibility'
 
@@ -154,7 +155,13 @@ export async function retryPoolExtractions(limit: number): Promise<RetrySweepRes
         // calls behind them were client-side errors at exactly 12,001 ms (daatan#1253).
         // `oracle_null_final` is terminal in TERMINAL_POOL_REASONS, so that loss is
         // silent and unrecoverable by the sweep.
-        const attributable = r.status === 'no-oracle' && !!r.failureClass && ATTRIBUTABLE_NULL_REASONS.includes(r.failureClass)
+        // And not when the run itself left an article unfinished (daatan#2485): its rows came
+        // back `oracle_unfinished`, so this run was not a verdict on all of them either.
+        const attributable =
+          r.status === 'no-oracle' &&
+          !!r.failureClass &&
+          ATTRIBUTABLE_NULL_REASONS.includes(r.failureClass) &&
+          !hasUnfinishedArticles(r.outcomeCounts)
         if (attributable && secondStrike.length > 0) {
           const { count } = await prisma.evidencePoolArticle.updateMany({
             // Guarded on FAILED + a null-family reason so a row a concurrent push just
