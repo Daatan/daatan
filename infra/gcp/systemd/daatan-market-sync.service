@@ -1,0 +1,13 @@
+# Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
+# Mirrors terraform/market_sync_schedule.tf: GET /api/cron/external-market-sync with the cron secret.
+[Unit]
+Description=daatan linked Polymarket/Kalshi price sync
+OnFailure=daatan-job-failed@%n.service
+
+[Service]
+Type=oneshot
+Environment=HOME=/home/ubuntu
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+# curl itself stops after 120 s.
+TimeoutStartSec=300
+ExecStart=/usr/bin/bash /home/ubuntu/app/infra/gcp/host-job.sh market-sync

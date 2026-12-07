@@ -1,8 +1,9 @@
 #!/bin/bash
 # Prepare a Google Compute Engine VM to run the daatan stack (Daatan/platform#71).
 #
-# Idempotent: infra/gcp/deploy-on-vm.sh runs it at the start of every deploy, and it is safe
-# as a GCE startup-script too. Run as root.
+# Idempotent: infra/gcp/deploy-on-vm.sh runs it at the start of every deploy. Run as root, from
+# the unpacked deploy files: it runs install-host-jobs.sh from its own directory, so it cannot
+# run alone (as a GCE startup-script, say).
 #
 #   sudo bash infra/gcp/vm-bootstrap.sh staging|production
 #   sudo REQUIRE_REAL_CERTS=1 bash infra/gcp/vm-bootstrap.sh production   # the live box (platform#74)
@@ -18,6 +19,8 @@
 #   - a self-signed placeholder certificate for each hostname with no certificate yet, so
 #     nginx can start, trusted by this host only (CA:FALSE, so it cannot sign anything else).
 #     Once a real (not self-signed) certificate is at that path, the trust entry is dropped;
+#   - production only: the systemd timers for backup, snapshot strip and market sync
+#     (install-host-jobs.sh), stopped unless /etc/daatan/gce-live says production runs here;
 #   - staging only: the nightly 03:00 UTC power-off that EventBridge does for AWS staging
 #     (terraform/staging_schedule.tf). A guest power-off stops a GCE instance (TERMINATED).
 #     Production never powers off: the timer is removed if a staging-style run left one there.
@@ -157,6 +160,9 @@ if [ "${#CERT_PROBLEMS[@]}" -gt 0 ]; then
     exit 1
 fi
 [ "$REQUIRE_REAL_CERTS" = 0 ] || echo "   ✅ certificates: real, valid 7+ days, cover ${DOMAINS[*]}"
+
+# ── Scheduled host jobs (production only; off unless /etc/daatan/gce-live) ──────
+bash "$(dirname "${BASH_SOURCE[0]}")/install-host-jobs.sh" "$ENVIRONMENT"
 
 # ── Nightly power-off (staging only) ───────────────────────────────────────────
 if [ "$ENVIRONMENT" != staging ]; then

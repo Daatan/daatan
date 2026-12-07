@@ -1,0 +1,16 @@
+# Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
+# Mirrors terraform/backup_schedule.tf: backup-db.sh, then verify-backup.sh, on GCS.
+[Unit]
+Description=daatan DB backup to GCS and restore verification
+OnFailure=daatan-job-failed@%n.service
+
+[Service]
+Type=oneshot
+# HOME: the scripts read the Telegram credentials from ~/app/.env. PATH: gcloud is a snap.
+Environment=HOME=/home/ubuntu
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+# The SSM limit on AWS. JOB_TIMEOUT must equal TimeoutStartSec: verify-backup.sh stops its
+# restore 60 s before it (VERIFY_DEADLINE) instead of being killed mid-restore.
+TimeoutStartSec=7200
+Environment=JOB_TIMEOUT=7200
+ExecStart=/usr/bin/bash /home/ubuntu/app/infra/gcp/host-job.sh backup

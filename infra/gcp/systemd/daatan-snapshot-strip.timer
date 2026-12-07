@@ -1,0 +1,11 @@
+# Installed by infra/gcp/install-host-jobs.sh; enabled by hand once production runs here, and only
+# after archive/context-snapshot-sources/ is synced from S3 and checked (docs/DATABASE.md).
+[Unit]
+Description=daatan snapshot strip at 10:00 UTC
+
+[Timer]
+# No Persistent=: enabling the timer must not fire a catch-up run at once.
+OnCalendar=*-*-* 10:00:00 UTC
+
+[Install]
+WantedBy=timers.target
