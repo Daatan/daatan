@@ -24,6 +24,7 @@ import {
   reportTranslationVerification,
   translatePredictionToAllLocales,
   sourceHash,
+  hasNonLatinScript,
   TRANSLATABLE_FIELDS,
   type NormalizedForecast,
 } from '@/lib/services/translation'
@@ -817,32 +818,83 @@ async function reopenPending(tx: Prisma.TransactionClient, id: string) {
   await tx.prediction.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'ACTIVE' } })
 }
 
-/** Direct write: the submitted text IS the canonical (English-authored forecasts, or
- *  an admin editing in English). Translations are dropped so display re-translates. */
-async function directUpdateForecast(id: string, data: UpdateForecastData, reopen = false) {
-  const translatableFieldsChanged =
-    data.claimText || data.detailsText !== undefined || data.resolutionRules !== undefined
-  if (translatableFieldsChanged) {
-    await prisma.predictionTranslation.deleteMany({ where: { predictionId: id } })
-  }
+type TextField = (typeof TRANSLATABLE_FIELDS)[number]
+type StoredText = Record<TextField, string | null>
+
+const sameText = (a: string | null | undefined, b: string | null | undefined) => (a ?? '').trim() === (b ?? '').trim()
+
+/**
+ * The text fields a PATCH really changes. The edit form sends every field on every save,
+ * so a field equal to the stored English, or to the author's current original, is not an
+ * edit: re-translating it would rewrite the English and every translation row (daatan#2473).
+ */
+function changedTextFields(
+  data: UpdateForecastData,
+  english: StoredText,
+  original: Partial<Record<TextField, string>> = {},
+): TextField[] {
+  return TRANSLATABLE_FIELDS.filter((f) => {
+    const submitted = data[f]
+    if (submitted === undefined) return false
+    return !sameText(submitted, english[f]) && !(original[f] !== undefined && sameText(submitted, original[f]))
+  })
+}
+
+/** The translation rows an edit invalidates: the changed fields', and on a claim change the
+ *  headline's too, since the headline is regenerated from the new claim. */
+const rowsToDrop = (changed: TextField[]): string[] =>
+  changed.includes('claimText') ? [...changed, 'headline', 'displayHeadline'] : changed
+
+async function replaceOptions(tx: Prisma.TransactionClient, id: string, options: string[] | undefined) {
+  if (!options) return
+  await tx.predictionOption.deleteMany({ where: { predictionId: id } })
+  await tx.predictionOption.createMany({
+    data: options.map((text, index) => ({ predictionId: id, text, displayOrder: index })),
+  })
+}
+
+/** Rebuild what describes the old claim. Both embedding backfills select on `embedding IS
+ *  NULL`, so a vector left describing the old wording is never revisited (#1368). */
+async function refreshForNewClaim(id: string, claimText: string) {
+  await embedAndStoreForecast(id, claimText).catch((err) => log.error({ err, id }, 'embed failed after a claim edit'))
+  generateAndStoreHeadline(id, claimText).catch((err) => log.error({ err, id }, 'headline failed after a claim edit'))
+}
+
+/**
+ * When the claim went to the translator only as context, its fresh translation is thrown
+ * away, so a check finding that quotes only that translation is not about the saved text.
+ */
+function aboutSavedFields(norm: NormalizedForecast, saved: TextField[]): NormalizedForecast {
+  const v = norm.verification
+  if (!v || saved.includes('claimText')) return norm
+  const inSaved = (quote: string) => saved.some((f) => (norm.english[f] ?? '').includes(quote))
+  const problems = v.problems.filter((p) => inSaved(p.english) || !norm.english.claimText.includes(p.english))
+  if (problems.length === v.problems.length) return norm
+  const status = v.status === 'mismatch' && problems.length === 0 ? 'ok' : v.status
+  return { ...norm, verification: { ...v, status, problems } }
+}
+
+/** Direct write: the submitted text IS the canonical (an English-authored forecast, or an
+ *  edit that changes no text). Only the changed fields' translations are dropped. */
+async function directUpdateForecast(id: string, data: UpdateForecastData, english: StoredText, reopen = false) {
+  const changed = changedTextFields(data, english)
+  const claimChanged = changed.includes('claimText')
 
   const result = await prisma.$transaction(async (tx) => {
-    if (data.options) {
-      await tx.predictionOption.deleteMany({ where: { predictionId: id } })
-      await tx.predictionOption.createMany({
-        data: data.options.map((text, index) => ({ predictionId: id, text, displayOrder: index })),
-      })
+    await replaceOptions(tx, id, data.options)
+    if (changed.length) {
+      await tx.predictionTranslation.deleteMany({ where: { predictionId: id, fieldName: { in: rowsToDrop(changed) } } })
     }
     if (reopen) await reopenPending(tx, id)
 
     return tx.prediction.update({
       where: { id },
       data: {
-        claimText: data.claimText,
+        claimText: claimChanged ? data.claimText : undefined,
         // The old headline describes the old claim; clear it until the new one lands.
-        headline: data.claimText ? null : undefined,
-        detailsText: data.detailsText,
-        resolutionRules: data.resolutionRules,
+        headline: claimChanged ? null : undefined,
+        detailsText: changed.includes('detailsText') ? data.detailsText : undefined,
+        resolutionRules: changed.includes('resolutionRules') ? data.resolutionRules : undefined,
         resolveByDatetime: data.resolveByDatetime ? new Date(data.resolveByDatetime) : undefined,
         isPublic: data.isPublic,
       },
@@ -850,81 +902,120 @@ async function directUpdateForecast(id: string, data: UpdateForecastData, reopen
     })
   })
 
-  // Both backfills select on `embedding IS NULL`, so a vector left describing the old
-  // wording is never revisited — it has to be rebuilt here or it drifts permanently.
-  if (data.claimText) {
-    await embedAndStoreForecast(id, data.claimText).catch((err) =>
-      log.error({ err, id }, 'embed failed during English edit'),
-    )
-    generateAndStoreHeadline(id, data.claimText).catch((err) =>
-      log.error({ err, id }, 'headline failed during English edit'),
-    )
-  }
-
+  if (claimChanged && data.claimText) await refreshForNewClaim(id, data.claimText)
   return result
 }
 
 /**
- * The author edited a non-English forecast in its original language. Re-derive the
- * English canonical (claimText/detailsText/resolutionRules), re-seed the
- * original-language translation with the author's exact text, and re-embed — while
- * KEEPING the slug/URL stable. Other locales re-translate lazily on display.
+ * An edit of a non-English forecast, whose form shows the author's original text. Per
+ * changed field (daatan#2473):
+ * - original-script text: translated to English, and the original row re-seeded with it;
+ * - Latin text: the new English as written, and the field's original row dropped;
+ * - empty: the field is cleared.
+ * Unchanged fields keep their English and every translation row, and a field missing from
+ * the payload is never cleared. Slug and `originalLanguage` stay as they are.
  */
 async function saveOriginalLanguageEdit(
   id: string,
   lang: string,
   data: UpdateForecastData,
-  norm: Awaited<ReturnType<typeof normalizeForecastToEnglish>>,
+  english: StoredText,
   reopen = false,
 ) {
-  const seedRows = TRANSLATABLE_FIELDS.flatMap((field) => {
-    const original = norm.original[field]
-    const english = norm.english[field]
-    return original && english
-      ? [{ predictionId: id, fieldName: field, language: lang, translatedText: original, sourceHash: sourceHash(english) }]
-      : []
+  const rows = await prisma.predictionTranslation.findMany({
+    where: { predictionId: id, language: lang, fieldName: { in: [...TRANSLATABLE_FIELDS] } },
+    select: { fieldName: true, translatedText: true, sourceHash: true },
   })
+  // Only a row made from the current English is the author's text as it stands.
+  const original: Partial<Record<TextField, string>> = {}
+  for (const r of rows) {
+    const f = r.fieldName as TextField
+    const en = english[f]
+    if (en && r.sourceHash === sourceHash(en)) original[f] = r.translatedText
+  }
 
+  const changed = changedTextFields(data, english, original)
+  if (changed.length === 0) {
+    return directUpdateForecast(
+      id,
+      { ...data, claimText: undefined, detailsText: undefined, resolutionRules: undefined },
+      english,
+      reopen,
+    )
+  }
+
+  const submitted = (f: TextField) => (data[f] ?? '').trim()
+  const toTranslate = changed.filter((f) => submitted(f) && hasNonLatinScript(submitted(f)))
+  const newEnglish: Partial<StoredText> = {}
+  for (const f of changed) if (!toTranslate.includes(f)) newEnglish[f] = submitted(f) || null
+
+  let norm: NormalizedForecast | undefined
+  const seeded: TextField[] = []
+  if (toTranslate.length) {
+    // The claim always goes along: it is the context the other fields are translated in.
+    norm = await normalizeForecastToEnglish({
+      claimText: toTranslate.includes('claimText') ? submitted('claimText') : (original.claimText ?? english.claimText ?? ''),
+      detailsText: toTranslate.includes('detailsText') ? submitted('detailsText') : null,
+      resolutionRules: toTranslate.includes('resolutionRules') ? submitted('resolutionRules') : null,
+    })
+    if (norm.language === null) throw new ForecastTranslationUnavailableError()
+    for (const f of toTranslate) {
+      // A detector that answers "English" leaves nothing to keep as an original.
+      newEnglish[f] = norm.isEnglish ? submitted(f) : norm.english[f] ?? submitted(f)
+      if (!norm.isEnglish) seeded.push(f)
+    }
+  }
+
+  const claimChanged = changed.includes('claimText')
   const result = await prisma.$transaction(async (tx) => {
-    if (data.options) {
-      await tx.predictionOption.deleteMany({ where: { predictionId: id } })
-      await tx.predictionOption.createMany({
-        data: data.options.map((text, index) => ({ predictionId: id, text, displayOrder: index })),
+    await replaceOptions(tx, id, data.options)
+    await tx.predictionTranslation.deleteMany({ where: { predictionId: id, fieldName: { in: rowsToDrop(changed) } } })
+    if (seeded.length) {
+      await tx.predictionTranslation.createMany({
+        data: seeded.map((f) => ({
+          predictionId: id,
+          fieldName: f,
+          language: lang,
+          translatedText: submitted(f),
+          sourceHash: sourceHash(newEnglish[f] as string),
+        })),
+        skipDuplicates: true,
       })
     }
-    await tx.predictionTranslation.deleteMany({ where: { predictionId: id } })
-    if (seedRows.length) await tx.predictionTranslation.createMany({ data: seedRows, skipDuplicates: true })
     if (reopen) await reopenPending(tx, id)
     return tx.prediction.update({
       where: { id },
       data: {
-        claimText: norm.english.claimText,
-        headline: null,
-        detailsText: norm.english.detailsText,
-        resolutionRules: norm.english.resolutionRules,
+        claimText: claimChanged ? (newEnglish.claimText as string) : undefined,
+        headline: claimChanged ? null : undefined,
+        detailsText: changed.includes('detailsText') ? newEnglish.detailsText : undefined,
+        resolutionRules: changed.includes('resolutionRules') ? newEnglish.resolutionRules : undefined,
         resolveByDatetime: data.resolveByDatetime ? new Date(data.resolveByDatetime) : undefined,
         isPublic: data.isPublic,
-        // slug and originalLanguage are deliberately left unchanged.
       },
       include: UPDATE_INCLUDE,
     })
   })
 
-  reportTranslationVerification({ id, slug: result.slug, claimText: norm.english.claimText }, norm)
-
-  await embedAndStoreForecast(id, norm.english.claimText).catch((err) =>
-    log.error({ err, id }, 'embed failed during original-language edit'),
-  )
-  generateAndStoreHeadline(id, norm.english.claimText).catch((err) =>
-    log.error({ err, id }, 'headline failed during original-language edit'),
-  )
+  if (norm && !norm.isEnglish) {
+    const claimText = newEnglish.claimText ?? result.claimText
+    reportTranslationVerification({ id, slug: result.slug, claimText }, aboutSavedFields(norm, seeded))
+  }
+  if (claimChanged && newEnglish.claimText) await refreshForNewClaim(id, newEnglish.claimText)
   return result
 }
 
 export async function updateForecast(id: string, data: UpdateForecastData) {
   const existing = await prisma.prediction.findUnique({
     where: { id },
-    select: { originalLanguage: true, claimText: true, resolveByDatetime: true, status: true },
+    select: {
+      originalLanguage: true,
+      claimText: true,
+      detailsText: true,
+      resolutionRules: true,
+      resolveByDatetime: true,
+      status: true,
+    },
   })
   if (data.resolveByDatetime) auditResolveByDatetime('update', new Date(data.resolveByDatetime), { predictionId: id })
   const reopen = await reopensOnNewDeadline(id, existing?.status, data.resolveByDatetime)
@@ -939,21 +1030,22 @@ export async function updateForecast(id: string, data: UpdateForecastData) {
     auditClaimDeadlineMismatch(effectiveClaimText, effectiveResolveBy, { predictionId: id })
   }
 
-  // Non-English forecast edited by its author in the original language → the submitted
-  // claim text is e.g. Hebrew, not the English canonical. Re-derive English on save.
-  if (existing?.originalLanguage && existing.originalLanguage !== 'en' && data.claimText !== undefined) {
-    const norm = await normalizeForecastToEnglish({
-      claimText: data.claimText,
-      detailsText: data.detailsText ?? null,
-      resolutionRules: data.resolutionRules ?? null,
-    })
-    if (norm.language === null) throw new ForecastTranslationUnavailableError()
-    // If the rewrite is actually English (e.g. an admin switched language), store it
-    // directly via the normal path; otherwise re-derive + re-seed the original.
-    if (!norm.isEnglish) return saveOriginalLanguageEdit(id, existing.originalLanguage, data, norm, reopen)
+  const english: StoredText = {
+    claimText: existing?.claimText ?? null,
+    detailsText: existing?.detailsText ?? null,
+    resolutionRules: existing?.resolutionRules ?? null,
+  }
+  // A non-English forecast's form holds the author's original text, not the English
+  // canonical; any text field in the payload goes through the original-language path.
+  if (
+    existing?.originalLanguage &&
+    existing.originalLanguage !== 'en' &&
+    TRANSLATABLE_FIELDS.some((f) => data[f] !== undefined)
+  ) {
+    return saveOriginalLanguageEdit(id, existing.originalLanguage, data, english, reopen)
   }
 
-  return directUpdateForecast(id, data, reopen)
+  return directUpdateForecast(id, data, english, reopen)
 }
 
 /**
