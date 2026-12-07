@@ -1,0 +1,9 @@
+# Installed by infra/gcp/install-host-jobs.sh; enabled by hand once production runs here (W7).
+[Unit]
+Description=daatan health check every 5 min
+
+[Timer]
+OnCalendar=*-*-* *:00/5:00 UTC
+
+[Install]
+WantedBy=timers.target

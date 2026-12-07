@@ -1,0 +1,227 @@
+// @vitest-environment node
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { afterEach, describe, expect, it } from 'vitest'
+
+// scripts/check-backup-freshness.sh, which watchdog.yml runs for backup and strip-archive
+// freshness: S3 only while PROD_PLATFORM is unset, the newer of S3 and GCS once it is gce
+// (Daatan/platform#74).
+
+const SCRIPT = resolve(__dirname, '../../scripts/check-backup-freshness.sh')
+const NOW = Date.parse('2026-12-07T12:00:00Z') / 1000
+const S3 = 'daatan-db-backups-272007598366'
+const GCS = 'daatan-prod-backups-654644841675'
+
+// aws: answers `s3api list-objects-v2 --query … --output json` with $AWS_JSON, as the CLI prints
+// the query result (null for no objects). AWS_FAIL=1 fails as on a denied call.
+const AWS = `#!/bin/bash
+echo "$*" >> "$STUB_DIR/aws.log"
+[ "\${AWS_FAIL:-0}" != 1 ] || { echo "An error occurred (AccessDenied) when calling ListObjectsV2" >&2; exit 254; }
+printf '%s\\n' "\${AWS_JSON:-null}"
+`
+// gcloud: `storage objects list <glob> --format=value(update_time,name)` prints $GCS_LIST.
+// GCS_FAIL=1 fails as on a 403; GCS_NOMATCH=1 fails the way gcloud does for an empty glob.
+const GCLOUD = `#!/bin/bash
+echo "$*" >> "$STUB_DIR/gcloud.log"
+[ "\${GCS_FAIL:-0}" != 1 ] || { echo "ERROR: (gcloud.storage.objects.list) 403 Forbidden" >&2; exit 1; }
+[ "\${GCS_NOMATCH:-0}" != 1 ] || { echo "ERROR: (gcloud.storage.objects.list) The following URLs matched no objects or files: $3" >&2; exit 1; }
+printf '%s' "\${GCS_LIST:-}"
+`
+
+const dirs: string[] = []
+afterEach(() => {
+  while (dirs.length) rmSync(dirs.pop()!, { recursive: true, force: true })
+})
+
+function run(kind: string, env: Record<string, string> = {}) {
+  const dir = mkdtempSync(join(tmpdir(), 'freshness-'))
+  dirs.push(dir)
+  mkdirSync(join(dir, 'bin'))
+  for (const [name, body] of [
+    ['aws', AWS],
+    ['gcloud', GCLOUD],
+  ]) {
+    writeFileSync(join(dir, 'bin', name), body)
+    chmodSync(join(dir, 'bin', name), 0o755)
+  }
+  const r = spawnSync('bash', [SCRIPT, kind], {
+    encoding: 'utf8',
+    env: {
+      NODE_ENV: 'test',
+      PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+      STUB_DIR: dir,
+      GITHUB_OUTPUT: join(dir, 'output'),
+      NOW: String(NOW),
+      ...env,
+    },
+  })
+  const read = (name: string) => (existsSync(join(dir, name)) ? readFileSync(join(dir, name), 'utf8') : '')
+  const output = Object.fromEntries(
+    read('output')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
+  )
+  return { status: r.status, out: `${r.stdout}${r.stderr}`, read, output }
+}
+
+const hoursAgo = (h: number) => new Date((NOW - h * 3600) * 1000).toISOString().replace('.000Z', '+00:00')
+// gcloud prints update_time as 2026-12-07T04:43:10+0000.
+const gcsTime = (h: number) => hoursAgo(h).replace('+00:00', '+0000')
+const s3Json = (h: number, key: string) => JSON.stringify([hoursAgo(h), key])
+
+describe('check-backup-freshness.sh backup, PROD_PLATFORM unset (AWS)', () => {
+  it('a backup 3 h old is fresh, and GCS is never asked', () => {
+    const r = run('backup', {
+      AWS_JSON: s3Json(3, 'backups/20261207T090000Z.sql.gz'),
+    })
+    expect(r.status).toBe(0)
+    expect(r.output).toEqual({ state: 'fresh' })
+    expect(r.read('aws.log')).toContain(`--bucket ${S3} --prefix backups/`)
+    expect(r.read('aws.log')).toContain('--output json')
+    expect(r.read('gcloud.log')).toBe('')
+    expect(r.out).toContain('S3 only')
+  })
+
+  it('a backup 20 h old is stale, keyed on the object so it alerts once', () => {
+    const r = run('backup', {
+      AWS_JSON: s3Json(20, 'backups/20261206T160000Z.sql.gz'),
+    })
+    expect(r.output.state).toBe('stale')
+    expect(r.output.alert_key).toBe(`backup-freshness-stale-s3___${S3}_backups_20261206T160000Z.sql.gz`)
+    expect(r.output.detail).toBe(`s3://${S3}/backups/20261206T160000Z.sql.gz is 20 h old`)
+  })
+
+  it('no backups at all is stale', () => {
+    const r = run('backup', { AWS_JSON: 'null' })
+    expect(r.output).toMatchObject({
+      state: 'stale',
+      detail: 'no backup objects found',
+    })
+    expect(r.out).toContain('age 999 h')
+  })
+
+  it('a listing that fails is an error, not stale', () => {
+    const r = run('backup', { AWS_FAIL: '1' })
+    expect(r.status).toBe(0)
+    expect(r.output.state).toBe('error')
+    expect(r.output.alert_key).toBe('backup-freshness-error-20261207')
+    expect(r.output.detail).toContain(`could not list s3://${S3}/backups/: An error occurred (AccessDenied)`)
+  })
+
+  it('a key with no timestamp is an error, not fresh', () => {
+    const r = run('backup', {
+      AWS_JSON: JSON.stringify([null, 'backups/x.sql.gz']),
+    })
+    expect(r.output.state).toBe('error')
+    expect(r.output.detail).toContain('no timestamp')
+  })
+})
+
+describe('check-backup-freshness.sh backup, PROD_PLATFORM=gce', () => {
+  const GLOB = `gs://${GCS}/backups/*.sql.gz`
+
+  it('lists exactly backups/*.sql.gz on GCS (never incoming/), with update_time', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: 'null',
+      GCS_LIST: `${gcsTime(2)}\tbackups/20261207T100000Z.sql.gz\n`,
+    })
+    expect(r.read('gcloud.log')).toBe(`storage objects list ${GLOB} --format=value(update_time,name)\n`)
+    expect(r.output).toEqual({ state: 'fresh' })
+  })
+
+  it('a stale S3 and a fresh GCS (after W7) is fresh', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: s3Json(60, 'backups/20261205T040000Z.sql.gz'),
+      GCS_LIST: `${gcsTime(2)}\tbackups/20261207T100000Z.sql.gz\n`,
+    })
+    expect(r.output).toEqual({ state: 'fresh' })
+    expect(r.out).toContain(`Newest backup: gs://${GCS}/backups/20261207T100000Z.sql.gz, age 2 h`)
+  })
+
+  it('a fresh S3 and an empty GCS (W1 to W7) is fresh', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: s3Json(5, 'backups/20261207T070000Z.sql.gz'),
+      GCS_NOMATCH: '1',
+    })
+    expect(r.output).toEqual({ state: 'fresh' })
+  })
+
+  it('picks the newest GCS object whatever order gcloud lists them in', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: 'null',
+      GCS_LIST: [
+        `${gcsTime(30)}\tbackups/a.sql.gz`,
+        `${gcsTime(16)}\tbackups/c.sql.gz`,
+        `${gcsTime(40)}\tbackups/b.sql.gz`,
+      ].join('\n'),
+    })
+    expect(r.output).toMatchObject({
+      state: 'stale',
+      detail: `gs://${GCS}/backups/c.sql.gz is 16 h old`,
+    })
+  })
+
+  it('both stale: the newer of the two is named', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: s3Json(50, 'backups/old.sql.gz'),
+      GCS_LIST: `${gcsTime(20)}\tbackups/new.sql.gz\n`,
+    })
+    expect(r.output.state).toBe('stale')
+    expect(r.output.detail).toBe(`gs://${GCS}/backups/new.sql.gz is 20 h old`)
+  })
+
+  it('a GCS listing that fails is an error, even with a fresh S3', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: s3Json(1, 'backups/x.sql.gz'),
+      GCS_FAIL: '1',
+    })
+    expect(r.output.state).toBe('error')
+    expect(r.output.detail).toContain(`could not list ${GLOB}: ERROR: (gcloud.storage.objects.list) 403`)
+  })
+
+  it('an unreadable GCS timestamp is an error', () => {
+    const r = run('backup', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: 'null',
+      GCS_LIST: 'garbage\tbackups/x.sql.gz\n',
+    })
+    expect(r.output.state).toBe('error')
+    expect(r.output.detail).toContain("unreadable timestamp 'garbage'")
+  })
+})
+
+describe('check-backup-freshness.sh strip', () => {
+  it('reads the strip archive prefix on both clouds, with a 72 h limit', () => {
+    const r = run('strip', {
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: s3Json(70, 'archive/context-snapshot-sources/20261204.jsonl.gz'),
+      GCS_NOMATCH: '1',
+    })
+    expect(r.read('aws.log')).toContain('--prefix archive/context-snapshot-sources/')
+    expect(r.read('gcloud.log')).toContain(`gs://${GCS}/archive/context-snapshot-sources/*`)
+    expect(r.output).toEqual({ state: 'fresh' })
+  })
+
+  it('an archive 3 days old is stale', () => {
+    const r = run('strip', {
+      AWS_JSON: s3Json(72, 'archive/context-snapshot-sources/20261204.jsonl.gz'),
+    })
+    expect(r.output.state).toBe('stale')
+    expect(r.output.alert_key).toMatch(/^strip-freshness-stale-s3___/)
+  })
+})
+
+it('refuses an unknown kind', () => {
+  const r = run('restore')
+  expect(r.status).toBe(2)
+  expect(r.out).toContain("usage: check-backup-freshness.sh backup|strip (got 'restore')")
+})

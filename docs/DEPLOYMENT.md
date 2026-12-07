@@ -319,7 +319,9 @@ healthcheck. `.github/workflows/watchdog.yml`'s disk-watchdog job (scheduled eve
 closes the loop — it runs `scripts/check-system-health.sh` over SSM, which reads
 `/api/health` from inside the app container (`docker exec … wget`; the app has no published
 host port) and, after **2 consecutive** `memory-pressure` readings, issues
-`docker restart daatan-app` (`daatan-app-staging` on staging) and posts to Telegram. A
+`docker restart daatan-app` (`daatan-app-staging` on staging) and posts to Telegram. On the
+GCE VM (Daatan/platform#74) `daatan-health-check.timer` runs the same script every 5 minutes
+instead (`docs/GCP_MIGRATION.md`), so there the restart follows within ~10 minutes. A
 restart sends SIGTERM (graceful, drains in-flight requests) before SIGKILL, well ahead of
 the cgroup's hard 2 GiB limit. A plain `degraded` (DB) status never triggers a restart.
 
@@ -609,7 +611,8 @@ kept, and every backup is restore-verified in a throwaway, memory-capped contain
 - **Run one now:** `gh workflow run backup.yml` (manual dispatch stays available).
 - **Checking the schedule:** the 04:00/16:00 objects in S3 and the SSM command history for
   comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's
-  14 h freshness alert.
+  14 h freshness alert (`scripts/check-backup-freshness.sh`: S3, and also GCS once
+  `PROD_PLATFORM=gce`).
 - **On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74).** Both scripts, and the snapshot
   strip (`docs/DATABASE.md`), also work against
   GCS: `gs://daatan-prod-backups-654644841675` by default, another bucket via `GCS_BACKUP_BUCKET`.

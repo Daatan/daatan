@@ -183,6 +183,8 @@ What else differs from staging:
   | `daatan-backup.timer` | 04:00, 16:00 | `backup-db.sh`, then `verify-backup.sh` | `terraform/backup_schedule.tf` |
   | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` | `terraform/snapshot_strip_schedule.tf` |
   | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` | `terraform/market_sync_schedule.tf` |
+  | `daatan-disk-check.timer` | every 15 min | `check-disk-space.sh production` | `watchdog.yml` disk-watchdog, over SSM |
+  | `daatan-health-check.timer` | every 5 min | `check-system-health.sh production`: memory and CPU alerts, and the app's memory-pressure restart | `watchdog.yml` disk-watchdog, over SSM |
 
   - Each job runs as root with `HOME=/home/ubuntu` and `DEPLOY_PLATFORM=gcp`, from private
     copies of the scripts, under the same time limit as its SSM command. market-sync calls
@@ -191,13 +193,25 @@ What else differs from staging:
     run's last journal lines to the clean Telegram channel. The backup and strip scripts alert
     too, so a failure there can bring two messages. Without Telegram credentials in `.env` the
     handler prints the alert to the journal instead.
+  - **The two checks repeat an alert at most every 6 h** while its condition lasts
+    (`ALERT_COOLDOWN_SECONDS`, set by `host-job.sh`), and `daatan-job-failed@` posts at most once
+    per unit per 6 h (`JOB_FAILED_COOLDOWN`), so a check that keeps failing every 5 minutes
+    sends one message, not 72. The scheduled backups and strip run 12 h and 24 h apart, so each
+    of their failures still posts; a failed manual re-run within 6 h of an alert goes to the
+    journal only. An alert Telegram refuses starts no cooldown and fails the run, so
+    `daatan-job-failed@` posts it as plain text. On AWS, GitHub started the same checks hours
+    apart; here the memory-pressure restart (two `memory-pressure` readings in a row) acts within
+    ~10 minutes. Once `PROD_PLATFORM` is `gce`, `watchdog.yml` skips its SSM disk-watchdog job,
+    and reads backup and strip freshness from GCS as well as S3
+    (`scripts/check-backup-freshness.sh`).
   - **The timers run only where production is live.** Without `/etc/daatan/gce-live` (standby,
     rehearsal) every deploy stops and disables them: a rehearsal holds a copy of real users, and
     a backup or strip from it would write undeletable objects to the production bucket. With the
     marker, a deploy leaves them as they are and warns for each one that is off. **Nothing turns
     them on but a person**, in the cutover window (platform#74, W7):
     ```bash
-    sudo systemctl enable --now daatan-backup.timer daatan-market-sync.timer
+    sudo systemctl enable --now daatan-backup.timer daatan-market-sync.timer \
+      daatan-disk-check.timer daatan-health-check.timer
     # Only after archive/context-snapshot-sources/ is synced from S3 and compared (docs/DATABASE.md):
     sudo systemctl enable --now daatan-snapshot-strip.timer
     systemctl list-timers 'daatan-*'
@@ -211,7 +225,8 @@ What else differs from staging:
     it fails before `curl`, and the handler prints its alert to the journal.
   - **Taking production back to AWS after the timers are on:** removing the marker does not stop
     them. Run `sudo systemctl disable --now daatan-backup.timer daatan-snapshot-strip.timer
-    daatan-market-sync.timer` first, or deploy once more after the marker is gone.
+    daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer` first, or deploy
+    once more after the marker is gone.
   - Staging has none of these units; `install-host-jobs.sh staging` removes any it finds.
 
 #### Which workflow run deploys what
@@ -348,7 +363,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Backup and restore verification (`aws s3`) | `scripts/backup-db.sh`, `verify-backup.sh` | **Done for both:** with `DEPLOY_PLATFORM=gcp` they use `gcloud storage` against `GCS_BACKUP_BUCKET` (default the production bucket); without it nothing changes. The bucket keeps each object 14 days and refuses to delete it, so a dump goes to `backups/incoming/` first and is copied into `backups/` only once it is complete; the bucket's 30-day lifecycle rule expires both, in place of the keep-60 prune. `gce-deploy` ships both scripts to the VM |
 | Snapshot strip (`aws s3`) | `scripts/strip-snapshot-sources.sh` | **Done:** with `DEPLOY_PLATFORM=gcp` it keeps the archive in `gs://<GCS_BACKUP_BUCKET>/archive/context-snapshot-sources/` with `gcloud storage`; without it nothing changes. `gce-deploy` ships it to the VM. **Before its first run on GCE, sync `archive/` from S3 and compare object counts and sizes:** the archive is the only copy of what the strip removed, and a restore reads only from the platform's own bucket |
 | Operator scripts: `restore_secrets.sh` (Secrets Manager), `rollback.sh` (ECR), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
-| EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | The GCE metadata server (`Metadata-Flavor: Google`) |
+| EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | **Done:** the EC2 path with `curl -f`, the host name anywhere else. Both run from timers on the VM (`daatan-disk-check`, `daatan-health-check`) |
 | EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | `terraform/backup_schedule.tf`, `snapshot_strip_schedule.tf`, `market_sync_schedule.tf` (prod only) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Installed off; turned on by hand in the cutover window |
 | EventBridge staging stop, 03 UTC | `terraform/staging_schedule.tf` | systemd timer, done here |
 | Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | HTTP-01 webroot, as staging already does, or a Cloud DNS plugin after the DNS move |
@@ -362,7 +377,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
 | `ssm-deploy` action | Polls the SSM command |
 | `backup.yml` | SSM to prod |
-| `watchdog.yml` | SSM disk/system checks on prod, CloudWatch alarms, S3 backup freshness (the staging gate reads the GCE VM since daatan#2463) |
+| `watchdog.yml` | SSM disk/system checks on prod until `PROD_PLATFORM=gce` (then the VM's own timers), CloudWatch alarms, backup and strip freshness on S3 (and GCS once `PROD_PLATFORM=gce`, through gha-deploy's list-only grant on the bucket); the staging gate reads the GCE VM since daatan#2463 |
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
 | `oracle-jev-watchdog.yml` | SSM to the Oracul box |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |

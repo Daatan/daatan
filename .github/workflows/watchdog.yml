@@ -16,7 +16,15 @@ name: Health Watchdog
 #     the EC2 instance. Telegram alerts from those scripts are sent FROM the server
 #     using the TELEGRAM_BOT_TOKEN in the server's .env file — independent of GH.
 #     Production only: staging runs on a GCE VM (Daatan/platform#71), which SSM
-#     cannot reach. The on-box checks move to GCE with production (daatan#2466).
+#     cannot reach. Skipped once the repository variable PROD_PLATFORM is `gce`
+#     (set at the cutover's W1, Daatan/platform#74): on the GCE VM the same two
+#     scripts run from systemd timers on the box (infra/gcp/systemd/daatan-disk-check
+#     and daatan-health-check, daatan#2466), every 15 and 5 minutes.
+#
+#   metric-alarm-watchdog job (CloudWatch alarms, backup and strip-archive freshness):
+#     Freshness comes from scripts/check-backup-freshness.sh: S3 only while PROD_PLATFORM
+#     is unset, the newer of S3 and GCS once it is `gce`. To try the GCS leg before the
+#     cutover: gh workflow run watchdog.yml -R Daatan/daatan -f freshness_platform=gce
 #
 #   Staging (watchdog job): the VM `daatan-staging` is normally off (#2089). Its state is
 #     read from Google Cloud (Workload Identity, read-only `compute.viewer`) and it is
@@ -24,13 +32,19 @@ name: Health Watchdog
 #
 # CADENCE: the cron below asks for every 5 minutes, but GitHub runs it a few times a
 # day: a median gap of 8.5 h and up to 26 h in 2026-11-29..12-06 (daatan#1956, #2468).
-# This is a backstop, not a pager. Fast prod paging is the Route 53 health check
+# This is a backstop, not a pager. Fast prod paging is the GCP uptime check
+# `daatan-com-down` and, until AWS is retired, the Route 53 health check
 # `prod-daatan-com-down` (Daatan/docs monitoring.md).
 
 on:
   schedule:
     - cron: '*/5 * * * *'
   workflow_dispatch:
+    inputs:
+      freshness_platform:
+        description: "gce: check backup freshness on GCS too, as after the cutover (empty: follow PROD_PLATFORM)"
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -350,6 +364,10 @@ jobs:
 
   disk-watchdog:
     name: Disk Check ${{ matrix.env.name }}
+    # AWS only. Once production runs on GCE these checks run on the VM itself, and the EC2 box
+    # here is the fenced old one: probing it would post "[production]" alerts about a box that
+    # no longer serves anything, and "SSM agent unreachable" once it is stopped.
+    if: vars.PROD_PLATFORM != 'gce'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -529,51 +547,39 @@ jobs:
             -d "parse_mode=HTML" \
             -d "disable_web_page_preview=true"
 
-      # Backup freshness (#1957). The primary DB backup schedule runs from
-      # EventBridge Scheduler (terraform/backup_schedule.tf), outside GitHub,
-      # and its failure alerts come from the box itself; this catches the case
-      # where no backup lands at all (schedule disabled, SSM agent down,
-      # scripts missing on the box). Backups run at 04:00/16:00 UTC, so a
-      # newest object older than 14 h means at least one slot was missed.
-      # One alert per stale newest backup (cache key below), not every run.
-      # Last in the job, so nothing here can block the alarm check above.
+      # The freshness checks below need the repository (their script) and, for GCS, gcloud.
+      # Here, after the alarm check, so nothing in these steps can block it. A failed sign-in
+      # leaves gcloud without credentials, and the script then reports state=error.
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Read-only on the GCS backup bucket: gha-deploy has list-only access there
+      # (roles/storage.legacyBucketReader, no objects.get; Daatan/platform#96).
+      - name: Authenticate to Google Cloud (backups on GCS)
+        if: vars.PROD_PLATFORM == 'gce' || inputs.freshness_platform == 'gce'
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: ${{ env.WIF_PROVIDER }}
+          service_account: ${{ env.WIF_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud (backups on GCS)
+        if: vars.PROD_PLATFORM == 'gce' || inputs.freshness_platform == 'gce'
+        continue-on-error: true
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # Backup freshness (#1957). The scheduled backups (EventBridge on AWS, the
+      # daatan-backup.timer on the GCE VM) alert on their own failures from the box; this
+      # catches the case where no backup lands at all (schedule or timer off, SSM agent
+      # down, scripts missing). Backups run at 04:00/16:00 UTC, so a newest object older
+      # than 14 h means at least one slot was missed. One alert per stale newest backup
+      # (cache key below), not every run.
       - name: Check DB backup freshness
         id: backup_fresh
         env:
-          BUCKET: daatan-db-backups-272007598366
+          PROD_PLATFORM: ${{ inputs.freshness_platform || vars.PROD_PLATFORM }}
           MAX_AGE_HOURS: 14
-        run: |
-          NOW=$(date -u +%s)
-          if ! NEWEST=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix backups/ \
-                --query 'sort_by(Contents, &LastModified)[-1].[Key, LastModified]' \
-                --output text 2>/tmp/s3_err.txt); then
-            ERR=$(head -c 200 /tmp/s3_err.txt | tr '\n' ' ')
-            echo "::warning::Could not list s3://$BUCKET/backups/: $ERR"
-            # Once a day: a permissions/API problem is a watchdog problem, not
-            # proof the backups are stale — noisy channel, not clean.
-            {
-              echo "state=error"
-              echo "alert_key=backup-freshness-error-$(date -u +%Y%m%d)"
-              echo "detail=$ERR"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          read -r KEY MODIFIED <<< "$NEWEST"
-          if [[ -z "$KEY" || "$KEY" == "None" ]]; then
-            AGE_H=999
-          else
-            AGE_H=$(( (NOW - $(date -u -d "$MODIFIED" +%s)) / 3600 ))
-          fi
-          echo "Newest backup: ${KEY:-none} ($MODIFIED), age ${AGE_H} h (limit $MAX_AGE_HOURS h)"
-          if [ "$AGE_H" -ge "$MAX_AGE_HOURS" ]; then
-            {
-              echo "state=stale"
-              echo "alert_key=backup-freshness-stale-${KEY//\//_}"
-              echo "detail=${KEY:-no backups/ objects} is ${AGE_H} h old"
-            } >> "$GITHUB_OUTPUT"
-          else
-            echo "state=fresh" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/check-backup-freshness.sh backup
 
       - name: Restore backup-freshness alert marker
         if: steps.backup_fresh.outputs.state == 'stale' || steps.backup_fresh.outputs.state == 'error'
@@ -588,12 +594,18 @@ jobs:
         env:
           STATE: ${{ steps.backup_fresh.outputs.state }}
           DETAIL: ${{ steps.backup_fresh.outputs.detail }}
+          PROD_PLATFORM: ${{ inputs.freshness_platform || vars.PROD_PLATFORM }}
         run: |
           if [ "$STATE" = stale ]; then
             # Missing backups are page-worthy → clean channel (fallback to noisy)
             CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
             CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-            MSG=$(printf '🚨 <b>[production] DB backup is stale</b>\nNewest: %s\nExpected one every 12 h (04:00/16:00 UTC). Check the EventBridge schedule daatan-prod-db-backup and the SSM command history.' "$DETAIL")
+            if [ "$PROD_PLATFORM" = gce ]; then
+              WHERE='Check daatan-backup.timer on the VM daatan-prod: systemctl list-timers daatan-backup.timer; journalctl -u daatan-backup.service.'
+            else
+              WHERE='Check the EventBridge schedule daatan-prod-db-backup and the SSM command history.'
+            fi
+            MSG=$(printf '🚨 <b>[production] DB backup is stale</b>\nNewest: %s\nExpected one every 12 h (04:00/16:00 UTC). %s' "$DETAIL" "$WHERE")
           else
             CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
             MSG=$(printf '⚠️ <b>Backup freshness check could not list the backup bucket</b>\n%s' "$DETAIL")
@@ -612,54 +624,18 @@ jobs:
           path: /tmp/backup-freshness-alerted
           key: ${{ steps.backup_fresh.outputs.alert_key }}
 
-      # Snapshot-strip archive freshness (daatan#2434). The daily strip
-      # (terraform/snapshot_strip_schedule.tf, 10:00 UTC) alerts on its own
-      # failures from the box; this catches it never running at all (schedule
-      # disabled, SSM agent down, an old script on the box). Hundreds of pooled
-      # snapshots land a day, so 3 days with no new archive means either the
-      # strip isn't running or the Oracul wrote no pools: worth a look either
-      # way. One alert per stale newest archive, as for backups above.
+      # Snapshot-strip archive freshness (daatan#2434). The daily strip (EventBridge on
+      # AWS, daatan-snapshot-strip.timer on the GCE VM, 10:00 UTC) alerts on its own
+      # failures from the box; this catches it never running at all. Hundreds of pooled
+      # snapshots land a day, so 3 days with no new archive means either the strip isn't
+      # running or the Oracul wrote no pools: worth a look either way. One alert per stale
+      # newest archive, as for backups above.
       - name: Check snapshot-strip archive freshness
         id: strip_fresh
         env:
-          BUCKET: daatan-db-backups-272007598366
-          PREFIX: archive/context-snapshot-sources/
+          PROD_PLATFORM: ${{ inputs.freshness_platform || vars.PROD_PLATFORM }}
           MAX_AGE_HOURS: 72
-        run: |
-          # The default step shell is `bash -e` without pipefail: without this, a failed
-          # `aws` call below reads as jq's success and the empty result as a stale archive.
-          set -o pipefail
-          NOW=$(date -u +%s)
-          # JSON, not text: with --output text the CLI applies --query to each
-          # 1000-key page, and a daily archive passes 1000 keys in ~2.7 years.
-          if ! NEWEST=$(aws s3api list-objects-v2 --bucket "$BUCKET" --prefix "$PREFIX" \
-                --query 'sort_by(Contents || `[]`, &LastModified)[-1].[Key, LastModified]' \
-                --output json 2>/tmp/strip_s3_err.txt | jq -r 'if . == null then "None None" else join(" ") end'); then
-            ERR=$(head -c 200 /tmp/strip_s3_err.txt | tr '\n' ' ')
-            echo "::warning::Could not list s3://$BUCKET/$PREFIX: $ERR"
-            {
-              echo "state=error"
-              echo "alert_key=strip-freshness-error-$(date -u +%Y%m%d)"
-              echo "detail=$ERR"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          read -r KEY MODIFIED <<< "$NEWEST"
-          if [[ -z "$KEY" || "$KEY" == "None" ]]; then
-            AGE_H=999
-          else
-            AGE_H=$(( (NOW - $(date -u -d "$MODIFIED" +%s)) / 3600 ))
-          fi
-          echo "Newest strip archive: ${KEY:-none} ($MODIFIED), age ${AGE_H} h (limit $MAX_AGE_HOURS h)"
-          if [ "$AGE_H" -ge "$MAX_AGE_HOURS" ]; then
-            {
-              echo "state=stale"
-              echo "alert_key=strip-freshness-stale-${KEY//\//_}"
-              echo "detail=${KEY##*/} is ${AGE_H} h old"
-            } >> "$GITHUB_OUTPUT"
-          else
-            echo "state=fresh" >> "$GITHUB_OUTPUT"
-          fi
+        run: bash scripts/check-backup-freshness.sh strip
 
       - name: Restore strip-freshness alert marker
         if: steps.strip_fresh.outputs.state == 'stale' || steps.strip_fresh.outputs.state == 'error'
@@ -674,11 +650,17 @@ jobs:
         env:
           STATE: ${{ steps.strip_fresh.outputs.state }}
           DETAIL: ${{ steps.strip_fresh.outputs.detail }}
+          PROD_PLATFORM: ${{ inputs.freshness_platform || vars.PROD_PLATFORM }}
         run: |
           if [ "$STATE" = stale ]; then
             CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
             CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-            MSG=$(printf '🚨 <b>[production] Snapshot strip: no new archive for 3 days</b>\nNewest: %s\nExpected daily (10:00 UTC). Check the EventBridge schedule daatan-prod-snapshot-strip and the SSM command history (comment "Daily snapshot strip").' "$DETAIL")
+            if [ "$PROD_PLATFORM" = gce ]; then
+              WHERE='Check daatan-snapshot-strip.timer on the VM daatan-prod: systemctl list-timers daatan-snapshot-strip.timer; journalctl -u daatan-snapshot-strip.service.'
+            else
+              WHERE='Check the EventBridge schedule daatan-prod-snapshot-strip and the SSM command history (comment "Daily snapshot strip").'
+            fi
+            MSG=$(printf '🚨 <b>[production] Snapshot strip: no new archive for 3 days</b>\nNewest: %s\nExpected daily (10:00 UTC). %s' "$DETAIL" "$WHERE")
           else
             CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
             MSG=$(printf '⚠️ <b>Snapshot-strip freshness check could not list the archive prefix</b>\n%s' "$DETAIL")

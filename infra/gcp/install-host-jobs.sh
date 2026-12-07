@@ -1,7 +1,8 @@
 #!/bin/bash
 # Install the production VM's scheduled host jobs (Daatan/platform#74): the systemd units in
-# infra/gcp/systemd/ for backup + verify (04:00, 16:00 UTC), the snapshot strip (10:00 UTC) and
-# the market sync (hourly at :47), each with an OnFailure= Telegram alert. vm-bootstrap.sh runs
+# infra/gcp/systemd/ for backup + verify (04:00, 16:00 UTC), the snapshot strip (10:00 UTC), the
+# market sync (hourly at :47), the disk check (every 15 min) and the memory/CPU check (every
+# 5 min), each with an OnFailure= Telegram alert. vm-bootstrap.sh runs
 # it on every deploy. Run as root.
 #
 #   install-host-jobs.sh production|staging
@@ -21,9 +22,10 @@ ENVIRONMENT="${1:-}"
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/systemd"
 SYSTEMD_DIR="${SYSTEMD_DIR:-/etc/systemd/system}"
 LIVE_MARKER="${LIVE_MARKER:-/etc/daatan/gce-live}"
-TIMERS=(daatan-backup.timer daatan-snapshot-strip.timer daatan-market-sync.timer)
+TIMERS=(daatan-backup.timer daatan-snapshot-strip.timer daatan-market-sync.timer
+        daatan-disk-check.timer daatan-health-check.timer)
 UNITS=("${TIMERS[@]}" daatan-backup.service daatan-snapshot-strip.service daatan-market-sync.service
-       daatan-job-failed@.service)
+       daatan-disk-check.service daatan-health-check.service daatan-job-failed@.service)
 
 die() { echo "❌ install-host-jobs: $*" >&2; exit 1; }
 
