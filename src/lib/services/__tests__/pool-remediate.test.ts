@@ -39,7 +39,6 @@ import {
   AMNESTY_CUTOFF,
   TEXT_EDIT_TARGET,
   TEXT_EDIT_MAX_UNANSWERED_STREAK,
-  isOraculVerdict,
   TEXT_EDIT_TIME_BUDGET_MS,
   REMEDIATE_MIN_ABS_STANCE,
   REMEDIATE_MIN_CERTAINTY,
@@ -183,24 +182,6 @@ describe('remediatePool', () => {
     expect(mockRefresh).not.toHaveBeenCalled()
     expect(mockUpdateMany).not.toHaveBeenCalled()
     expect(r.forecasts[0]).toMatchObject({ targetRows: 0, batches: 0 })
-  })
-
-  describe('isOraculVerdict', () => {
-    it.each([
-      [{ ok: 1 }, true],
-      [{ subject_absent: 1 }, true],
-      [{ no_predictions: 1 }, true],
-      [{ ok: 1, low_relevance: 0, thin_evidence: 1 }, true],
-      [{ ok: 1, timeout: 14 }, false],
-      [{ extract_error: 1 }, false],
-      [{ gate_error: 1 }, false],
-      [{ empty_text: 1 }, false],
-      [{ some_new_label: 1 }, false],
-      [{}, false],
-      [undefined, false],
-    ])('%j → %s', (counts, expected) => {
-      expect(isOraculVerdict(counts as Record<string, number> | undefined)).toBe(expected)
-    })
   })
 
   describe('remediableWhere', () => {

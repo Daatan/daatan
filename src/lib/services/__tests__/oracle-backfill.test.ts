@@ -328,7 +328,7 @@ describe('refreshOracleSnapshot', () => {
 
       expect(r).toEqual({ status: 'ok', sources: 1, outcomeCounts: { ok: 1 } })
       expect(mockAddToPool).toHaveBeenCalledTimes(1)
-      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_omitted')
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_omitted', { ok: 1 })
       expect(mockResolvePooled).not.toHaveBeenCalled()
       expect(mockSave).not.toHaveBeenCalled()
     })
@@ -514,7 +514,7 @@ describe('refreshOracleSnapshot', () => {
 
       await refreshOracleSnapshot(prediction)
 
-      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_null')
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_null', undefined)
       expect(mockMark).toHaveBeenCalledWith('p1', 'no-oracle')
     })
 
@@ -528,7 +528,7 @@ describe('refreshOracleSnapshot', () => {
 
       await refreshOracleSnapshot(prediction)
 
-      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_timeout')
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_timeout', undefined)
     })
 
     // The `extractor_error` test that used to sit here is gone with the branch it covered
@@ -570,7 +570,7 @@ describe('refreshOracleSnapshot', () => {
       })
 
       expect(r.status).toBe('no-oracle')
-      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_null')
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_null', undefined)
       // markOraculAttempted would write an empty oracleSnapshot marker, which on a
       // forecast with real snapshots becomes the LATEST one every reader trusts.
       expect(mockMark).not.toHaveBeenCalled()
@@ -596,7 +596,7 @@ describe('refreshOracleSnapshot', () => {
 
       // Only the url THIS run claimed — the skipped one belongs to another in-flight run.
       // failClaimedArticles' PENDING filter subtracts what the pool write completed.
-      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://b.com/2'], 'oracle_omitted')
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://b.com/2'], 'oracle_omitted', undefined)
     })
 
     it('only sends newly-claimed articles to the Oracul — an unchanged article must not be re-extracted (daatan#1172)', async () => {

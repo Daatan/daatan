@@ -253,6 +253,25 @@ describe('retryPoolExtractions', () => {
       expect(r.noOracul).toBe(1)
     })
 
+    it('does not finalize when the declining run left an article unfinished (daatan#2485)', async () => {
+      mockRefresh.mockResolvedValue({ status: 'no-oracle', failureClass: 'oracle_abstain', outcomeCounts: { gate_rejected: 1, timeout: 1 } })
+
+      const r = await retryPoolExtractions(3)
+
+      expect(mockUpdateMany).not.toHaveBeenCalled()
+      expect(r.finalized).toBe(0)
+      expect(r.noOracul).toBe(1)
+    })
+
+    it('still finalizes when the declining run finished every article', async () => {
+      mockRefresh.mockResolvedValue({ status: 'no-oracle', failureClass: 'oracle_abstain', outcomeCounts: { gate_rejected: 2, empty_text: 1 } })
+      mockUpdateMany.mockResolvedValue({ count: 1 } as never)
+
+      const r = await retryPoolExtractions(3)
+
+      expect(r.finalized).toBe(1)
+    })
+
     it('does not finalize when the run reports no failure class at all', async () => {
       // Unknown is not attributable. Retiring on a missing class would reintroduce the
       // bug for any path that forgets to thread it through.

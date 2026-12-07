@@ -7,6 +7,7 @@ import { percentToStance, toClaimsDetail, type EnrichedOracleSource } from '@/li
 import type { EvidenceDispute, EvidencePoolArticle, ClaimArchetype, ClaimDirection, PredictionStatus } from '@prisma/client'
 import { getOracleConfig, oracleFetch } from '@/lib/services/oracleClient'
 import { claimArchetypeParam, claimDirectionParam, TRANSPORT_NULL_REASONS } from '@/lib/services/oracle'
+import { leftoverReason } from '@/lib/services/oracle-outcomes'
 import { parseIngestResolutionResponse, parsePoolAggregateResponse, parseRetractResponse } from '@/lib/services/upstream-schemas'
 import { createLogger } from '@/lib/logger'
 import { withQuestionQuantity } from './question-quantity'
@@ -680,23 +681,33 @@ export function articleIdsByUrl(articles: ClaimableArticle[], outcomes: ClaimOut
  * the staleness window doesn't have to elapse before the next legitimate push
  * retries them. Never throws — mirrors this file's fire-and-forget convention
  * for pool bookkeeping that must not block the caller's real response.
+ *
+ * `outcomeCounts` is the run's histogram from `getOraculForecast`. When it shows an article the
+ * Oracul never finished, a verdict reason becomes the retryable `oracle_unfinished`
+ * ({@link leftoverReason}, daatan#2485): the leftovers may include that article, and a timeout is
+ * not a verdict.
  */
 export async function failClaimedArticles(
   predictionId: string,
   urls: string[],
   reason: string,
+  outcomeCounts?: Record<string, number> | null,
 ): Promise<void> {
   if (urls.length === 0) return
+  const stamped = leftoverReason(reason, outcomeCounts)
   try {
-    await prisma.evidencePoolArticle.updateMany({
+    const { count } = await prisma.evidencePoolArticle.updateMany({
       // CURRENT_VERSION_ONLY — a claim's row can be superseded by a concurrent
       // content-changed claim before this release runs (daatan#1381); a
       // no-longer-current row must never be touched by a later cleanup call.
       where: { predictionId, urlHash: { in: urls.map(hashUrl) }, status: 'PENDING', ...CURRENT_VERSION_ONLY },
-      data: { status: 'FAILED', statusReason: reason.slice(0, 64) },
+      data: { status: 'FAILED', statusReason: stamped.slice(0, 64) },
     })
+    if (stamped !== reason && count > 0) {
+      log.info({ predictionId, reason, stamped, count, outcomeCounts }, 'event=evidence_pool_unfinished_leftovers')
+    }
   } catch (err) {
-    log.warn({ predictionId, urls, reason, err }, 'event=evidence_pool_fail_claim_failed')
+    log.warn({ predictionId, urls, reason: stamped, err }, 'event=evidence_pool_fail_claim_failed')
   }
 }
 

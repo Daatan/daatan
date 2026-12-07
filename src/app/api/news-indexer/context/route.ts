@@ -316,7 +316,7 @@ export async function POST(request: NextRequest) {
     // returns. The `extractor_error` branch that used to sit here was unreachable (its
     // only `await` inside the catch, `logOracleCall`, is itself fire-and-forget), so it
     // was dead code claiming to handle a case that cannot occur (daatan#1231).
-    const { forecast: oracleForecast, failureClass } = await getOraculForecast(
+    const { forecast: oracleForecast, failureClass, outcomeCounts } = await getOraculForecast(
       prediction.claimText,
       {
         articles: articlesToScore,
@@ -512,10 +512,14 @@ export async function POST(request: NextRequest) {
         // accumulated by 2026-07-16. failClaimedArticles only touches rows still
         // PENDING, so the set-difference against what completed happens in SQL. Scoped
         // to this run's own claims so a concurrent run's fresh in-flight claim survives.
+        // A run that also reports an article the Oracul never finished (a per-article timeout,
+        // an extractor error) stamps them retryable `oracle_unfinished` instead: the timed-out
+        // article is among them, and terminal would lose it for good (daatan#2485).
         await failClaimedArticles(
           prediction.id,
           items.filter((_, i) => claimResults[i].result === 'claimed').map((a) => a.url),
           'oracle_omitted',
+          outcomeCounts,
         )
         resolved = await resolvePooledEstimate(
           prediction.id,
@@ -699,6 +703,7 @@ export async function POST(request: NextRequest) {
         prediction.id,
         items.filter((_, i) => claimResults[i].result === 'claimed').map((a) => a.url),
         failureClass ?? 'oracle_null',
+        outcomeCounts,
       )
       // A transport class means we hung up, not that the articles said nothing —
       // retro does not cancel, so it is finishing the run and will hold the answer

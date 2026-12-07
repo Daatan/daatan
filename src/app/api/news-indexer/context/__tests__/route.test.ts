@@ -1589,7 +1589,7 @@ describe('POST /api/news-indexer/context', () => {
 
       await POST(post('test-secret'))
 
-      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_timeout')
+      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_timeout', undefined)
     })
 
     it('goes back for a forecast we hung up on, with the EXACT set we sent', async () => {
@@ -1692,7 +1692,7 @@ describe('POST /api/news-indexer/context', () => {
 
       await POST(post('test-secret'))
 
-      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_null')
+      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_null', undefined)
     })
 
     it('releases claims the Oracul omitted after pooling — a gatekeeper-rejected article must not stay PENDING forever', async () => {
@@ -1702,7 +1702,19 @@ describe('POST /api/news-indexer/context', () => {
 
       // Called with everything this run claimed; failClaimedArticles' own PENDING
       // filter subtracts what addArticlesToPool already flipped to COMPLETE.
-      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_omitted')
+      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_omitted', undefined)
+    })
+
+    it('hands the run histogram to the release, so a per-article timeout is not stamped terminal (daatan#2485)', async () => {
+      vi.mocked(getOraculForecast).mockResolvedValue({
+        forecast: ORACLE_WITH_SOURCE,
+        logId: null,
+        outcomeCounts: { ok: 1, timeout: 1 },
+      } as never)
+
+      await POST(post('test-secret'))
+
+      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://bbc.com/news/x'], 'oracle_omitted', { ok: 1, timeout: 1 })
     })
 
     it('scopes the omitted-claims release to what THIS run claimed — a skipped article stays with its owner', async () => {
@@ -1722,7 +1734,7 @@ describe('POST /api/news-indexer/context', () => {
         }),
       )
 
-      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://b.com/2'], 'oracle_omitted')
+      expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://b.com/2'], 'oracle_omitted', undefined)
     })
   })
 })

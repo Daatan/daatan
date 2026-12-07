@@ -10,6 +10,7 @@ import {
 } from '@/lib/services/evidence-pool'
 import { refreshOracleSnapshot, type SuppliedArticle } from '@/lib/services/oracle-backfill'
 import { republishForecasts } from '@/lib/services/forecast-republish'
+import { isOraculVerdict } from '@/lib/services/oracle-outcomes'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('pool-remediate')
@@ -125,38 +126,6 @@ export const TEXT_EDIT_TIME_BUDGET_MS = 40 * 60_000
  *  article will not read the next, and every try still pays for a gate call. */
 export const TEXT_EDIT_MAX_UNANSWERED_STREAK = 3
 
-/** Per-article outcomes in the Oracul's `outcome_counts` (retro `forecaster.py`: the per-article
- *  timings, plus the null run's aggregate labels) that judge the article under the claim's
- *  current text. */
-const VERDICT_OUTCOMES = new Set([
-  'ok',
-  'gate_rejected',
-  'low_relevance',
-  'subject_absent',
-  'no_predictions',
-  'jev_gated',
-  'no_matching_antecedent',
-  'all_low_relevance',
-  'zero_weight_pool',
-  'low_evidence_mass',
-])
-/** Outcomes that say nothing about the article: the Oracul never finished with it. They arrive
- *  as an ordinary abstention (`insufficient_data`), so the failure class cannot tell them apart. */
-const NOT_A_VERDICT_OUTCOMES = new Set(['timeout', 'gate_error', 'extract_error', 'unhandled_error', 'empty_text', 'unknown'])
-
-/**
- * True when the Oracul's per-article histogram shows it JUDGED what it was sent: at least one
- * verdict outcome and no outcome that means it never finished an article. Anything else — no
- * histogram (a transport failure, an older retro), a timeout, an extractor/gate error, a label
- * this list does not know — is not a verdict, so the `text-edit` scope keeps the row's reading
- * rather than excluding it on an outage. Positive identification only: a Vertex outage comes back
- * as HTTP 200 with `extract_error`, and must not empty a pool one row at a time.
- */
-export function isOraculVerdict(counts: Record<string, number> | undefined): boolean {
-  if (!counts) return false
-  const seen = Object.keys(counts).filter((k) => counts[k] > 0)
-  return seen.some((k) => VERDICT_OUTCOMES.has(k)) && !seen.some((k) => NOT_A_VERDICT_OUTCOMES.has(k))
-}
 
 export type RemediationTarget = Prisma.EvidencePoolArticleWhereInput | typeof TEXT_EDIT_TARGET
 
@@ -228,9 +197,10 @@ interface RemediationRow {
  * The supersede-and-insert arm marks the old row superseded the moment the new head is
  * claimed. If the Oracul then leaves the article out of its response — in practice a
  * per-article timeout (`event=article_timeout`, 35 s), which the response does not tell
- * apart from a gatekeeper rejection — the head is stamped `FAILED/oracle_omitted`, which is
- * terminal. The old, usable reading stays superseded and the article silently leaves the
- * pool: 37 of 113 rows on 2026-11-12.
+ * apart from a gatekeeper rejection — the head was stamped `FAILED/oracle_omitted`, which is
+ * terminal (since daatan#2485 such a run stamps `oracle_unfinished`, which is retryable, but
+ * the head is still FAILED). The old, usable reading stays superseded and the article
+ * silently leaves the pool: 37 of 113 rows on 2026-11-12.
  *
  * A remediation re-reads content that has not changed, so a head that did not complete
  * carries no new verdict: the previous reading is still the best one we have. For each

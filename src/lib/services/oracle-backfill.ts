@@ -176,6 +176,7 @@ export async function refreshOracleSnapshot(
       prediction.id,
       searchResults.filter((_, i) => claimResults[i].result === 'claimed').map((r) => r.url),
       failureClass ?? 'oracle_null',
+      outcomeCounts,
     )
     if (!supplied) await markOraculAttempted(prediction.id, 'no-oracle')
     // We hung up on a run retro is finishing anyway — go back for it (daatan#1262).
@@ -209,10 +210,12 @@ export async function refreshOracleSnapshot(
   // Release this run's claims the Oracul omitted (gatekeeper-rejected), or they rot as
   // PENDING forever — same lifecycle close as the news-indexer route; the PENDING filter
   // inside failClaimedArticles is the set-difference against what the pool write completed.
+  // A run that also reports an unfinished article stamps them retryable instead (daatan#2485).
   await failClaimedArticles(
     prediction.id,
     searchResults.filter((_, i) => claimResults[i].result === 'claimed').map((r) => r.url),
     'oracle_omitted',
+    outcomeCounts,
   )
   if (opts?.poolOnly) return { status: 'ok', sources: sources.length, ...(outcomeCounts ? { outcomeCounts } : {}) }
   const resolved = await resolvePooledEstimate(

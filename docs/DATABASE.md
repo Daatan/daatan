@@ -578,7 +578,19 @@ which after `REASK_DELAY_MS` (120 s) re-drives the run through `refreshOracleSna
   Telegram notification fires.
 
 Other reasons: `oracle_omitted` (the Oracul ran but its gatekeeper dropped the
-article — terminal), `oracle_null_final` (two consecutive **attributable** null runs —
+article — terminal), `oracle_unfinished` (daatan#2485 — retryable: a run's leftover
+claims when its `outcome_counts` show an article the Oracul did not finish for a reason
+a re-ask can get past: `timeout` (its 35 s per-article limit), `gate_error`,
+`extract_error` or `unhandled_error`. `empty_text`, a failed page fetch, does not count:
+it repeats for the same URL. Such an article is missing from the response exactly like a
+gatekeeper rejection, and the histogram does not say which URL it was, so every leftover
+of that run gets this reason instead of `oracle_omitted` / `oracle_abstain` /
+`oracle_no_articles`. Not a null class, and a declining run that left an article
+unfinished is no second strike, so pool-retry never finalizes on it. A genuinely
+rejected leftover lands on its verdict at the next run that finishes every article.
+There is no attempt cap: an article that times out on every run is re-asked by each
+sweep and organic 24 h re-claim while its forecast is ACTIVE, as `oracle_timeout` rows
+already are), `oracle_null_final` (two consecutive **attributable** null runs —
 terminal, stamped by the retry sweep's attempt cap), `reextract_no_signal`,
 `stale_published_date` (terminal, **and `excluded: true`**: the publish-date admission
 gate, daatan#1651 — the article was published more than `STALE_PUBLISHED_REJECT_DAYS`

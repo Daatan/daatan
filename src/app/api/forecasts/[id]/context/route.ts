@@ -362,7 +362,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                 return toEstimationResult(resolved)
             }
 
-            const { forecast: oracleForecast, logId: oracleLogId, insufficientData, failureClass } = await getOraculForecast(prediction.claimText, {
+            const { forecast: oracleForecast, logId: oracleLogId, insufficientData, failureClass, outcomeCounts } = await getOraculForecast(prediction.claimText, {
                 articles: articlesToScore.map(r => ({
                     url: r.url,
                     title: r.title,
@@ -387,7 +387,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
             if (insufficientData) {
                 // An abstention still returns `forecast: null` — release this run's claims
                 // here too, or they never reach the null-path release below (daatan#1754).
-                await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), failureClass ?? 'oracle_abstain')
+                await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), failureClass ?? 'oracle_abstain', outcomeCounts)
                 log.info(
                     { predictionId: prediction.id, path: 'abstain' },
                     'context.ai_estimate',
@@ -436,8 +436,9 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                 await addArticlesToPool(prediction.id, enrichedSources, 'analyze', claimedArticleIdByUrl)
                 // Whatever this run claimed but the Oracul's gatekeeper dropped would otherwise sit
                 // PENDING forever (the backfill path has released these since day one; this one
-                // never did — daatan#1754). `oracle_omitted` is terminal, so the retry sweep skips it.
-                await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), 'oracle_omitted')
+                // never did — daatan#1754). `oracle_omitted` is terminal, so the retry sweep skips it;
+                // a run that also reports an unfinished article stamps them retryable (daatan#2485).
+                await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), 'oracle_omitted', outcomeCounts)
                 const resolved = await resolvePooledEstimate(
                     prediction.id,
                     {
@@ -480,7 +481,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
             // The Oracul returned nothing (timeout, transport, placeholder) — release this run's
             // claims with the failure class so the weekly sweep can retry them, rather than
             // leaving them PENDING with no owner (daatan#1754).
-            await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), failureClass ?? 'oracle_null')
+            await failClaimedArticles(prediction.id, articlesToScore.map((r) => r.url), failureClass ?? 'oracle_null', outcomeCounts)
 
             // daatan#2151 (option B): the ungrounded guess may only be a forecast's FIRST estimate.
             // Where an estimate already exists, this run stores no number (as the timeout does), so
