@@ -24,15 +24,21 @@ import { createLogger } from '@/lib/logger'
 
 const log = createLogger('oracle-backfill')
 
+/** The run's per-article stage histogram as the Oracul reported it (`timeout`, `ok`,
+ *  `gate_rejected`, …), passed through so a caller can tell a row the Oracul judged from one
+ *  it never finished — the response carries no per-URL outcome (daatan#2159). Present only
+ *  when the Oracul sent one. */
+type OutcomeCounts = { outcomeCounts?: Record<string, number> }
+
 export type RefreshResult =
-  | { status: 'ok'; sources: number }
+  | ({ status: 'ok'; sources: number } & OutcomeCounts)
   | { status: 'no-articles' }
   // `failureClass` is WHY the run produced nothing. It is already computed here to
   // stamp the pool rows; surfacing it lets a caller tell "the Oracul judged these
   // and declined" from "we hung up at 30s", which is the difference between a
   // verdict and a network event (daatan#1253). Undefined only when the Oracul was
   // never reached in a way that yielded a class.
-  | { status: 'no-oracle'; failureClass?: OracleFailureClass }
+  | ({ status: 'no-oracle'; failureClass?: OracleFailureClass } & OutcomeCounts)
   | { status: 'unchanged' }
   // The whole evidence pool is off-topic — an abstention was recorded (insufficientData
   // snapshot). Still writes a non-null oracleSnapshot marker, so the forecast drops out of
@@ -88,6 +94,14 @@ export async function refreshOracleSnapshot(
     reask?: boolean
     /** `oracle_call_logs.source` for this run's search + forecast calls. */
     source?: OracleCallSource
+    /**
+     * Write this run's readings to the pool and stop: no whole-pool aggregate, no snapshot,
+     * no notification. For a caller that makes many small runs over one forecast and
+     * publishes the estimate once at the end — the `text-edit` remediation, one article per
+     * run, where a snapshot per run would write ~600 copies of a ~720 KB source roster
+     * (daatan#2159). Returns `ok` once the pool write is done.
+     */
+    poolOnly?: boolean
   },
 ): Promise<RefreshResult> {
   const supplied = opts?.articles
@@ -138,7 +152,7 @@ export async function refreshOracleSnapshot(
 
   // No try/catch — `getOraculForecast` never throws; the `extractor_error` branch that
   // used to sit here was dead code. Same removal as the news-indexer route (daatan#1231).
-  const { forecast, failureClass } = await getOraculForecast(
+  const { forecast, failureClass, outcomeCounts } = await getOraculForecast(
     prediction.claimText,
     {
       articles: articlesToScore,
@@ -170,7 +184,7 @@ export async function refreshOracleSnapshot(
     if (opts?.reask && isTransportNullReason(failureClass)) {
       scheduleOraculReask(prediction, articlesToScore, origin)
     }
-    return { status: 'no-oracle', failureClass }
+    return { status: 'no-oracle', failureClass, ...(outcomeCounts ? { outcomeCounts } : {}) }
   }
 
   const articleMeta = await getArticleMetaByUrl(forecast.sources.map(s => s.url))
@@ -200,6 +214,7 @@ export async function refreshOracleSnapshot(
     searchResults.filter((_, i) => claimResults[i].result === 'claimed').map((r) => r.url),
     'oracle_omitted',
   )
+  if (opts?.poolOnly) return { status: 'ok', sources: sources.length, ...(outcomeCounts ? { outcomeCounts } : {}) }
   const resolved = await resolvePooledEstimate(
     prediction.id,
     {

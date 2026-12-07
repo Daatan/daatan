@@ -314,6 +314,34 @@ describe('refreshOracleSnapshot', () => {
     expect(saved.oracleSnapshot.sources[0]).toMatchObject({ sourceName: 'BBC', stance: 0.2 })
   })
 
+  describe('poolOnly (daatan#2159)', () => {
+    const forecast = {
+      mean: 0.2, std: 0.1, ci_low: 0.0, ci_high: 0.4, articles_used: 1,
+      sources: [{ source_id: 's1', source_name: 'BBC', url: 'https://a.com/1', stance: 0.2, certainty: 0.6, credibility_weight: 1, claims: ['c'] }],
+    }
+    const supplied = [{ url: 'https://a.com/1', title: 't', snippet: 's' }]
+
+    it('writes the pool and stops: no aggregate, no snapshot', async () => {
+      mockForecast.mockResolvedValue({ forecast, outcomeCounts: { ok: 1 } })
+
+      const r = await refreshOracleSnapshot(prediction, { articles: supplied, origin: 'remediate', poolOnly: true })
+
+      expect(r).toEqual({ status: 'ok', sources: 1, outcomeCounts: { ok: 1 } })
+      expect(mockAddToPool).toHaveBeenCalledTimes(1)
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_omitted')
+      expect(mockResolvePooled).not.toHaveBeenCalled()
+      expect(mockSave).not.toHaveBeenCalled()
+    })
+
+    it('passes the per-article histogram through on a null run, so a timeout is not read as a verdict', async () => {
+      mockForecast.mockResolvedValue({ forecast: null, failureClass: 'oracle_abstain', outcomeCounts: { timeout: 1 } })
+
+      const r = await refreshOracleSnapshot(prediction, { articles: supplied, origin: 'remediate', poolOnly: true })
+
+      expect(r).toEqual({ status: 'no-oracle', failureClass: 'oracle_abstain', outcomeCounts: { timeout: 1 } })
+    })
+  })
+
   it('forwards claimDirection/claimDeadline to getOraculForecast when present on the prediction', async () => {
     const deadline = new Date('2026-12-31T00:00:00.000Z')
     mockSearch.mockResolvedValue([{ url: 'https://a.com/1', title: 't', snippet: 's' }])
