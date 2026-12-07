@@ -6,6 +6,13 @@
 #   host-job.sh backup        DB backup, then restore verification   terraform/backup_schedule.tf
 #   host-job.sh strip         snapshot strip with APPLY=1            terraform/snapshot_strip_schedule.tf
 #   host-job.sh market-sync   linked Polymarket/Kalshi price sync    terraform/market_sync_schedule.tf
+#   host-job.sh disk-check    disk space alert                       watchdog.yml disk-watchdog (SSM)
+#   host-job.sh health-check  memory/CPU alerts, memory-pressure     watchdog.yml disk-watchdog (SSM)
+#                             restart of daatan-app
+#
+# The two checks ran from GitHub over SSM on AWS, a few times a day at best (GitHub's cron runs
+# hours late). Here they run on their timers, so their alerts repeat at most once per
+# ALERT_COOLDOWN_SECONDS (default 6 h) while a condition lasts.
 #
 # The units run it as root with HOME=/home/ubuntu, so the scripts find ~/app/.env for their
 # Telegram alerts, and with JOB_TIMEOUT equal to the unit's TimeoutStartSec. A deploy rewrites
@@ -58,6 +65,11 @@ market_sync() {
   [ "$http" = 200 ] || die "market sync answered HTTP $http"
 }
 
+check() {
+  private_copies "$1"
+  ALERT_COOLDOWN_SECONDS="${ALERT_COOLDOWN_SECONDS:-21600}" bash "$RUN_DIR/$1" production
+}
+
 main() {
   export DEPLOY_PLATFORM=gcp
   cd "${HOME:?}/app" || die "no $HOME/app"
@@ -65,7 +77,9 @@ main() {
     backup) backup ;;
     strip) snapshot_strip ;;
     market-sync) market_sync ;;
-    *) die "usage: host-job.sh backup|strip|market-sync (got '${1:-}')" ;;
+    disk-check) check check-disk-space.sh ;;
+    health-check) check check-system-health.sh ;;
+    *) die "usage: host-job.sh backup|strip|market-sync|disk-check|health-check (got '${1:-}')" ;;
   esac
 }
 

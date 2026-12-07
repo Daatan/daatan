@@ -21,7 +21,13 @@ import { RECORD_STUB } from './gcloud-stub'
 
 const GCP = resolve(__dirname, '../../infra/gcp')
 const UNIT_DIR = join(GCP, 'systemd')
-const TIMERS = ['daatan-backup.timer', 'daatan-snapshot-strip.timer', 'daatan-market-sync.timer']
+const TIMERS = [
+  'daatan-backup.timer',
+  'daatan-snapshot-strip.timer',
+  'daatan-market-sync.timer',
+  'daatan-disk-check.timer',
+  'daatan-health-check.timer',
+]
 const units = readdirSync(UNIT_DIR).sort()
 
 const dirs: string[] = []
@@ -68,6 +74,11 @@ echo "$*" >> "$STUB_DIR/curl.log"
 cat >> "$STUB_DIR/curl.stdin"
 printf '{"synced":3}\\n%s' "\${CURL_HTTP:-200}"
 `
+  // The two check scripts: log their argument, cooldown and where they ran from.
+  const check = (name: string) => `#!/bin/bash
+echo "ARG=$1 COOLDOWN=\${ALERT_COOLDOWN_SECONDS:-} SELF=$0 PWD=$PWD" >> "$STUB_DIR/${name}.log"
+exit \${FAKE_CHECK_RC:-0}
+`
 
   function setup(env: string) {
     const dir = tempDir('host-job-')
@@ -76,6 +87,8 @@ printf '{"synced":3}\\n%s' "\${CURL_HTTP:-200}"
     writeFileSync(join(dir, 'app', 'scripts', 'backup-db.sh'), fake('backup', 'FAKE_BACKUP_RC'))
     writeFileSync(join(dir, 'app', 'scripts', 'verify-backup.sh'), fake('verify', 'FAKE_VERIFY_RC'))
     writeFileSync(join(dir, 'app', 'scripts', 'strip-snapshot-sources.sh'), fake('strip', 'FAKE_STRIP_RC'))
+    writeFileSync(join(dir, 'app', 'scripts', 'check-disk-space.sh'), check('disk'))
+    writeFileSync(join(dir, 'app', 'scripts', 'check-system-health.sh'), check('health'))
     stub(dir, 'curl', CURL)
     return dir
   }
@@ -160,11 +173,33 @@ printf '{"synced":3}\\n%s' "\${CURL_HTTP:-200}"
     expect(r.read('curl.log')).toBe('')
   })
 
+  it.each([
+    ['disk-check', 'disk'],
+    ['health-check', 'health'],
+  ])('%s: runs the check for production from a private copy, with a 6 h alert cooldown', (job, log) => {
+    const dir = setup(ENV)
+    const r = exec(dir, 'host-job.sh', [job], {})
+    expect(r.status).toBe(0)
+    const line = r.read(`${log}.log`)
+    expect(line).toContain('ARG=production COOLDOWN=21600 ')
+    const self = /SELF=(\S+)/.exec(line)![1]
+    expect(self).not.toContain('/app/scripts/')
+    expect(existsSync(self)).toBe(false)
+    expect(line).toContain(`PWD=${join(dir, 'app')}`)
+  })
+
+  it('a failed check fails the job, so OnFailure= alerts', () => {
+    const dir = setup(ENV)
+    expect(exec(dir, 'host-job.sh', ['disk-check'], { FAKE_CHECK_RC: '1' }).status).toBe(1)
+  })
+
   it('refuses an unknown job', () => {
     const dir = setup(ENV)
     const r = exec(dir, 'host-job.sh', ['restore'], {})
     expect(r.status).toBe(1)
-    expect(r.out).toContain("usage: host-job.sh backup|strip|market-sync (got 'restore')")
+    expect(r.out).toContain(
+      "usage: host-job.sh backup|strip|market-sync|disk-check|health-check (got 'restore')",
+    )
   })
 })
 
@@ -192,10 +227,13 @@ printf '%s' "\${CURL_HTTP:-200}"
     return dir
   }
   const ENV = 'TELEGRAM_BOT_TOKEN=tok\nTELEGRAM_CHAT_ID=noisy\nTELEGRAM_CLEAN_CHAT_ID=clean\n'
+  // The cooldown stamps go to the test's own directory, never the machine's /var/tmp.
+  const fire = (dir: string, unit: string, env: Record<string, string> = {}) =>
+    exec(dir, 'job-failed.sh', [unit], { JOB_FAILED_STATE_DIR: join(dir, 'state'), ...env })
 
   it("posts the failed run's own journal lines as plain text to the clean channel", () => {
     const dir = setup(ENV)
-    const r = exec(dir, 'job-failed.sh', ['daatan-backup.service'], { STUB_INVOCATION: 'abc123' })
+    const r = fire(dir, 'daatan-backup.service', { STUB_INVOCATION: 'abc123' })
     expect(r.status).toBe(0)
     expect(r.out).toContain('Alert sent to Telegram for daatan-backup.service')
     expect(r.read('journalctl.log')).toContain('_SYSTEMD_INVOCATION_ID=abc123 + INVOCATION_ID=abc123 -n 15')
@@ -210,13 +248,13 @@ printf '%s' "\${CURL_HTTP:-200}"
 
   it('falls back to the unit journal when systemd has no invocation id', () => {
     const dir = setup(ENV)
-    const r = exec(dir, 'job-failed.sh', ['daatan-market-sync.service'], {})
+    const r = fire(dir, 'daatan-market-sync.service')
     expect(r.read('journalctl.log')).toContain('-u daatan-market-sync.service -n 15')
   })
 
   it('without credentials (standby, rehearsal) prints the alert and succeeds', () => {
     const dir = setup()
-    const r = exec(dir, 'job-failed.sh', ['daatan-snapshot-strip.service'], {})
+    const r = fire(dir, 'daatan-snapshot-strip.service')
     expect(r.status).toBe(0)
     expect(r.out).toContain('No Telegram credentials')
     expect(r.out).toContain('daatan-snapshot-strip.service FAILED on ')
@@ -225,9 +263,29 @@ printf '%s' "\${CURL_HTTP:-200}"
 
   it('a refused message is printed, and the handler still succeeds', () => {
     const dir = setup(ENV)
-    const r = exec(dir, 'job-failed.sh', ['daatan-backup.service'], { CURL_HTTP: '400' })
+    const r = fire(dir, 'daatan-backup.service', { CURL_HTTP: '400' })
     expect(r.status).toBe(0)
     expect(r.out).toContain('Telegram did not accept the alert for daatan-backup.service')
+  })
+
+  it('posts once per unit per cooldown; other units and a refused post do not count', () => {
+    const dir = setup(ENV)
+    const posts = () =>
+      readFileSync(join(dir, 'curl.log'), 'utf8')
+        .split('\n')
+        .filter((l) => l === 'https://api.telegram.org/bottok/sendMessage').length
+    fire(dir, 'daatan-health-check.service', { CURL_HTTP: '400' })
+    fire(dir, 'daatan-health-check.service')
+    expect(posts()).toBe(2)
+    const again = fire(dir, 'daatan-health-check.service')
+    expect(again.status).toBe(0)
+    expect(again.out).toContain('daatan-health-check.service failed again; last alert ')
+    expect(again.out).toContain('daatan-health-check.service FAILED on ')
+    expect(posts()).toBe(2)
+    fire(dir, 'daatan-disk-check.service')
+    expect(posts()).toBe(3)
+    fire(dir, 'daatan-health-check.service', { JOB_FAILED_COOLDOWN: '0' })
+    expect(posts()).toBe(4)
   })
 })
 
@@ -320,7 +378,13 @@ esac
 describe('infra/gcp/systemd unit files', () => {
   const read = (u: string) => readFileSync(join(UNIT_DIR, u), 'utf8')
   const value = (u: string, key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(read(u))?.[1]
-  const services = ['daatan-backup.service', 'daatan-snapshot-strip.service', 'daatan-market-sync.service']
+  const services = [
+    'daatan-backup.service',
+    'daatan-snapshot-strip.service',
+    'daatan-market-sync.service',
+    'daatan-disk-check.service',
+    'daatan-health-check.service',
+  ]
 
   it('every job alerts on failure through the template that exists here', () => {
     expect(existsSync(join(UNIT_DIR, 'daatan-job-failed@.service'))).toBe(true)
@@ -344,6 +408,13 @@ describe('infra/gcp/systemd unit files', () => {
     expect(value('daatan-backup.timer', 'OnCalendar')).toBe('*-*-* 04,16:00:00 UTC')
     expect(value('daatan-snapshot-strip.timer', 'OnCalendar')).toBe('*-*-* 10:00:00 UTC')
     expect(value('daatan-market-sync.timer', 'OnCalendar')).toBe('*-*-* *:47:00 UTC')
+  })
+
+  it('the checks run every 15 and 5 minutes, each through its host-job mode', () => {
+    expect(value('daatan-disk-check.timer', 'OnCalendar')).toBe('*-*-* *:00/15:00 UTC')
+    expect(value('daatan-health-check.timer', 'OnCalendar')).toBe('*-*-* *:00/5:00 UTC')
+    expect(value('daatan-disk-check.service', 'ExecStart')).toMatch(/host-job\.sh disk-check$/)
+    expect(value('daatan-health-check.service', 'ExecStart')).toMatch(/host-job\.sh health-check$/)
   })
 
   const analyze = spawnSync('systemd-analyze', ['--version']).status === 0

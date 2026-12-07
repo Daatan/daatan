@@ -11,6 +11,10 @@
 # cut to 3000 bytes (Telegram takes 4096 characters), and iconv drops a character the cut split.
 # Credentials come from ~/app/.env, read in a subshell as the backup scripts do. Without them
 # (standby, rehearsal) it prints the message to the journal instead. It never fails.
+# One message per unit per JOB_FAILED_COOLDOWN seconds (default 6 h): the checks run every 5 and
+# 15 min and market-sync hourly, so a lasting fault would otherwise post on every run. Later
+# failures within the cooldown are printed to the journal only. The backups and the strip run
+# 12 h and 24 h apart, so every one of their failures still posts.
 UNIT="${1:-}"
 [ -n "$UNIT" ] || { echo "usage: job-failed.sh <unit>" >&2; exit 0; }
 HOST=$(hostname)
@@ -29,6 +33,17 @@ TEXT="🚨 [production] $UNIT FAILED on $HOST at $(date -u +%Y-%m-%dT%H:%M:%SZ)
 $(printf '%s\n' "$JOURNAL" | tail -c 3000 | iconv -c -f UTF-8 -t UTF-8)
 Full output: journalctl -u $UNIT on $HOST"
 
+STAMP="${JOB_FAILED_STATE_DIR:-/var/tmp/daatan-job-failed}/$UNIT"
+COOLDOWN="${JOB_FAILED_COOLDOWN:-21600}"
+if [ -f "$STAMP" ]; then
+  AGO=$(( $(date +%s) - $(cat "$STAMP" 2>/dev/null || echo 0) ))
+  if [ "$AGO" -lt "$COOLDOWN" ]; then
+    echo "$UNIT failed again; last alert ${AGO} s ago, within the cooldown, so not posted:"
+    printf '%s\n' "$TEXT"
+    exit 0
+  fi
+fi
+
 ENV_FILE="${HOME:-/home/ubuntu}/app/.env"
 (
   set +eu
@@ -44,6 +59,7 @@ ENV_FILE="${HOME:-/home/ubuntu}/app/.env"
     --data-urlencode "chat_id=${TELEGRAM_CLEAN_CHAT_ID:-$TELEGRAM_CHAT_ID}" \
     --data-urlencode "text=$TEXT" | grep -qx 200; then
     echo "⚠️ Alert sent to Telegram for $UNIT"
+    mkdir -p "$(dirname "$STAMP")" && date +%s > "$STAMP"
   else
     echo "❌ Telegram did not accept the alert for $UNIT; it was:"
     printf '%s\n' "$TEXT"

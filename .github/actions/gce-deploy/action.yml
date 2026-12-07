@@ -73,6 +73,7 @@ runs:
           scripts/blue-green-deploy.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh
           scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh
           scripts/backup-db.sh scripts/verify-backup.sh scripts/strip-snapshot-sources.sh
+          scripts/check-disk-space.sh scripts/check-system-health.sh
           infra/gcp/vm-bootstrap.sh infra/gcp/deploy-on-vm.sh
           infra/gcp/install-host-jobs.sh infra/gcp/host-job.sh infra/gcp/job-failed.sh infra/gcp/systemd
         )
