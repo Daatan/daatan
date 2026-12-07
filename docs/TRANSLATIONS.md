@@ -39,9 +39,11 @@ translation (`src/lib/services/translation.ts`).
 - **On read**: locale pages call `getCachedPredictionTranslation` — read-only, never
   triggers Gemini. A cache miss falls back to the English source. Since #1827 this read also
   checks `sourceHash` and drops rows that no longer match the current English text, so the
-  client's `/translate` call re-translates them. The write side still deletes rows on an edit
-  (`directUpdateForecast` and the original-language update in `src/lib/services/forecast.ts`;
-  a context rewrite drops the `detailsText` rows in `src/lib/services/context.ts`), but a
+  client's `/translate` call re-translates them. The write side still deletes the changed
+  fields' rows on an edit, and the headline's on a claim change (`directUpdateForecast` and
+  the original-language update in `src/lib/services/forecast.ts`, the English correction in
+  `src/lib/services/english-correction.ts`; a context rewrite drops the `detailsText` rows in
+  `src/lib/services/context.ts`), but a
   regenerated headline goes through no delete path, which is how stale present-tense Hebrew
   headlines kept being served after #1823.
 - **On the client**: `ForecastDetailClient` refetches `/api/forecasts/[id]`, which returns the
@@ -120,14 +122,42 @@ A non-English author edits in **their own language**, never the English canonica
   `claimText`/`detailsText`/`resolutionRules`) whenever `originalLanguage` is a non-`en`
   code. The edit form (`EditForecastClient`) pre-fills from `original` (RTL-aware) and shows
   an "editing in {language}" notice; the public *view* already renders per-locale.
-- On save, `updateForecast` detects a non-English `originalLanguage` and, when the submitted
-  claim is still non-English, re-derives the English canonical via `normalizeForecastToEnglish`,
-  re-seeds the original-language translation with the author's exact text, and re-embeds — but
-  **keeps the slug/URL stable** (unlike the create/backfill canonicalization, which sets the
-  slug). Other locales re-translate lazily.
-- If translation is unavailable, the save throws `ForecastTranslationUnavailableError` → the
-  route returns **503** and the author retries; untranslated text is never stored as the
-  English canonical.
+- On save, `updateForecast` (daatan#2473) works per text field, because the form sends every
+  field on every save:
+  - A field equal to the stored English, or to the author's current original (the
+    original-language row whose `sourceHash` matches the English), is unchanged: it keeps its
+    English and every translation row. A save that changes no text translates nothing.
+  - A changed field in the original script is translated with `normalizeForecastToEnglish`
+    (with the author's unchanged claim as context, or, when there is none, in the claim's slot
+    of the call: never next to an English claim, which can make the detector answer "en"), and
+    its original-language row is re-seeded with the author's exact text.
+  - A changed field in Latin script is stored as the English as written, and the field's
+    original row is dropped: there is no original left for it.
+  - A field missing from the request is never cleared. Only the changed fields' rows (and the
+    headline's, on a claim change) are dropped, inside the update's transaction. A claim change
+    re-embeds and regenerates the headline. The slug/URL stays stable (unlike the create/backfill
+    canonicalization, which sets the slug).
+- If translation is unavailable, or a field comes back untranslated, the save throws
+  `ForecastTranslationUnavailableError` → the route returns **503** and the author retries;
+  untranslated text is never stored as the English canonical.
+
+## Correcting the English (admin)
+
+Re-saving the original re-runs the same translation, so a wrong English (the Eisenkot forecast,
+daatan#2473: ישר rendered as another party) cannot be fixed from the author's form. An admin
+fixes it in the edit page's **"Fix the English translation"** block, which calls
+`POST /api/admin/forecasts/[id]/english` (`correctEnglishTranslation` in
+`src/lib/services/english-correction.ts`):
+
+- Only the English changes. The original-language row keeps its text and is re-hashed to the
+  new English, so it stays the author's text and is never translated over; the other
+  languages' rows are dropped and re-translate from the corrected English.
+- Before saving, `checkTranslation` compares the author's original with the new English. A
+  difference it finds is shown in the block, and the save goes through only on "Save anyway".
+  A check that fails to run does not block the save (`check: unchecked`). An original row
+  that is already stale is left alone and not checked against.
+- Not yet covered (daatan#2473, option B): `translatePrediction` still machine-translates over
+  an original-language row that has gone stale.
 - An author who rewrites the forecast *in English* (detected by `normalizeForecastToEnglish`)
   falls through to a plain direct update.
 

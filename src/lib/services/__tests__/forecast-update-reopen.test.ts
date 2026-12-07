@@ -14,7 +14,7 @@ vi.mock('@/lib/prisma', () => ({
   prisma: {
     prediction: { findUnique: vi.fn() },
     retroSimulation: { findUnique: vi.fn() },
-    predictionTranslation: { deleteMany: vi.fn() },
+    predictionTranslation: { deleteMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
   },
 }))
@@ -29,6 +29,7 @@ vi.mock('@/lib/services/translation', () => ({
   reportTranslationVerification: vi.fn(),
   translatePredictionToAllLocales: vi.fn().mockResolvedValue(undefined),
   sourceHash: (s: string) => `h${s.length}`,
+  hasNonLatinScript: (s: string) => /[\u0590-\u05FF]/.test(s),
   TRANSLATABLE_FIELDS: ['claimText', 'detailsText', 'resolutionRules'],
 }))
 

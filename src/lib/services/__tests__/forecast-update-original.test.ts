@@ -9,7 +9,7 @@ const tx = {
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     prediction: { findUnique: vi.fn() },
-    predictionTranslation: { deleteMany: vi.fn() },
+    predictionTranslation: { deleteMany: vi.fn(), findMany: vi.fn().mockResolvedValue([]) },
     $transaction: vi.fn(async (cb: (t: typeof tx) => unknown) => cb(tx)),
   },
 }))
@@ -22,7 +22,8 @@ vi.mock('@/lib/services/translation', () => ({
   normalizeForecastToEnglish: vi.fn(),
   reportTranslationVerification: vi.fn(),
   translatePredictionToAllLocales: vi.fn().mockResolvedValue(undefined),
-  sourceHash: (s: string) => `h${s.length}`,
+  sourceHash: (s: string) => `h:${s}`,
+  hasNonLatinScript: (s: string) => /[\u0400-\u04FF\u0590-\u05FF]/.test(s),
   TRANSLATABLE_FIELDS: ['claimText', 'detailsText', 'resolutionRules'],
 }))
 
@@ -37,7 +38,10 @@ const ENGLISH = 'At least one party will withdraw from the race'
 const mockFindUnique = vi.mocked(prisma.prediction.findUnique)
 const mockNormalize = vi.mocked(normalizeForecastToEnglish)
 
-beforeEach(() => vi.clearAllMocks())
+beforeEach(() => {
+  vi.clearAllMocks()
+  vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue([])
+})
 
 describe('updateForecast — original-language edit', () => {
   it('re-derives English, keeps the slug, and seeds the original-language translation', async () => {
@@ -110,17 +114,181 @@ describe('updateForecast — original-language edit', () => {
     await expect(updateForecast('p1', { claimText: ENGLISH })).resolves.toEqual({ id: 'p1' })
   })
 
-  it('falls back to a direct update when an original-language forecast is rewritten in English', async () => {
+  it('stores a Latin rewrite of an original-language forecast as the English, untranslated', async () => {
     mockFindUnique.mockResolvedValue({ originalLanguage: 'he' } as never)
-    mockNormalize.mockResolvedValue({
-      language: 'en', isEnglish: true,
-      english: { claimText: ENGLISH, detailsText: null, resolutionRules: null },
-      original: { claimText: ENGLISH, detailsText: null, resolutionRules: null },
-    } as never)
     await updateForecast('p1', { claimText: ENGLISH })
-    // normalize is consulted, but no original-language seeding happens
-    expect(mockNormalize).toHaveBeenCalled()
+    expect(mockNormalize).not.toHaveBeenCalled()
+    // no original left for the field: its rows go, none is seeded
+    expect(tx.predictionTranslation.deleteMany).toHaveBeenCalledWith({
+      where: { predictionId: 'p1', fieldName: { in: ['claimText', 'headline', 'displayHeadline'] } },
+    })
     expect(tx.predictionTranslation.createMany).not.toHaveBeenCalled()
     expect(tx.prediction.update.mock.calls[0][0].data.claimText).toBe(ENGLISH)
+  })
+})
+
+// daatan#2473: the edit form sends every text field on every save, in the author's language.
+describe('updateForecast — edits of a non-English forecast keep what they do not change', () => {
+  const STORED = {
+    originalLanguage: 'he',
+    claimText: ENGLISH,
+    detailsText: 'Party list registration closes in March',
+    resolutionRules: 'Resolves YES if a party leaves the race',
+  }
+  const HE_DETAILS = 'רישום הרשימות נסגר במרץ'
+  const HE_RULES = 'ייפתר כן אם מפלגה פורשת'
+  const originalRows = (over: Partial<Record<string, string>> = {}) =>
+    [
+      { fieldName: 'claimText', translatedText: HEBREW, sourceHash: over.claimText ?? `h:${STORED.claimText}` },
+      { fieldName: 'detailsText', translatedText: HE_DETAILS, sourceHash: over.detailsText ?? `h:${STORED.detailsText}` },
+      { fieldName: 'resolutionRules', translatedText: HE_RULES, sourceHash: over.resolutionRules ?? `h:${STORED.resolutionRules}` },
+    ]
+
+  it('a re-save of the unchanged original translates nothing and keeps every translation', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows() as never)
+
+    await updateForecast('p1', { claimText: HEBREW, detailsText: HE_DETAILS, resolutionRules: HE_RULES, isPublic: false })
+
+    expect(mockNormalize).not.toHaveBeenCalled()
+    expect(tx.predictionTranslation.deleteMany).not.toHaveBeenCalled()
+    const data = tx.prediction.update.mock.calls[0][0].data
+    expect(data).toMatchObject({ claimText: undefined, detailsText: undefined, resolutionRules: undefined, isPublic: false })
+    expect(embedAndStoreForecast).not.toHaveBeenCalled()
+  })
+
+  it('a claim-only PATCH leaves details and rules alone (they used to be nulled)', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows() as never)
+    const HE2 = 'לפחות שתי מפלגות יפרשו מהמרוץ'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: 'At least two parties will withdraw from the race', detailsText: null, resolutionRules: null },
+      original: { claimText: HE2, detailsText: null, resolutionRules: null },
+    } as never)
+
+    await updateForecast('p1', { claimText: HE2 })
+
+    const data = tx.prediction.update.mock.calls[0][0].data
+    expect(data.claimText).toBe('At least two parties will withdraw from the race')
+    expect(data.detailsText).toBeUndefined()
+    expect(data.resolutionRules).toBeUndefined()
+    expect(tx.predictionTranslation.deleteMany).toHaveBeenCalledWith({
+      where: { predictionId: 'p1', fieldName: { in: ['claimText', 'headline', 'displayHeadline'] } },
+    })
+  })
+
+  it('a rules-only Hebrew PATCH is translated, not stored as English', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows() as never)
+    const HE_RULES2 = 'ייפתר כן אם שתי מפלגות פורשות'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: ENGLISH, detailsText: null, resolutionRules: 'Resolves YES if two parties leave the race' },
+      original: { claimText: HEBREW, detailsText: null, resolutionRules: HE_RULES2 },
+    } as never)
+
+    await updateForecast('p1', { resolutionRules: HE_RULES2 })
+
+    // the author's claim goes along as context
+    expect(mockNormalize).toHaveBeenCalledWith({ claimText: HEBREW, detailsText: null, resolutionRules: HE_RULES2 })
+    const data = tx.prediction.update.mock.calls[0][0].data
+    expect(data.resolutionRules).toBe('Resolves YES if two parties leave the race')
+    expect(data.claimText).toBeUndefined()
+    expect(data.headline).toBeUndefined()
+    expect(tx.predictionTranslation.deleteMany).toHaveBeenCalledWith({
+      where: { predictionId: 'p1', fieldName: { in: ['resolutionRules'] } },
+    })
+    expect(tx.predictionTranslation.createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({
+        fieldName: 'resolutionRules', language: 'he', translatedText: HE_RULES2,
+        sourceHash: 'h:Resolves YES if two parties leave the race',
+      }),
+    ])
+    expect(embedAndStoreForecast).not.toHaveBeenCalled()
+  })
+
+  it('without the author\'s claim, a changed field takes the translator\'s claim slot (never an English claim as context)', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows({ claimText: 'h:old' }) as never)
+    const HE_RULES2 = 'ייפתר כן אם שתי מפלגות פורשות'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: 'Resolves YES if two parties leave the race', detailsText: null, resolutionRules: null },
+      original: { claimText: HE_RULES2, detailsText: null, resolutionRules: null },
+    } as never)
+
+    await updateForecast('p1', { resolutionRules: HE_RULES2 })
+
+    expect(mockNormalize).toHaveBeenCalledWith({ claimText: HE_RULES2, detailsText: null, resolutionRules: null })
+    const data = tx.prediction.update.mock.calls[0][0].data
+    expect(data.resolutionRules).toBe('Resolves YES if two parties leave the race')
+    expect(data.claimText).toBeUndefined()
+    expect(tx.predictionTranslation.createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({ fieldName: 'resolutionRules', translatedText: HE_RULES2 }),
+    ])
+  })
+
+  it('refuses to store a field the translator handed back untranslated', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows() as never)
+    const HE_RULES2 = 'ייפתר כן אם שתי מפלגות פורשות'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: ENGLISH, detailsText: null, resolutionRules: HE_RULES2 },
+      original: { claimText: HEBREW, detailsText: null, resolutionRules: HE_RULES2 },
+    } as never)
+
+    await expect(updateForecast('p1', { resolutionRules: HE_RULES2 })).rejects.toBeInstanceOf(ForecastTranslationUnavailableError)
+    expect(tx.prediction.update).not.toHaveBeenCalled()
+  })
+
+  it('a stale original row is not the original: the English the form fell back to is unchanged', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows({ detailsText: 'h:old' }) as never)
+
+    await updateForecast('p1', { claimText: HEBREW, detailsText: STORED.detailsText, resolutionRules: HE_RULES })
+
+    expect(mockNormalize).not.toHaveBeenCalled()
+    expect(tx.predictionTranslation.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('a non-text edit never reaches the translator', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    await updateForecast('p1', { isPublic: false })
+    expect(mockNormalize).not.toHaveBeenCalled()
+    expect(prisma.predictionTranslation.findMany).not.toHaveBeenCalled()
+    expect(tx.predictionTranslation.deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('does not alert on a check finding about the claim it only sent as context', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows() as never)
+    const HE_DETAILS2 = 'רישום הרשימות נסגר באפריל'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: 'At least one faction will quit', detailsText: 'Party list registration closes in April', resolutionRules: null },
+      original: { claimText: HEBREW, detailsText: HE_DETAILS2, resolutionRules: null },
+      verification: { status: 'mismatch', problems: [{ original: 'מפלגה', english: 'faction', why: 'party became faction' }] },
+    } as never)
+
+    await updateForecast('p1', { detailsText: HE_DETAILS2 })
+
+    expect(reportTranslationVerification).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ verification: expect.objectContaining({ status: 'ok', problems: [] }) }),
+    )
+  })
+
+  it('an English-authored forecast drops only the changed fields\' translations', async () => {
+    mockFindUnique.mockResolvedValue({ ...STORED, originalLanguage: null } as never)
+    await updateForecast('p1', { claimText: ENGLISH, detailsText: 'New details', resolutionRules: STORED.resolutionRules })
+    expect(tx.predictionTranslation.deleteMany).toHaveBeenCalledWith({
+      where: { predictionId: 'p1', fieldName: { in: ['detailsText'] } },
+    })
+    const data = tx.prediction.update.mock.calls[0][0].data
+    expect(data.claimText).toBeUndefined()
+    expect(data.detailsText).toBe('New details')
+    expect(embedAndStoreForecast).not.toHaveBeenCalled()
   })
 })
