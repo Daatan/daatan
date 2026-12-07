@@ -23,7 +23,7 @@ import { PrimaryLink } from '@/components/ui/PrimaryLink'
 import { createClientLogger } from '@/lib/client-logger'
 import { toLocalDatetimeInput, formatDisplayDate } from '@/lib/utils/date'
 import { isDeadlineDivergent } from '@/lib/utils/deadline-divergence'
-import { EnglishCorrectionAdmin } from './EnglishCorrectionAdmin'
+import { EnglishCorrectionAdmin, followCorrection } from './EnglishCorrectionAdmin'
 
 const log = createClientLogger('EditForecast')
 
@@ -472,6 +472,10 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
           predictionId={prediction.id}
           language={editLang}
           english={prediction}
+          onSaved={(changes) => {
+            setFormData((prev) => ({ ...prev, ...followCorrection(prev, prediction, changes) }))
+            setPrediction({ ...prediction, ...changes })
+          }}
         />
       )}
     </div>

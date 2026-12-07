@@ -864,10 +864,11 @@ async function refreshForNewClaim(id: string, claimText: string) {
  * When the claim went to the translator only as context, its fresh translation is thrown
  * away, so a check finding that quotes only that translation is not about the saved text.
  */
-function aboutSavedFields(norm: NormalizedForecast, saved: TextField[]): NormalizedForecast {
+function withoutContextFindings(norm: NormalizedForecast): NormalizedForecast {
   const v = norm.verification
-  if (!v || saved.includes('claimText')) return norm
-  const inSaved = (quote: string) => saved.some((f) => (norm.english[f] ?? '').includes(quote))
+  if (!v) return norm
+  const inSaved = (quote: string) =>
+    [norm.english.detailsText, norm.english.resolutionRules].some((t) => (t ?? '').includes(quote))
   const problems = v.problems.filter((p) => inSaved(p.english) || !norm.english.claimText.includes(p.english))
   if (problems.length === v.problems.length) return norm
   const status = v.status === 'mismatch' && problems.length === 0 ? 'ok' : v.status
@@ -950,19 +951,32 @@ async function saveOriginalLanguageEdit(
   for (const f of changed) if (!toTranslate.includes(f)) newEnglish[f] = submitted(f) || null
 
   let norm: NormalizedForecast | undefined
+  let claimIsContext = false
   const seeded: TextField[] = []
   if (toTranslate.length) {
-    // The claim always goes along: it is the context the other fields are translated in.
+    // The translator's claimText slot is required. An unchanged claim goes along as context,
+    // but only the author's own: next to an English claim the detector can answer "en" and
+    // hand the original back untranslated. Without one, a changed field takes the slot.
+    const slot: TextField = toTranslate.includes('claimText') || original.claimText ? 'claimText' : toTranslate[0]
+    claimIsContext = !toTranslate.includes('claimText') && slot === 'claimText'
+    const input = (f: TextField) => (toTranslate.includes(f) && f !== slot ? submitted(f) : null)
     norm = await normalizeForecastToEnglish({
-      claimText: toTranslate.includes('claimText') ? submitted('claimText') : (original.claimText ?? english.claimText ?? ''),
-      detailsText: toTranslate.includes('detailsText') ? submitted('detailsText') : null,
-      resolutionRules: toTranslate.includes('resolutionRules') ? submitted('resolutionRules') : null,
+      claimText: claimIsContext ? (original.claimText as string) : submitted(slot),
+      detailsText: input('detailsText'),
+      resolutionRules: input('resolutionRules'),
     })
     if (norm.language === null) throw new ForecastTranslationUnavailableError()
     for (const f of toTranslate) {
-      // A detector that answers "English" leaves nothing to keep as an original.
-      newEnglish[f] = norm.isEnglish ? submitted(f) : norm.english[f] ?? submitted(f)
-      if (!norm.isEnglish) seeded.push(f)
+      const out = f === slot ? norm.english.claimText : norm.english[f]
+      if (norm.isEnglish) {
+        // The detector read the text as English: kept as written, with no original to keep.
+        newEnglish[f] = submitted(f)
+      } else {
+        // The parser falls back to the input for a field the answer left out.
+        if (!out || out === submitted(f)) throw new ForecastTranslationUnavailableError()
+        newEnglish[f] = out
+        seeded.push(f)
+      }
     }
   }
 
@@ -999,7 +1013,7 @@ async function saveOriginalLanguageEdit(
 
   if (norm && !norm.isEnglish) {
     const claimText = newEnglish.claimText ?? result.claimText
-    reportTranslationVerification({ id, slug: result.slug, claimText }, aboutSavedFields(norm, seeded))
+    reportTranslationVerification({ id, slug: result.slug, claimText }, claimIsContext ? withoutContextFindings(norm) : norm)
   }
   if (claimChanged && newEnglish.claimText) await refreshForNewClaim(id, newEnglish.claimText)
   return result

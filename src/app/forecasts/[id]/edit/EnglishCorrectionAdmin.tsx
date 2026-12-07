@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/Button'
 
 type Field = 'claimText' | 'detailsText' | 'resolutionRules'
 type EnglishText = Record<Field, string>
+type StoredEnglish = { claimText: string; detailsText: string | null; resolutionRules: string | null }
 
 interface Mismatch {
   original: string
@@ -18,7 +19,9 @@ interface Props {
   predictionId: string
   /** The forecast's original language; the block renders only for a non-English one. */
   language: string
-  english: { claimText: string; detailsText: string | null; resolutionRules: string | null }
+  english: StoredEnglish
+  /** The fields saved, with their new English. */
+  onSaved?: (changes: Partial<EnglishText>) => void
 }
 
 const FIELDS: { key: Field; label: string; rows: number; max: number }[] = [
@@ -28,12 +31,30 @@ const FIELDS: { key: Field; label: string; rows: number; max: number }[] = [
 ]
 
 /**
+ * The edit form shows the English for a field that has no original to show. After a
+ * correction those fields must show the new English, or the next save of the form would
+ * write the old English back.
+ */
+export function followCorrection(
+  form: EnglishText,
+  oldEnglish: StoredEnglish,
+  changes: Partial<EnglishText>,
+): EnglishText {
+  const next = { ...form }
+  for (const key of Object.keys(changes) as Field[]) {
+    const value = changes[key]
+    if (value !== undefined && form[key].trim() === (oldEnglish[key] ?? '').trim()) next[key] = value
+  }
+  return next
+}
+
+/**
  * Admin-only correction of a non-English forecast's English text (daatan#2473). The form
  * above edits the author's original and re-translates it; this block changes only the
  * English and keeps the original. Before saving, the server compares the new English
  * with the original; a difference it finds is shown here and saved only on confirmation.
  */
-export function EnglishCorrectionAdmin({ predictionId, language, english }: Props) {
+export function EnglishCorrectionAdmin({ predictionId, language, english, onSaved }: Props) {
   const { data: session } = useSession()
   const [saved, setSaved] = useState<EnglishText>({
     claimText: english.claimText,
@@ -57,9 +78,9 @@ export function EnglishCorrectionAdmin({ predictionId, language, english }: Prop
   async function save(acknowledgeMismatch: boolean) {
     setBusy(true)
     try {
-      const body: Partial<EnglishText> & { acknowledgeMismatch?: boolean } = {}
-      for (const { key } of changed) body[key] = draft[key].trim()
-      if (acknowledgeMismatch) body.acknowledgeMismatch = true
+      const changes: Partial<EnglishText> = {}
+      for (const { key } of changed) changes[key] = draft[key].trim()
+      const body = acknowledgeMismatch ? { ...changes, acknowledgeMismatch: true } : changes
       const res = await fetch(`/api/admin/forecasts/${predictionId}/english`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -73,6 +94,7 @@ export function EnglishCorrectionAdmin({ predictionId, language, english }: Prop
       if (!res.ok) throw new Error(data?.error ?? 'Saving the English failed')
       setSaved(draft)
       setMismatches(null)
+      onSaved?.(changes)
       toast.success(
         data?.check === 'unchecked'
           ? 'English saved. The meaning check could not run, so it is unchecked.'

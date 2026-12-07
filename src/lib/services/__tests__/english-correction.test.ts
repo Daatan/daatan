@@ -41,7 +41,7 @@ const mockCheck = vi.mocked(checkTranslation)
 beforeEach(() => {
   vi.clearAllMocks()
   mockFind.mockResolvedValue(FORECAST as never)
-  mockRows.mockResolvedValue([{ fieldName: 'resolutionRules', translatedText: HE_RULES }] as never)
+  mockRows.mockResolvedValue([{ fieldName: 'resolutionRules', translatedText: HE_RULES, sourceHash: `h:${BAD}` }] as never)
 })
 
 describe('correctEnglishTranslation (daatan#2473)', () => {
@@ -91,6 +91,14 @@ describe('correctEnglishTranslation (daatan#2473)', () => {
     expect(await correctEnglishTranslation('p1', { resolutionRules: GOOD }, 'admin1')).toMatchObject({ check: 'no-original' })
     expect(mockCheck).not.toHaveBeenCalled()
     expect(tx.predictionTranslation.update).not.toHaveBeenCalled()
+  })
+
+  it('leaves a stale original row alone: not checked against, not re-hashed', async () => {
+    mockRows.mockResolvedValue([{ fieldName: 'resolutionRules', translatedText: HE_RULES, sourceHash: 'h:older English' }] as never)
+    expect(await correctEnglishTranslation('p1', { resolutionRules: GOOD }, 'admin1')).toMatchObject({ check: 'no-original' })
+    expect(mockCheck).not.toHaveBeenCalled()
+    expect(tx.predictionTranslation.update).not.toHaveBeenCalled()
+    expect(tx.prediction.update).toHaveBeenCalled()
   })
 
   it('a claim correction clears the headline and re-embeds', async () => {

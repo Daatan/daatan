@@ -67,9 +67,15 @@ export async function correctEnglishTranslation(
 
   const rows = await prisma.predictionTranslation.findMany({
     where: { predictionId: id, language: lang, fieldName: { in: changed } },
-    select: { fieldName: true, translatedText: true },
+    select: { fieldName: true, translatedText: true, sourceHash: true },
   })
-  const originalOf = new Map(rows.map((r) => [r.fieldName, r.translatedText]))
+  // Only a row made from the current English is the author's text as it stands; a stale one
+  // is left as it is, neither checked against nor re-hashed.
+  const originalOf = new Map(
+    rows
+      .filter((r) => r.sourceHash === sourceHash(p[r.fieldName as TextField] ?? ''))
+      .map((r) => [r.fieldName, r.translatedText]),
+  )
 
   let check: EnglishCorrectionCheck
   if (originalOf.size === 0) {

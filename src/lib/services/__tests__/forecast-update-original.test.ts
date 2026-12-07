@@ -208,6 +208,41 @@ describe('updateForecast — edits of a non-English forecast keep what they do n
     expect(embedAndStoreForecast).not.toHaveBeenCalled()
   })
 
+  it('without the author\'s claim, a changed field takes the translator\'s claim slot (never an English claim as context)', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows({ claimText: 'h:old' }) as never)
+    const HE_RULES2 = 'ייפתר כן אם שתי מפלגות פורשות'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: 'Resolves YES if two parties leave the race', detailsText: null, resolutionRules: null },
+      original: { claimText: HE_RULES2, detailsText: null, resolutionRules: null },
+    } as never)
+
+    await updateForecast('p1', { resolutionRules: HE_RULES2 })
+
+    expect(mockNormalize).toHaveBeenCalledWith({ claimText: HE_RULES2, detailsText: null, resolutionRules: null })
+    const data = tx.prediction.update.mock.calls[0][0].data
+    expect(data.resolutionRules).toBe('Resolves YES if two parties leave the race')
+    expect(data.claimText).toBeUndefined()
+    expect(tx.predictionTranslation.createMany.mock.calls[0][0].data).toEqual([
+      expect.objectContaining({ fieldName: 'resolutionRules', translatedText: HE_RULES2 }),
+    ])
+  })
+
+  it('refuses to store a field the translator handed back untranslated', async () => {
+    mockFindUnique.mockResolvedValue(STORED as never)
+    vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows() as never)
+    const HE_RULES2 = 'ייפתר כן אם שתי מפלגות פורשות'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: ENGLISH, detailsText: null, resolutionRules: HE_RULES2 },
+      original: { claimText: HEBREW, detailsText: null, resolutionRules: HE_RULES2 },
+    } as never)
+
+    await expect(updateForecast('p1', { resolutionRules: HE_RULES2 })).rejects.toBeInstanceOf(ForecastTranslationUnavailableError)
+    expect(tx.prediction.update).not.toHaveBeenCalled()
+  })
+
   it('a stale original row is not the original: the English the form fell back to is unchanged', async () => {
     mockFindUnique.mockResolvedValue(STORED as never)
     vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(originalRows({ detailsText: 'h:old' }) as never)
