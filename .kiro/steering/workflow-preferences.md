@@ -51,6 +51,6 @@
 
 ## Interactive Commands
 - NEVER run commands that require user input (password prompts, interactive menus, etc.)
-- Server access: SSH port 22 is closed on the EC2 hosts; use AWS SSM (`aws ssm send-command`), never SSH
+- Server access: production and staging are GCE VMs (`daatan-prod`, `daatan-staging`); reach them over IAP + OS Login (`gcloud compute ssh <vm> --project daatan --zone europe-west3-a --tunnel-through-iap`), never a direct SSH. AWS SSM (`aws ssm send-command`) reaches only the old, stopped EC2 boxes
 - Linters: Skip or use `--fix` flag if linter requires interactive setup
 - If a command prompts for input, stop and inform the user what needs to be configured

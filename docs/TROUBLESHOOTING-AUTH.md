@@ -46,18 +46,16 @@ Compare `NEXTAUTH_URL` in the response to the environment you’re testing (stag
 
 ## 3. Check production server `.env`
 
-Staging and production use **different EC2 instances** and **different** `~/app/.env` files. Production sign-in uses **only** the production instance’s `.env`.
+Staging and production use **different GCE VMs** (`daatan-staging`, `daatan-prod`) and **different** `/home/ubuntu/app/.env` files. Production sign-in uses **only** the production VM’s `.env`.
 
-All server access is via **AWS SSM** — port 22 is closed. Use the `/ssm` slash command
-in Claude Code, or `aws ssm send-command` directly (prod instance tag: `Environment=prod`,
-instance ID: `i-04ea44d4243d35624`).
+Server access is over **IAP + OS Login** (`gcloud compute ssh … --tunnel-through-iap`); there is
+no SSM on the VMs. (Until the 2026-12-07 cutover production was the EC2 box
+`i-04ea44d4243d35624`, reached over SSM.)
 
-1. **Inspect the production `.env` via SSM** (do not paste secrets into chat/slack):
+1. **Inspect the production `.env`** (do not paste secrets into chat/slack):
    ```bash
-   aws ssm send-command \
-     --instance-ids i-04ea44d4243d35624 \
-     --document-name AWS-RunShellScript \
-     --parameters 'commands=["grep -E \"^GOOGLE_CLIENT_ID=|^GOOGLE_CLIENT_SECRET=|^NEXTAUTH_URL=\" ~/app/.env"]'
+   gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+     --command 'sudo grep -E "^GOOGLE_CLIENT_ID=|^GOOGLE_CLIENT_SECRET=|^NEXTAUTH_URL=" /home/ubuntu/app/.env'
    ```
    - `GOOGLE_CLIENT_ID` must look like `…something….apps.googleusercontent.com`.
    - `GOOGLE_CLIENT_SECRET` must be a long string (no placeholders like `your-google-client-secret`).
@@ -91,10 +89,13 @@ If you use **separate** OAuth clients for staging and prod, the production serve
 ## 5. Apply config changes
 
 `~/app/.env` is **regenerated on every deploy** by `scripts/fetch-secrets.sh` from the
-Secrets Manager bundle (`daatan-env-prod` / `daatan-env-staging`), so a hand edit on the
-server is overwritten by the next deploy. Fix the value in the secret (see
-[SECRETS.md](./SECRETS.md)), then redeploy: **Actions → CI/CD Pipeline → Run workflow**
-with the target environment. The blue-green deploy recreates the app container, which is
+bundle in Google Secret Manager (`daatan-env-prod` / `daatan-env-staging`, project `daatan`), so
+a hand edit on the server is overwritten by the next deploy. Fix the value in the secret (see
+[SECRETS.md](./SECRETS.md), "Updating a Secret"), then redeploy: for production, dispatch the
+live version on its own tag,
+`gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-active`
+(`X.Y.Z` from `curl -s https://daatan.com/api/health`); for staging,
+`gh workflow run deploy-gcp.yml -R Daatan/daatan --ref main`. The blue-green deploy recreates the app container, which is
 what picks up the new env — a plain `docker restart` does not re-read `.env`.
 
 After a **code/image deploy**, the deploy process already recreates the container; no extra step needed.
@@ -107,12 +108,10 @@ After a **code/image deploy**, the deploy process already recreates the containe
    - Try sign-in again; note the final URL and any error message.
    - DevTools → **Network**: find the redirect to `accounts.google.com` and the redirect back; note query params and status codes.
 2. **Server logs**
-   - On the **production** instance (via SSM):
+   - On the **production** VM (over IAP):
      ```bash
-     aws ssm send-command \
-       --instance-ids i-04ea44d4243d35624 \
-       --document-name AWS-RunShellScript \
-       --parameters 'commands=["docker logs daatan-app --tail 100 2>&1"]'
+     gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+       --command 'sudo docker logs daatan-app --tail 100 2>&1'
      ```
    - Look for NextAuth/OAuth or `Configuration` errors (and ensure no secrets are shared when pasting logs).
 

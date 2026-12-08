@@ -5,6 +5,14 @@ Store — shared by `daatan`, `retro`, `news-indexer` and `elections`. **Isolati
 from IAM, not from separate stores.** That is the right call: four stores would buy
 isolation you already have, and would make the genuinely-shared values worse.
 
+> **Google Cloud (staging since 2026-12-04, production since 2026-12-07).** Both environments
+> now run on GCE VMs with no AWS credentials. There the app's SSM read fails and it falls back
+> to the env value (`docs/GCP_MIGRATION.md`, "AWS dependencies"), so **an SSM-only change
+> reaches neither environment.** Until the app reads per-secret values from Google Secret
+> Manager, change `OPENROUTER_API_KEY` and `ORACLE_API_KEY` in the `daatan-env-<env>` bundle in
+> Google Secret Manager and redeploy ([Updating a Secret](#updating-a-secret)). The SSM model
+> below is how the AWS boxes read them.
+
 ## The model
 
 | Kind | Where | Why |
@@ -14,6 +22,9 @@ isolation you already have, and would make the genuinely-shared values worse.
 | Shared across services | **SSM SecureString** `/daatan/shared/secrets/<NAME>`, one parameter, **referenced** — never copied | one rotation, one place |
 
 ## Rotating an app secret
+
+> **AWS boxes only.** On the GCE VMs (staging and production) this does not take effect: see
+> the note at the top.
 
 No redeploy. The app caches for 5 minutes (warmed at boot in `src/instrumentation.ts`), and
 the AI-panel sweep re-warms the cache before it runs if that TTL has expired.
@@ -96,7 +107,9 @@ env var**.
 
 The DB setting stays first so a self-host operator's admin panel works. `env` stays last
 for local dev, CI and self-host. An unwarmed or unreachable SSM reads as `''` and falls
-through — SSM being down must never take the app down.
+through — SSM being down must never take the app down. On the GCE VMs (no AWS credentials)
+the SSM read fails every time, so the env var is what resolves there (`docs/GCP_MIGRATION.md`,
+"AWS dependencies").
 
 ## Who can read what
 
@@ -146,9 +159,11 @@ the one deliberate exception — both envs read the same value there). (Until
 
 ### Current Approach
 
-**Source of truth:** for production, the AWS Secrets Manager bundle `daatan-env-prod`, a full `.env` blob. **Staging (the GCE VM since 2026-12-04) reads `daatan-env-staging` from Google Secret Manager**, a copy of the AWS secret of that name; a change to it has to be made there (`docs/GCP_MIGRATION.md`). The AWS `daatan-env-staging` is no longer read by anything. A few secrets are additionally (and preferentially) read at runtime from **SSM SecureStrings** — `/daatan/<env>/secrets/OPENROUTER_API_KEY` and the shared `/daatan/shared/secrets/ORACLE_API_KEY` — which rotate without a redeploy; new app secrets go there. See [the SSM model above](#the-model) for that model.
+**Source of truth:** the **Google Secret Manager** bundles in project `daatan`, each a full `.env` blob. Production (the GCE VM `daatan-prod` since 2026-12-07) reads `daatan-env-prod`; staging (the GCE VM `daatan-staging` since 2026-12-04) reads `daatan-env-staging` (`scripts/fetch-secrets.sh` with `DEPLOY_PLATFORM=gcp`, `docs/GCP_MIGRATION.md`). A change has to be made there.
 
-On every deploy, `scripts/blue-green-deploy.sh` invokes `scripts/fetch-secrets.sh <env>` which pulls the bundle and writes it to `~/app/.env` on the instance. The container is then (re)started with those vars via `docker-compose.{prod,staging}.yml` and the `ENV_ARGS` list in `blue-green-deploy.sh`. On first boot, the staging EC2 user data (Terraform `ec2.tf`) performs the same pull to seed `~/app/.env`; the prod user data is bootstrap-only (daatan#2022) and a rebuilt prod box gets its `.env` via the Daatan/docs `runbooks/prod-restore.md` procedure.
+**The AWS Secrets Manager `daatan-env-prod` still exists, and is still read:** the `infra/telegram-alerts` Lambda takes `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CLEAN_CHAT_ID` from it (`terraform/telegram_alerts.tf`). So while that Lambda runs, a change to either key goes into both copies. Apart from it, only a deploy to the stopped AWS box (an EC2 rollback) would read the AWS copy again. The AWS `daatan-env-staging` is read by nothing. On the AWS boxes a few secrets were additionally (and preferentially) read at runtime from **SSM SecureStrings** — `/daatan/<env>/secrets/OPENROUTER_API_KEY` and the shared `/daatan/shared/secrets/ORACLE_API_KEY`. The GCE VMs cannot read SSM and use the bundle's value (see [the note at the top](#secret-management)).
+
+On every deploy, `scripts/blue-green-deploy.sh` invokes `scripts/fetch-secrets.sh <env>` which pulls the bundle and writes it to `~/app/.env` on the instance (on the GCE VMs from Google Secret Manager, where a failed read fails the deploy). The container is then (re)started with those vars via `docker-compose.{prod,staging}.yml` and the `ENV_ARGS` list in `blue-green-deploy.sh`. On GCE, `fetch-secrets.sh` reads `daatan-env-prod` only on the box that holds `/etc/daatan/gce-live` (`docs/GCP_MIGRATION.md`, "Production on GCE"). AWS era: the staging EC2 user data (Terraform `ec2.tf`) did the same pull on first boot; the prod user data is bootstrap-only (daatan#2022), and a rebuilt prod EC2 box gets its `.env` via the Daatan/docs `runbooks/prod-restore.md` procedure.
 
 > **Deploy-env → secret name mapping.** Inside `fetch-secrets.sh` the deploy environment string `production` is mapped to the Secrets Manager name `daatan-env-prod` (a single historical alias; Terraform and `restore_secrets.sh` both use `prod`). Staging uses its name verbatim: `staging` → `daatan-env-staging`. If you add a new environment you must register it in the case statement.
 
@@ -169,12 +184,12 @@ Full, currently-active list. Vars marked "GitHub secret" are **also** needed at 
 | `GOOGLE_VERTEX_LOCATION` | ✅ | — | Vertex location; omit to default to `global` |
 | `GOOGLE_VERTEX_CLIENT_EMAIL` | ✅ | — | Vertex service-account email (needs the `Vertex AI User` role) |
 | `GOOGLE_VERTEX_PRIVATE_KEY` | ✅ | — | Vertex service-account private key (PEM; `\n`-escaped newlines are un-escaped at load) |
-| `OPENROUTER_API_KEY` | ✅ | — | OpenRouter: the main chain's last-resort leg and bots. No AI-panel member uses it since daatan#2283; the panel still resolves it, for any future OpenRouter member. The panel and main chain resolve it as admin setting (DB) → SSM `/daatan/<env>/secrets/OPENROUTER_API_KEY` → this env var (`getOpenRouterKey()`); bots read only this env var |
+| `OPENROUTER_API_KEY` | ✅ | — | OpenRouter: the main chain's last-resort leg and bots. No AI-panel member uses it since daatan#2283; the panel still resolves it, for any future OpenRouter member. The panel and main chain resolve it as admin setting (DB) → SSM `/daatan/<env>/secrets/OPENROUTER_API_KEY` → this env var (`getOpenRouterKey()`); bots read only this env var. The GCE VMs cannot read SSM, so there this env var is the key in use |
 | `SERPER_API_KEY` | ✅ | — | Serper.dev — read only by the `/api/health/search` credit check; web search itself goes through the Oracul |
 | `NIMBLEWAY_API_KEY` | ✅ | — | Nimble web scraping — passed to the container, but no `src/` code reads it |
 | `SERPAPI_API_KEY` | ✅ | — | SerpAPI — read only by the `/api/health/search` credit check |
 | `ORACLE_URL` | ✅ | — | TruthMachine Oracul base URL (typically `https://oracle.daatan.com`) |
-| `ORACLE_API_KEY` | ✅ | — | Shared `x-api-key` for the Oracul. Canonical copy is the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` (#1578), read first by `getOracleApiKey()`; this env var is only the fallback |
+| `ORACLE_API_KEY` | ✅ | — | Shared `x-api-key` for the Oracul. On AWS the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` (#1578) was read first by `getOracleApiKey()`, with this env var as the fallback. The GCE VMs cannot read SSM, so there this env var is the key in use |
 | `NEWS_INDEXER_SECRET` | ✅ | — | Inbound: shared secret validating the news-indexer → Daatan freshness push (`x-news-indexer-secret`) |
 | `NEWS_INDEXER_URL` | ✅ | — | Outbound: news-indexer base URL (e.g. `https://scrapper.daatan.com`) for the admin **Sources** panel + article matching |
 | `NEWS_INDEXER_API_KEY` | ✅ | — | Outbound: `x-api-key` Daatan sends to the news-indexer service |
@@ -206,19 +221,19 @@ If this table drifts from reality, the canonical cross-check is `scripts/blue-gr
 
 #### Location on the server
 
-**File:** `/home/ubuntu/app/.env` (owner `ubuntu`, mode `600`).
+**File:** `/home/ubuntu/app/.env` (mode `600`).
 
-**Access:** production over **AWS SSM only**, staging (the GCE VM since 2026-12-04) over **IAP + OS Login**. Port 22 is closed to the internet on both (see [INFRASTRUCTURE_SPLIT.md](../INFRASTRUCTURE_SPLIT.md)).
+**Access:** both are GCE VMs (production since 2026-12-07, staging since 2026-12-04), reached over **IAP + OS Login**; there is no SSM on them (`docs/GCP_MIGRATION.md`).
 
 ```bash
 # Production
-aws ssm start-session --target i-04ea44d4243d35624
+gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap
 
 # Staging (normally off: gh workflow run staging-up.yml -R Daatan/daatan)
 gcloud compute ssh daatan-staging --project daatan --zone europe-west3-a --tunnel-through-iap
 ```
 
-Once inside a session, `sudo -u ubuntu -i` and `cat ~/app/.env`. Do **not** attempt `ssh -i …` — the key files referenced in historical runbooks are no longer active and port 22 is blocked at the security group.
+Once inside a session, read it with `sudo` (`sudo grep -E '^NAME=' /home/ubuntu/app/.env`, as in [TROUBLESHOOTING-AUTH.md](TROUBLESHOOTING-AUTH.md)). Do **not** attempt `ssh -i …` — the key files referenced in historical runbooks are no longer active. The stopped AWS prod box was reached with `aws ssm start-session`.
 
 ---
 
@@ -254,7 +269,7 @@ ls -la ~/app/.env
 
 **Rotation process:**
 1. Generate new secret
-2. Update the Secrets Manager bundle (or the SSM parameter) — not `~/app/.env`, which the next deploy overwrites
+2. Update the `daatan-env-<env>` bundle in Google Secret Manager (see "Updating a Secret") — not `~/app/.env`, which the next deploy overwrites
 3. Redeploy (a container restart does not pick up bundle changes)
 4. Verify services work
 5. Update backup/documentation
@@ -276,25 +291,38 @@ ls -la ~/app/.env
 
 ### Updating a Secret
 
-The canonical flow is: update the Secrets Manager bundle → redeploy → on-disk `.env` is refreshed by `fetch-secrets.sh`. Do **not** edit `~/app/.env` on the instance as the primary source: it will be overwritten on the next deploy.
+The canonical flow is: add a new version of the whole `.env` text to the Google Secret Manager bundle → redeploy → `fetch-secrets.sh` rewrites the on-disk `.env` from the latest version, byte for byte. Do **not** edit `~/app/.env` on the instance as the primary source: it will be overwritten on the next deploy.
 
 ```bash
-aws secretsmanager get-secret-value \
-  --secret-id daatan-env-prod --region eu-central-1 \
-  --query SecretString --output text > /tmp/daatan-env-prod.env
+# Production shown; staging is daatan-env-staging. Keep the copy off disk and out of argv.
+umask 077
+gcloud secrets versions access latest --secret=daatan-env-prod --project=daatan \
+  --out-file=/dev/shm/daatan-env-prod.env
 
-# Edit /tmp/daatan-env-prod.env
+# Edit /dev/shm/daatan-env-prod.env (the whole blob: every other line must stay as it is)
 
-aws secretsmanager put-secret-value \
-  --secret-id daatan-env-prod --region eu-central-1 \
-  --secret-string file:///tmp/daatan-env-prod.env
-
-rm /tmp/daatan-env-prod.env
+gcloud secrets versions add daatan-env-prod --project=daatan \
+  --data-file=/dev/shm/daatan-env-prod.env
+shred -u /dev/shm/daatan-env-prod.env
 ```
 
-Then redeploy (tag `v*` for prod, merge to `main` for staging). **A `docker restart` alone does not apply the new value:** `blue-green-deploy.sh` starts the app with `docker run -e KEY=value …` (no `env_file`), and a restart keeps the container's original environment — running `./scripts/fetch-secrets.sh` first only refreshes `~/app/.env` on disk. Only a redeploy (which recreates the container) picks it up. Secrets held in SSM (see [the SSM model above](#the-model)) are the exception: they are re-read within 5 minutes, no redeploy.
+If the key is `TELEGRAM_BOT_TOKEN` or `TELEGRAM_CLEAN_CHAT_ID`, make the same change in the AWS
+Secrets Manager `daatan-env-prod` as well: the `infra/telegram-alerts` Lambda still reads that copy
+(see "Current Approach" above).
 
-For the shared `ORACLE_API_KEY` specifically, rotate the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` — daatan (both envs) and retro's `duel_report.py` read that one parameter (#1578); the Oracul's own `oracle-api.service` must hold the same value.
+Then redeploy so the container is recreated:
+
+- **Production:** the next `v*` release, or redeploy the live version now by dispatching it on
+  its own tag (the same command `docs/ROLLBACK.md` uses; a dispatch is not checked for a downgrade):
+  ```bash
+  curl -s https://daatan.com/api/health | jq -r .version      # X.Y.Z, the live version
+  gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-active
+  ```
+- **Staging:** the next merge to `main`, or `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref main`.
+
+**A `docker restart` alone does not apply the new value:** `blue-green-deploy.sh` starts the app with `docker run -e KEY=value …` (no `env_file`), and a restart keeps the container's original environment — running `./scripts/fetch-secrets.sh` first only refreshes `~/app/.env` on disk. Only a redeploy (which recreates the container) picks it up. On the GCE VMs this includes `OPENROUTER_API_KEY` and `ORACLE_API_KEY`: the SSM parameters that rotated live on AWS are not read there (see the note at the top).
+
+For the shared `ORACLE_API_KEY` specifically, every copy must hold the same value: `daatan-env-prod` and `daatan-env-staging` (what daatan reads on GCE), the Oracul's own env (on the live Oracul, the GCE VM `oracul`), and the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY`, which retro's `duel_report.py` and daatan on AWS read (#1578).
 
 ---
 
@@ -338,7 +366,7 @@ npx web-push generate-vapid-keys
 
 **After generating — do all three, in order. Skipping any one of them breaks push:**
 1. Update `NEXT_PUBLIC_VAPID_PUBLIC_KEY` in GitHub Actions secrets (Settings → Secrets → `NEXT_PUBLIC_VAPID_PUBLIC_KEY`) so new image builds pick up the new **public** key.
-2. Update `VAPID_PRIVATE_KEY` — and **only** the private key — in `daatan-env-prod` and `daatan-env-staging` in AWS Secrets Manager (see "Updating a Secret" above).
+2. Update `VAPID_PRIVATE_KEY` — and **only** the private key — in `daatan-env-prod` and `daatan-env-staging` in Google Secret Manager (see "Updating a Secret" above).
 3. **Rebuild and redeploy.** A restart is not sufficient: the public key is compiled into the image, so it only changes when a new image is built.
 
 **Verify the rotation actually landed** (this is the step whose absence let the 2026-03-05
@@ -346,9 +374,8 @@ rotation break push undetected). After the deploy, confirm the boot-time keypair
 silent — any output here means push is broken:
 
 ```bash
-aws ssm send-command --instance-ids i-04ea44d4243d35624 \
-  --document-name AWS-RunShellScript \
-  --parameters 'commands=["docker logs daatan-app 2>&1 | grep -i \"not a matching keypair\""]'
+gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+  --command 'sudo docker logs daatan-app 2>&1 | grep -i "not a matching keypair"'
 ```
 
 **Key rotation (if push subscriptions break):**
@@ -406,22 +433,11 @@ npx web-push generate-vapid-keys
 # Private Key: <NEW_PRIVATE>
 ```
 
-Update the Secrets Manager bundle (prod example — repeat for staging):
-```bash
-# Pull, edit, push back (see "Updating a Secret" above for full flow)
-aws secretsmanager get-secret-value --secret-id daatan-env-prod \
-  --region eu-central-1 --query SecretString --output text > /tmp/env.prod
+Update the `daatan-env-prod` bundle in Google Secret Manager (repeat for `daatan-env-staging`), following "Updating a Secret" above:
 
-# Edit /tmp/env.prod — set the new VAPID_PRIVATE_KEY and keep
-# VAPID_PRIVATE_KEY_OLD=<OLD_PRIVATE> for the grace period.
-#
-# Do NOT add NEXT_PUBLIC_VAPID_PUBLIC_KEY here — it is a build-time value and a
-# copy in this bundle is inert. It belongs in GitHub Secrets only (see below).
-
-aws secretsmanager put-secret-value --secret-id daatan-env-prod \
-  --region eu-central-1 --secret-string file:///tmp/env.prod
-rm /tmp/env.prod
-```
+- set the new `VAPID_PRIVATE_KEY` and keep `VAPID_PRIVATE_KEY_OLD=<OLD_PRIVATE>` for the grace period;
+- do NOT add `NEXT_PUBLIC_VAPID_PUBLIC_KEY` there — it is a build-time value and a copy in this
+  bundle is inert. It belongs in GitHub Secrets only (see below).
 
 Update GitHub Secrets:
 - Go to repo Settings → Secrets and variables → Actions
@@ -462,25 +478,15 @@ Document grace period end date:
 
 **Stage 3: Cleanup (After 72 hours)**
 
-Remove old key from the Secrets Manager bundle, then redeploy:
-
-```bash
-# Pull, delete VAPID_PRIVATE_KEY_OLD line, push back
-aws secretsmanager get-secret-value --secret-id daatan-env-prod \
-  --region eu-central-1 --query SecretString --output text > /tmp/env.prod
-sed -i '/^VAPID_PRIVATE_KEY_OLD=/d' /tmp/env.prod
-aws secretsmanager put-secret-value --secret-id daatan-env-prod \
-  --region eu-central-1 --secret-string file:///tmp/env.prod
-rm /tmp/env.prod
-```
+Remove the `VAPID_PRIVATE_KEY_OLD` line from both `daatan-env-*` bundles in Google Secret Manager
+("Updating a Secret" above), then redeploy.
 
 Redeploy. (**Not** `fetch-secrets.sh` + `docker restart` — that cannot change the compiled-in
 `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, and will leave push silently broken.) Verify no WebPush failures:
 
 ```bash
-aws ssm start-session --target i-04ea44d4243d35624
-sudo -u ubuntu -i
-docker logs daatan-app 2>&1 | grep -iE "webpush|subscription"
+gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+  --command 'sudo docker logs daatan-app 2>&1 | grep -iE "webpush|subscription"'
 ```
 
 Clean up database (optional):
@@ -516,7 +522,7 @@ Monitor push notification success rate:
 
 #### Rollback Procedure (if issues occur)
 
-If push notifications fail during grace period, swap the old and new keys back in the Secrets Manager bundle (`VAPID_PRIVATE_KEY = <OLD_PRIVATE>`, drop the `_OLD` line) and redeploy or force-refresh via SSM as above. Notify the team.
+If push notifications fail during grace period, swap the old and new keys back in the `daatan-env-<env>` bundle in Google Secret Manager (`VAPID_PRIVATE_KEY = <OLD_PRIVATE>`, drop the `_OLD` line) and redeploy (see "Updating a Secret"). Notify the team.
 
 #### Timeline Reference
 
@@ -546,14 +552,14 @@ A: Annually as preventative measure. Emergency rotation only if private key is l
 #### Google Client Secret Rotation
 **When:** if `invalid_client` errors appear in logs or the Google Cloud Console client integrity is compromised.
 1. **Generate new secret** in Google Cloud Console → Credentials → OAuth 2.0 Client IDs → Reset Secret.
-2. **Update both Secrets Manager bundles** (`daatan-env-prod`, `daatan-env-staging`) following "Updating a Secret" above.
+2. **Update both bundles** (`daatan-env-prod`, `daatan-env-staging`, in Google Secret Manager) following "Updating a Secret" above.
 3. **Redeploy** both environments (a `docker restart` does not pick up the new value — see "Updating a Secret").
 
 ---
 
 ### Remaining gaps
 
-- Bundle-held values are read from the in-container process environment (set by `docker run -e` at deploy), not directly from Secrets Manager at runtime. Rotating them requires a redeploy. Only the SSM-held secrets (`OPENROUTER_API_KEY`, `ORACLE_API_KEY` — [the SSM model above](#the-model)) rotate live.
+- Bundle-held values are read from the in-container process environment (set by `docker run -e` at deploy), not directly from Secret Manager at runtime. Rotating them requires a redeploy. On AWS the SSM-held secrets (`OPENROUTER_API_KEY`, `ORACLE_API_KEY` — [the SSM model above](#the-model)) rotated live; the GCE VMs cannot read SSM, so there every secret, these two included, needs a redeploy.
 - No automated rotation (e.g. Lambda-driven password rotation for Postgres). Done manually on the schedule above.
 - The `production` → `daatan-env-prod` alias inside `fetch-secrets.sh` is load-bearing — if you ever add a new deploy env, extend the `case` statement in that script.
 
@@ -590,20 +596,20 @@ A: Annually as preventative measure. Emergency rotation only if private key is l
 
 #### Adding a new secret
 
-New **app** secrets that should rotate independently go in SSM instead — follow "Adding a secret" in [the SSM model above](#the-model). The steps below are for values that must live in the `daatan-env-*` bundle.
+On AWS, new **app** secrets that should rotate independently went in SSM instead — "Adding a secret" in [the SSM model above](#the-model). The GCE VMs cannot read SSM, so there every value goes in the `daatan-env-*` bundle, as below.
 
 1. Add to `.env.example` with a placeholder value and a short comment.
 2. Document it in the "What We Use" table above.
 3. Reference it in `docker-compose.prod.yml` + `docker-compose.staging.yml` and in `ENV_ARGS` of `scripts/blue-green-deploy.sh` (the `scripts/check-env-parity.sh` CI step will shout if one is missing).
 4. Also add it to `src/env.ts` if the app code needs to read it.
-5. Append it to both `daatan-env-prod` and `daatan-env-staging` Secrets Manager bundles (see "Updating a Secret").
+5. Append it to both `daatan-env-prod` and `daatan-env-staging` in Google Secret Manager (see "Updating a Secret").
 6. Deploy to staging first, verify in logs, then tag a release for production.
 
 #### Rotating a secret
 
 1. Generate the new value at its source of truth (provider dashboard, `openssl rand -hex 32`, etc.).
 2. Update both `daatan-env-prod` and `daatan-env-staging` bundles.
-3. Deploy (a `docker restart` alone does not pick up a bundle change). For SSM-held secrets, `aws ssm put-parameter --overwrite` instead — live within 5 minutes.
+3. Deploy (a `docker restart` alone does not pick up a bundle change). On AWS, SSM-held secrets took `aws ssm put-parameter --overwrite` instead and were live within 5 minutes; the GCE VMs do not read SSM.
 4. Verify `/api/health` returns `200`; spot-check the affected feature.
 5. Record the rotation date in your password manager.
 
@@ -615,13 +621,13 @@ New **app** secrets that should rotate independently go in SSM instead — follo
 A: GitHub Secrets are visible to Actions workflows and shouldn't carry runtime API keys. We use them only for values needed by workflows themselves (`AWS_ROLE_ARN`, Telegram notifications, `BOT_RUNNER_SECRET` + `STAGING_URL` for the cron/bot triggers, SEO-report and Android-signing credentials) or baked into the build image (`NEXT_PUBLIC_VAPID_PUBLIC_KEY`). See the Required Secrets list in [DEPLOYMENT.md](DEPLOYMENT.md).
 
 **Q: How do I add a new secret?**
-A: See the checklist above — short version: `.env.example` + compose + blue-green + `src/env.ts` + both Secrets Manager bundles, then deploy.
+A: See the checklist above — short version: `.env.example` + compose + blue-green + `src/env.ts` + both `daatan-env-*` bundles in Google Secret Manager, then deploy.
 
 **Q: What if I accidentally commit a secret?**
 A:
 1. Rotate it immediately.
 2. Remove from git history (`git filter-repo` or BFG Repo-Cleaner). Coordinate with the team — force-push is required.
-3. Update both Secrets Manager bundles with the new value.
+3. Update both `daatan-env-*` bundles (Google Secret Manager) with the new value.
 4. Redeploy.
 5. Notify the team.
 
@@ -636,4 +642,4 @@ A:
 
 ---
 
-Last updated: September 27, 2026
+Last updated: December 8, 2026

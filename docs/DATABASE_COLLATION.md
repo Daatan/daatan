@@ -75,15 +75,27 @@ WHERE p.slug IS NOT NULL
    - Run the verify query above (expect 0) for slug and username.
    - Spot-check a forecast page by slug over HTTP.
 
-## How to run on the servers (SSM)
+## How to run on the servers
 
-Prod (instance `i-04ea44d4243d35624`, container `daatan-postgres`, db `daatan`):
+Both environments are GCE VMs (production since 2026-12-07, staging since 2026-12-04), reached
+over IAP; there is no SSM on them. Open a session, then run the command below on the VM with
+`sudo` (staging is normally off: `gh workflow run staging-up.yml -R Daatan/daatan` starts it):
+
+```bash
+gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap      # prod
+gcloud compute ssh daatan-staging --project daatan --zone europe-west3-a --tunnel-through-iap   # staging
+```
+
+(AWS era: the same commands ran over SSM on the EC2 boxes `i-04ea44d4243d35624` and
+`i-0406d237ca5d92cdf`, both now stopped.)
+
+Prod (VM `daatan-prod`, container `daatan-postgres`, db `daatan`):
 
 ```bash
 docker exec daatan-postgres psql -U daatan -d daatan -c "REINDEX DATABASE CONCURRENTLY daatan;"
 ```
 
-Staging (instance `i-0406d237ca5d92cdf`, container `daatan-postgres-staging`, db `daatan_staging`):
+Staging (VM `daatan-staging`, container `daatan-postgres-staging`, db `daatan_staging`):
 
 ```bash
 docker exec daatan-postgres-staging psql -U daatan -d daatan_staging -c "REINDEX DATABASE CONCURRENTLY daatan_staging;"

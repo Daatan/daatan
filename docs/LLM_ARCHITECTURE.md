@@ -52,7 +52,7 @@ A single provider failing is **logged but not paged** — a later leg may still 
 Every model the app calls, on which provider and with which params, is one entry in
 **`src/lib/llm/registry.ts`** — the same shape as retro's and news-indexer's `models.yaml`
 (umbrella Daatan/platform#60). Changing a model, a chain leg or a param is an edit there,
-and `__tests__/registry.test.ts` checks it in CI. What it holds:
+and `src/lib/llm/__tests__/registry.test.ts` checks it in CI. What it holds:
 
 - **`CHAIN`** — the shared chain's legs in order (Google → Oracul → OpenRouter → Ollama) and
   each leg's model. `buildProviders()` walks it; each leg still registers only when configured.
@@ -272,7 +272,7 @@ Calibrated probability estimates for binary forecast questions come from the **T
 
 ### Funnel diagnostics: `outcomeCounts`
 
-Every `/forecast` response carries retro's per-article stage histogram (`outcome_counts` — `gate_rejected`, `gate_error`, `empty_text`, `extract_error`, `unhandled_error`, `ok`, …). `getOraculForecast` hoists it onto its result as `outcomeCounts` and emits it at **INFO** on all four post-response paths (success, abstain, placeholder, no-usable-articles), alongside `predictionId` and `source`, so a thin pool's cause is queryable in CloudWatch:
+Every `/forecast` response carries retro's per-article stage histogram (`outcome_counts` — `gate_rejected`, `gate_error`, `empty_text`, `extract_error`, `unhandled_error`, `ok`, …). `getOraculForecast` hoists it onto its result as `outcomeCounts` and emits it at **INFO** on all four post-response paths (success, abstain, placeholder, no-usable-articles), alongside `predictionId` and `source`, so a thin pool's cause is queryable in the container logs (Google Cloud Logging on the GCE VMs since the 2026-12-07 cutover; the Logs Insights query below is for the AWS-era CloudWatch group):
 
 ```
 fields @timestamp, predictionId, source, reason, outcomeCounts
@@ -323,6 +323,6 @@ In both routes, Oracul is tried first; if it returns `null`, the express guess e
 | Env var | Required? | Notes |
 |---------|-----------|-------|
 | `ORACLE_URL` | Optional | Defaults to unconfigured (falls back to LLM). Set to `https://oracle.daatan.com` to enable. |
-| `ORACLE_API_KEY` | Optional | Must match the `ORACLE_API_KEY` set in `oracle-api.service` on the retro EC2 instance. `getOracleApiKey()` (`src/lib/services/oracleClient.ts`) reads the shared SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` first — one parameter, read by both retro and daatan, so the two sides can't drift (docs#122 group 3) — falling back to this env var for local dev / self-host. |
+| `ORACLE_API_KEY` | Optional | Must match the Oracul's own `ORACLE_API_KEY` (the live Oracul is the GCE VM `oracul`, with its own env). `getOracleApiKey()` (`src/lib/services/oracleClient.ts`) reads the shared SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` first (docs#122 group 3), falling back to this env var for local dev / self-host. The GCE VMs cannot read SSM, so there this env var is the key in use (`docs/SECRETS.md`). |
 
-`ORACLE_URL` is validated in `src/env.ts` and delivered to production/staging via the `daatan-env-prod` / `daatan-env-staging` AWS Secrets Manager bundles, which are pulled to `~/app/.env` on each deploy by `scripts/fetch-secrets.sh`. `ORACLE_API_KEY` is validated the same way but is no longer the primary source in SaaS — see above.
+`ORACLE_URL` is validated in `src/env.ts` and delivered to production/staging via the `daatan-env-prod` / `daatan-env-staging` bundles (Google Secret Manager on the GCE VMs), which are pulled to `~/app/.env` on each deploy by `scripts/fetch-secrets.sh`. `ORACLE_API_KEY` is validated the same way but is no longer the primary source in SaaS — see above.

@@ -1,6 +1,7 @@
 #!/bin/bash
-# Fetch environment variables from AWS Secrets Manager and write to .env
-# Falls back silently if the secret is inaccessible (deploy continues with existing .env)
+# Fetch environment variables from AWS Secrets Manager, or from Google Secret Manager with
+# DEPLOY_PLATFORM=gcp (production and staging both run on GCE VMs today), and write to .env
+# On AWS, falls back silently if the secret is inaccessible (deploy continues with existing .env)
 # Usage: ./scripts/fetch-secrets.sh [staging|prod]
 #
 # DEPLOY_PLATFORM=gcp (opt-in, Daatan/platform#71): read the same-named secret from Google

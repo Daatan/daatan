@@ -11,7 +11,7 @@
 ### NO UNAUTHORIZED PRODUCTION UPDATES
 - **NEVER** create or push a version tag (e.g., `git tag v1.x.x`) without explicit permission.
 - **NEVER** apply Terraform changes to the production environment unless specifically instructed for a targeted resource (e.g., `-target=...`).
-- **NEVER** use SSM or direct server commands to modify production configuration or files unless it is an emergency restoration requested by the user.
+- **NEVER** use SSM, an IAP session or other direct server commands to modify production configuration or files unless it is an emergency restoration requested by the user.
 
 ## PR Quality Requirements
 
@@ -66,7 +66,7 @@ ALWAYS run these checks locally before pushing:
 
 ## Interactive Commands
 - **NEVER** run commands that require user input.
-- Server access: SSH port 22 is closed on the EC2 hosts; use AWS SSM (`aws ssm send-command`).
+- Server access: production and staging are GCE VMs (`daatan-prod`, `daatan-staging`); reach them over IAP + OS Login (`gcloud compute ssh <vm> --project daatan --zone europe-west3-a --tunnel-through-iap`), never a direct SSH. AWS SSM (`aws ssm send-command`) reaches only the old, stopped EC2 boxes.
 - Git commands: Use `GIT_PAGER=cat` and `--no-pager` to prevent hangs.
 
 ## Next.js App Router Gotchas

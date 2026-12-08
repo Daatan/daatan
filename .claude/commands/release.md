@@ -24,11 +24,11 @@ Run the production release checklist for the daatan project. Follow every step i
    git tag v<VERSION>
    git push origin v<VERSION>
    ```
-   This triggers deploy.yml on the tag. It does **not** rebuild: `resolve-release` waits (up to 30 min) for this commit's `main` run to finish `Deploy to Staging` successfully, then `deploy-production` checks that ECR's `X.Y.Z` image is the one built from this commit and ships that exact digest. The tag must be on a `main` commit whose staging deploy succeeded (normally the current HEAD) and must equal `package.json`'s version there. `resolve-release` also refuses a tag lower than the version live on `https://daatan.com/api/health` (daatan#2188) — if another session already released a higher version, tag the current `main` HEAD with a version above it.
+   This triggers deploy.yml on the tag. It does **not** rebuild: `resolve-release` waits (up to 30 min) for this commit's `main` run to finish `Deploy to Staging` successfully, then `deploy-production-gce` ("Deploy to Production (GCE)"; production is the GCE VM `daatan-prod`, `PROD_PLATFORM=gce`) checks that Artifact Registry's `X.Y.Z` images are the ones built from this commit (`sha-<short>`) and ships those exact digests. (On the AWS box, `deploy-production` did the same against ECR.) The tag must be on a `main` commit whose staging deploy succeeded (normally the current HEAD) and must equal `package.json`'s version there. `resolve-release` also refuses a tag lower than the version live on `https://daatan.com/api/health` (daatan#2188) — if another session already released a higher version, tag the current `main` HEAD with a version above it.
 
 ## Monitor CI/CD
 
-7. Run `gh run list --workflow=deploy.yml --limit=3` every 30 seconds until the production deploy job shows `completed`. Report status after each check.
+7. Run `gh run list --workflow=deploy.yml --limit=3` every 30 seconds until the production deploy job (`Deploy to Production (GCE)` while `PROD_PLATFORM=gce`) shows `completed`. Report status after each check.
 8. If the run fails, run `gh run view <RUN_ID> --log-failed` and report the error.
 
 ## Verify production

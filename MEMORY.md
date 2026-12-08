@@ -11,8 +11,8 @@
 - **Repository:** https://github.com/Daatan/daatan
 - **Primary Branch:** main
 - **Local DB Port:** 5432
-- **Production:** AWS EC2 (Ubuntu), Docker
-- **Staging:** Separate EC2 instance (`staging.daatan.com`), same Docker layout
+- **Production:** GCE VM `daatan-prod` (Ubuntu), Docker, since 2026-12-07 (Daatan/platform#74; the old AWS EC2 box is stopped)
+- **Staging:** GCE VM `daatan-staging` (`staging.daatan.com`), same Docker layout, since 2026-12-04; normally off
 
 ## Key Files
 - Database schema: `prisma/schema.prisma`
@@ -24,7 +24,7 @@
 ## Deployment Notes
 - PR merged to main → auto-deploys to staging (never push to main directly)
 - Push tag v* → auto-deploys to production
-- Rollback: `./scripts/rollback.sh [production|staging]`
+- Rollback: the **Rollback** workflow (`rollback.yml`, job `rollback-gce` for production; see `docs/ROLLBACK.md`). `./scripts/rollback.sh` is the AWS-era ECR/SSM script and does not reach the GCE VMs
 - Zero-downtime: `./scripts/blue-green-deploy.sh`
 
 ## Known Issues / Gotchas

@@ -16,7 +16,7 @@ All features must align with DAATAN_CORE.md. Key principles:
 - Framework: Next.js 16 (App Router)
 - Database: PostgreSQL 16 (pgvector) + Prisma 7
 - Auth: NextAuth.js with Google OAuth
-- Hosting: AWS EC2 (Docker + Nginx)
+- Hosting: Google Compute Engine VMs (Docker + Nginx): production `daatan-prod` since 2026-12-07, staging `daatan-staging`
 - CI/CD: GitHub Actions
 
 ## Key Files
@@ -28,5 +28,5 @@ All features must align with DAATAN_CORE.md. Key principles:
 ## Deployment
 - PR merged to `main` → auto-deploys to staging (never push to `main` directly)
 - Push tag `v*` → auto-deploys to production
-- Rollback: `./scripts/rollback.sh [production|staging]`
+- Rollback: the Rollback workflow (`rollback.yml`; `docs/ROLLBACK.md`). `./scripts/rollback.sh` is AWS-era (ECR/SSM) and does not reach the GCE VMs
 - Zero-downtime: `./scripts/blue-green-deploy.sh [staging|production] [--no-cache]`

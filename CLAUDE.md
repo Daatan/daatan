@@ -1,10 +1,10 @@
 # Claude / agent guidance
 
-This file is loaded automatically by Claude Code (and other CLAUDE.md-aware agents) when working in this repo. Keep it terse; it's read on every turn. Cross-repo rules (claim an issue first, PR-only, terraform `-target`, SSM-only server access) come from the Daatan workspace CLAUDE.md — this file holds only what's specific to daatan.
+This file is loaded automatically by Claude Code (and other CLAUDE.md-aware agents) when working in this repo. Keep it terse; it's read on every turn. Cross-repo rules (claim an issue first, PR-only, terraform `-target`, server access over SSM or IAP, never SSH) come from the Daatan workspace CLAUDE.md — this file holds only what's specific to daatan.
 
 ## What this project is
 
-Daatan — reputation-based news prediction platform. Production at https://daatan.com, staging at https://staging.daatan.com. Stack: Next.js 16 (App Router) + TypeScript + Prisma 7 + PostgreSQL (with pgvector) + NextAuth (Google OAuth, JWT sessions) + Tailwind. Deployed via Docker + GitHub Actions blue-green: production on AWS EC2, staging on a Google Compute Engine VM (the AWS exit, Daatan/platform#71).
+Daatan — reputation-based news prediction platform. Production at https://daatan.com, staging at https://staging.daatan.com. Stack: Next.js 16 (App Router) + TypeScript + Prisma 7 + PostgreSQL (with pgvector) + NextAuth (Google OAuth, JWT sessions) + Tailwind. Deployed via Docker + GitHub Actions blue-green to Google Compute Engine VMs: production since 2026-12-07 (Daatan/platform#74), staging since 2026-12-04 (the AWS exit, Daatan/platform#71).
 
 Detailed architecture and feature docs: see [`docs/`](./docs/).
 
@@ -54,12 +54,13 @@ Detailed architecture and feature docs: see [`docs/`](./docs/).
 
 ## Infra cheat-sheet
 
-- Production EC2: `i-04ea44d4243d35624`, EIP `3.126.238.216` → `daatan.com`
+- Production: GCE VM `daatan-prod` (project `daatan`, europe-west3-a, `35.198.68.225`) → `daatan.com` since 2026-12-07 (Daatan/platform#74). Repo variable `PROD_PLATFORM=gce`; releases still go out on `v*` tags (`deploy.yml` job `deploy-production-gce`). Rollback: `rollback.yml` (job `rollback-gce`); the Telegram `/rollback` command is gone (`docs/ROLLBACK.md`). The old EC2 `i-04ea44d4243d35624` (EIP `3.126.238.216`) is stopped and kept for rollback.
 - Staging: GCE VM `daatan-staging` (europe-west3-a); every merge deploys there (`deploy.yml` → `.github/actions/gce-deploy`). **Normally off** (#2089, stops 03:00 UTC): connection errors mean it is off, not an outage. Turn it on with `gh workflow run staging-up.yml -R Daatan/daatan` (3 h; `-f hours=N` for 1–12). `staging.daatan.com` and `next.daatan.com` point at the VM; the old AWS box (`i-0406d237ca5d92cdf`) gets no deploys and stays off. Runbook: `docs/GCP_MIGRATION.md`.
-- SSH port 22 is closed — server access is via AWS SSM `send-command` (use the `ssm-exec` skill in Claude Code)
+- Server access: the GCE VMs over IAP + OS Login, `gcloud compute ssh <daatan-prod|daatan-staging> --project daatan --zone europe-west3-a --tunnel-through-iap` (no SSM there). The `ssm-exec` skill reaches only the old AWS boxes.
+- Secrets: Google Secret Manager `daatan-env-prod` / `daatan-env-staging` (project `daatan`), written to `.env` by `scripts/fetch-secrets.sh`; change one there and redeploy (`docs/SECRETS.md`). Container logs: Google Cloud Logging (`gcplogs`); CloudWatch `/daatan/prod/containers` stopped at the cutover.
 - Use `docker compose` (v2 plugin, no hyphen) on prod, not `docker-compose`
 - Production uses containers `daatan-app`, `daatan-nginx`, `daatan-postgres`, `daatan-certbot`
-- Backups: 04:00 and 16:00 UTC daily (RPO ≤ 12h). Production is on the GCE VM `daatan-prod` since 2026-12-07 (Daatan/platform#74): its systemd timers write to GCS `daatan-prod-backups-654644841675`, and GitHub `backup.yml` (manual-only) there only checks that the newest backup is under 13 h old — it takes none (daatan#2466). On the old EC2 path (`PROD_PLATFORM` unset): S3 `daatan-db-backups-272007598366`, EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`, disabled since the cutover), and `backup.yml` takes one over SSM. Details: `docs/DEPLOYMENT.md` "DB backups (S3)". Superseded snapshot pools are archived to the same bucket and stripped daily at 10:00 UTC (`terraform/snapshot_strip_schedule.tf`, daatan#2434): runbook in `docs/DATABASE.md`
+- Backups: 04:00 and 16:00 UTC daily (RPO ≤ 12h). Production is on the GCE VM `daatan-prod` since 2026-12-07 (Daatan/platform#74): its systemd timers write to GCS `daatan-prod-backups-654644841675`, and GitHub `backup.yml` (manual-only) there only checks that the newest backup is under 13 h old — it takes none (daatan#2466). On the old EC2 path (`PROD_PLATFORM` unset): S3 `daatan-db-backups-272007598366`, EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`, disabled since the cutover), and `backup.yml` takes one over SSM. Details: `docs/DEPLOYMENT.md` "DB backups (S3)". One by hand on the VM: `sudo systemctl start daatan-backup-dump.service` (a production action). Superseded snapshot pools are archived to the backup bucket and stripped daily at 10:00 UTC (daatan#2434): on the GCE VM by `daatan-snapshot-strip.timer`, enabled only once the S3 archive is synced to GCS (`docs/GCP_MIGRATION.md`); the AWS-era `terraform/snapshot_strip_schedule.tf` is disabled. Runbook in `docs/DATABASE.md`
 
 ## Before opening a PR
 

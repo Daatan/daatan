@@ -17,7 +17,7 @@ Roll back immediately if you observe any of the following:
 
 A rollback does **not** fix the underlying bug. It only restores a known-good version while you prepare a proper fix.
 
-A rollback also does **not** revert database migrations. Neither `rollback.yml` nor the manual commands below pull a migrations image, so Phase 5 of `blue-green-deploy.sh` runs whatever `daatan-migrations:latest` (prod) / `daatan-migrations:staging-latest` (staging) is already on the host — i.e. the newer schema stays. Rolling back across a migration the old code can't handle needs a hand-written down-migration, or a restore of the pre-migrate dump the deploy took on the host (loses writes made since; see `docs/DEPLOYMENT.md` → "Pre-migrate DB dump"). Expand/contract discipline (same section) is what keeps this rare.
+A rollback also does **not** revert database migrations. On GCE (production since 2026-12-07) the rollback ships the version's own migrations image, whose `migrate status` reports the newer schema up to date, so it runs no migration (see "Production on GCE" below). On the AWS box, neither `rollback.yml` nor the manual commands below pull a migrations image, so Phase 5 of `blue-green-deploy.sh` runs whatever `daatan-migrations:latest` (prod) / `daatan-migrations:staging-latest` (staging) is already on the host. Either way the newer schema stays. Rolling back across a migration the old code can't handle needs a hand-written down-migration, or a restore of the pre-migrate dump the deploy took on the host (loses writes made since; see `docs/DEPLOYMENT.md` → "Pre-migrate DB dump"). Expand/contract discipline (same section) is what keeps this rare.
 
 ---
 
@@ -30,7 +30,9 @@ curl -s https://daatan.com/api/health | jq .version
 curl -s https://staging.daatan.com/api/health | jq .version
 ```
 
-**List available ECR image tags (most recent 20):**
+**On GCE** a rollback target is a released version: a `v*` tag (the workflow checks that it exists) from the release carrying the GCE job (daatan#2477) onward, with its `X.Y.Z` images in Artifact Registry. List the tags with `git tag --list 'v*' --sort=-v:refname | head -20`.
+
+**AWS box only — list available ECR image tags (most recent 20):**
 
 ```bash
 aws ecr describe-images \
@@ -52,10 +54,10 @@ Version tags follow semver (e.g. `1.7.140`). ECR stores images tagged with the v
 
 ---
 
-## Production on GCE (after the cutover)
+## Production on GCE (since the 2026-12-07 cutover)
 
-Once production runs on the GCE VM `daatan-prod` (repository variable `PROD_PLATFORM=gce`,
-Daatan/platform#74), Option A takes a different path. `rollback.yml`'s
+Production runs on the GCE VM `daatan-prod` (repository variable `PROD_PLATFORM=gce`,
+Daatan/platform#74), so Option A takes a different path. `rollback.yml`'s
 `rollback-gce` job dispatches `deploy.yml` on the older version's own tag with
 `target=gce-active`, waits for that run, and checks that `daatan.com/api/health` reports the
 version. By hand, the same thing is:
@@ -76,8 +78,9 @@ gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=producti
   migrations, then the set without the last two (`migrate status` exit 0; `migrate deploy` run
   anyway: "No pending migrations to apply"). The older code must still work with the newer
   schema: expand/contract (`docs/DEPLOYMENT.md`) is what keeps that true.
-- `rollback.yml` takes this path only once `PROD_PLATFORM=gce`, so it cannot be tried before the
-  cutover. Its first run is a planned drill in the week after it (platform#74), not an incident.
+- `rollback.yml` takes this path only once `PROD_PLATFORM=gce`, so it could not be tried before
+  the cutover. Its first run was planned as a drill in the week after it (platform#74), not an
+  incident.
 - A dispatch does not refuse a downgrade (a tag push does).
 - Option B (SSM) does not apply: reach the VM with
   `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap`.
@@ -90,10 +93,15 @@ gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=producti
 2. Click **Run workflow**
 3. Fill in:
    - **Environment**: `production`. **`staging` is refused**: the workflow's staging path still drives the old AWS box, and staging has run on the GCE VM since 2026-12-04. To put staging on an older version (v1.94.0 or later), dispatch `deploy-gcp.yml` from its tag: `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref vX.Y.Z`. The next merge to `main` deploys `main` there again.
-   - **Version**: the version number to restore (e.g. `1.7.140`) — must exist in ECR
+   - **Version**: the version number to restore (e.g. `1.7.140`) — on GCE a `v*` tag must exist (see "Production on GCE"); on the AWS box it must exist in ECR
    - **Reason**: brief description for the Telegram notification (optional)
 4. Click **Run workflow**
-5. Monitor the run — it will:
+5. Monitor the run. On GCE (job `rollback-gce`) it will:
+   - Check that the `vX.Y.Z` tag exists
+   - Dispatch `deploy.yml` on that tag with `target=gce-active` and wait for it (up to 45 min)
+   - Check that `daatan.com/api/health` reports `X.Y.Z`, and send a Telegram notification on success or failure
+
+   On the AWS box (job `rollback`, only while `PROD_PLATFORM` is not `gce`) it will:
    - Verify the ECR image exists before touching the server
    - Pull the image and run `blue-green-deploy.sh` with `SKIP_BUILD=true`
    - Send a Telegram notification on success or failure
@@ -111,6 +119,12 @@ The bot's webhook stays for the rating buttons and `/status`; see
 ---
 
 ## Option B: Manual SSM rollback (when CI is unavailable)
+
+> **Historical (AWS era):** this option drives the AWS box `i-04ea44d4243d35624` over SSM and
+> pulls from ECR; it no longer applies to production, which is the GCE VM `daatan-prod` (reached
+> with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a
+> --tunnel-through-iap`, and with no AWS credentials, so it cannot pull from ECR). A manual GCE
+> rollback without GitHub Actions is still to be written (daatan#2503).
 
 Use this if GitHub Actions is down or the Actions runner cannot reach the instance.
 
@@ -214,8 +228,9 @@ Note: auto-rollback only covers Phase 7 failure. Failures in Phase 4 (new contai
 
 4. **Find and fix the root cause** — check container logs:
    ```bash
-   # Via SSM or watchdog workflow
-   docker logs daatan-app --tail 100
+   gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+     --command 'sudo docker logs daatan-app --tail 100'
    ```
+   The containers also log to Google Cloud Logging (`docs/DEPLOYMENT.md`, "Logs that survive a deploy").
 
 5. **Create a fix PR**, verify it passes on staging, then re-deploy to production using the normal release process.

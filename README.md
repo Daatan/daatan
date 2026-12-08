@@ -47,9 +47,9 @@ DAaTAn is a reputation-based product that enables testing understanding and fore
 | Styling | Tailwind CSS |
 | Database | PostgreSQL 16 + Prisma 7.x |
 | Auth | Auth.js v5 / NextAuth (Google OAuth + email/password; OIDC for self-host) |
-| Hosting | AWS EC2 (eu-central-1) |
+| Hosting | Google Compute Engine VMs (`europe-west3-a`): production since 2026-12-07, staging since 2026-12-04; AWS EC2 (eu-central-1) before |
 | Storage | AWS S3 (avatars) |
-| LLM | Gemini via Vertex AI (primary) → Oracul `/llm` (AWS Bedrock / Nova) → OpenRouter → Ollama; OpenRouter also serves the bots. The five AI-panel members run four on Bedrock and one on Vertex (daatan#2283) |
+| LLM | Gemini via Vertex AI (primary) → Oracul `/llm` (AWS Bedrock / Nova) → OpenRouter → Ollama; OpenRouter also serves the bots. The four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) |
 | Forecast Oracul | TruthMachine Oracul API (`oracle.daatan.com`) — calibrated multi-source probability estimates |
 | Prompts | In git: `src/lib/llm/bedrock-prompts.ts` + `prompts/*.txt`, pinned by `prompts/prompt_versions.lock.json` |
 | Container | Docker + Nginx |
@@ -143,7 +143,7 @@ git push origin v1.1.1
 | [docs/DATABASE.md](./docs/DATABASE.md) | Database map: tables by domain, probability scales, estimate stream, gotchas |
 | [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) | Deployment pipeline (canonical) |
 | [docs/ROLLBACK.md](./docs/ROLLBACK.md) | Rollback procedures |
-| [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) | Prod / staging EC2 split |
+| [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) | Pointer: the infrastructure doc moved to Daatan/docs |
 | [docs/TROUBLESHOOTING-AUTH.md](./docs/TROUBLESHOOTING-AUTH.md) | Auth troubleshooting |
 
 ---

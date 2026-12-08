@@ -11,8 +11,10 @@ Related: [PRISMA_MIGRATE_DEPLOY_DEPS.md](./PRISMA_MIGRATE_DEPLOY_DEPS.md)
 `docker exec`), [DATABASE_COLLATION.md](./DATABASE_COLLATION.md) (glibc
 collation-version incident: text btree indexes silently corrupt on OS upgrades —
 `REINDEX` + `ALTER DATABASE ... REFRESH COLLATION VERSION`),
-[DEPLOYMENT.md](./DEPLOYMENT.md) (backups: EventBridge schedule, `backup.yml` manual-only,
-04:00/16:00 UTC → S3 `daatan-db-backups-272007598366`, RPO ≤ 12 h; see "DB backups (S3)").
+[DEPLOYMENT.md](./DEPLOYMENT.md) (backups: on the GCE VM since 2026-12-07, systemd timers at
+04:00/16:00 UTC → GCS `daatan-prod-backups-654644841675`, RPO ≤ 12 h, `backup.yml` a freshness
+check only; the AWS era used an EventBridge schedule → S3 `daatan-db-backups-272007598366`; see
+"DB backups (S3)").
 
 ## Conventions
 
@@ -260,8 +262,12 @@ before the first strip or restore on GCE. The daily run there is `daatan-snapsho
 (10:00 UTC, the same `APPLY=1 STRIP_NOTIFY=1` run): it is installed off and turned on only after
 that sync (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
 
-**It runs daily on prod** at 10:00 UTC, midway between the 04:00 and 16:00 backups
-(`terraform/snapshot_strip_schedule.tf`, EventBridge Scheduler → SSM, since v1.93.5). The run uses
+**On prod it is scheduled daily** at 10:00 UTC, midway between the 04:00 and 16:00 backups. On the AWS
+box that was `terraform/snapshot_strip_schedule.tf` (EventBridge Scheduler → SSM, since v1.93.5),
+`DISABLED` since the 2026-12-07 cutover; on the GCE VM it is `daatan-snapshot-strip.timer`, on only
+once the archive sync above is done (`docs/GCP_MIGRATION.md`). The SSM-specific notes below
+(wrapper lines, the 3 h SSM limit, the SSM command history) are the AWS era; on the VM a failed
+run shows in `journalctl -u daatan-snapshot-strip.service` and alerts through `OnFailure=`. The run uses
 `APPLY=1 STRIP_NOTIFY=1`, with no `VACUUM FULL`: plain `VACUUM` lets the table reuse the space
 it frees. Each run should archive several hundred rows in a few minutes: about 0.8 GB of pools a
 day, going by a dry run on 2026-12-01 (169 rows holding 190 MB in 5.5 h). The backfill's archive

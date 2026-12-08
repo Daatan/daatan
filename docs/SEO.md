@@ -51,7 +51,7 @@ Both forecast routes (`/forecasts/[id]` and `/[locale]/forecasts/[id]`) load the
 `ForecastDetailClient` prop through `src/app/forecasts/[id]/_forecast/detail-data.ts`. Only the
 per-locale parts stay in the routes: translations, metadata, JSON-LD and URLs. The locale route used to
 keep its own copy, which drifted for months: no abstention flag, no evidence count, and indexer-only
-sources (daatan#2351). `__tests__/page-parity.test.tsx` fails if the two routes' props diverge again.
+sources (daatan#2351). `src/app/forecasts/[id]/__tests__/page-parity.test.tsx` fails if the two routes' props diverge again.
 
 ## Structured data (JSON-LD)
 

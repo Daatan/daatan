@@ -2,7 +2,13 @@
 
 Tracking: Daatan/platform#71 (staging on GCE) and #74 (production on GCE), under the AWS-exit
 umbrella. This page covers the daatan repo only: how its staging deploys to a Google Compute
-Engine VM today, how production will, and every place the app and its CI still depend on AWS.
+Engine VM, how production does, and every place the app and its CI still depend on AWS.
+
+> **Status (2026-12-08):** staging has run on the GCE VM `daatan-staging` since 2026-12-04, and
+> **production on the GCE VM `daatan-prod` since the 2026-12-07 cutover window** (22:08–22:43
+> UTC), with `PROD_PLATFORM=gce`. The AWS prod box is stopped and kept for an EC2 rollback.
+> Passages below written before the cutover (such as "the state until the window") describe the
+> plan as it was then.
 
 ## Staging on GCE: how it deploys
 
@@ -11,7 +17,8 @@ name as before, which `resolve-release` waits for) runs two composite actions,
 `.github/actions/gce-vm-up` and `.github/actions/gce-deploy`. It deploys the digest that its own
 `build-app-image` and `build-migrations-image` jobs pushed to ECR and Artifact Registry in one
 push, so a `v*` tag of that commit later ships the same bytes to production (daatan#1954).
-Production still deploys to AWS. The AWS staging box no longer receives deploys.
+Production deploys to the GCE VM `daatan-prod` since 2026-12-07 (below). The AWS staging box no
+longer receives deploys.
 
 `.github/workflows/deploy-gcp.yml` is the manual (`workflow_dispatch`) path to the same VM: it
 builds the dispatched commit itself (step 1 below) and then runs the same two actions. The two
@@ -119,7 +126,8 @@ All of these belong to the Google-side foundation (Daatan/platform), not this re
 
 ### Production on GCE (platform#74): standby, rehearsal, active
 
-Production still serves from AWS. The VM `daatan-prod` gets the same on-box path as staging,
+Production has served from the VM `daatan-prod` since the 2026-12-07 cutover (mode `active`).
+Before it, production served from AWS. The VM gets the same on-box path as staging,
 `infra/gcp/deploy-on-vm.sh production` through `.github/actions/gce-deploy`, so the cutover
 window deploys the release that is already live on AWS rather than a new one. `deploy.yml`'s
 `Deploy to Production (GCE)` job calls it (below); the GCE deploy SA for production, `gha-prod`,
@@ -140,6 +148,10 @@ the box read `daatan-env-prod`, so the order in the window is marker, deploy, he
 then DNS. Before DNS moves, a deploy here reaches no user. The way back is to stop the app
 (`docker rm -f daatan-app`), then remove the marker and `.env`: the marker alone does not stop a
 running app that holds the real keys.
+
+> **Since the cutover this VM is production: `docker rm -f daatan-app` here takes daatan.com
+> down.** Run it only as part of a planned move back to AWS (`docs/ROLLBACK.md`, "Production on
+> GCE"; the cutover plan on Daatan/platform#74).
 
 **Why the real bundle needs the marker.** For the rehearsal the box holds a restored copy of
 real users while AWS is still production. With the real keys it could mail them, push to their
@@ -231,8 +243,10 @@ What else differs from staging:
     systemctl list-timers 'daatan-*'
     ```
     No timer has `Persistent=`, so enabling one never fires a catch-up run. One run by hand on
-    the live VM: `sudo systemctl start daatan-backup.service` (with the restore check) or
-    `daatan-backup-dump.service` (without), then `journalctl -u <unit>`.
+    the live VM: `sudo systemctl start daatan-backup-dump.service` (the dump alone, as
+    `backup.yml` prescribes), then `journalctl -u <unit>` and look for `Uploaded gs://…` after the
+    start (`BACKUP_SKIPPED` exits 0). `daatan-backup.service` adds the restore check, the heavier
+    option: it slows the site for about half an hour (daatan#2495).
   - **On a rehearsal VM, never start the backup or strip units by hand**: the strip unit always
     runs with `APPLY=1`, and both write to the production bucket. To watch `OnFailure=` work
     there, start `daatan-market-sync.service`: the rehearsal `.env` has no `BOT_RUNNER_SECRET`, so
