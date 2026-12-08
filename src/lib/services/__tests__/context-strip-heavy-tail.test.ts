@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import type { Prisma } from '@prisma/client'
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
     prediction: { findFirst: vi.fn() },
     contextSnapshot: { findMany: vi.fn() },
+    $queryRaw: vi.fn(),
   },
 }))
 
@@ -14,10 +16,11 @@ import { getContextTimeline, listContextSnapshots } from '@/lib/services/context
 
 const findFirst = vi.mocked(prisma.prediction.findFirst)
 const findMany = vi.mocked(prisma.contextSnapshot.findMany)
+const queryRaw = vi.mocked(prisma.$queryRaw)
 
 const HEAVY_LIMIT = 25
 
-/** N newest-first snapshots, each with heavy blobs + the thin fields the chart reads. */
+/** N newest-first snapshots: the scalar columns the selects name, plus `sources[]`. */
 function makeSnapshots(n: number, from = 0) {
   return Array.from({ length: n }, (_, j) => {
     const i = from + j
@@ -28,7 +31,6 @@ function makeSnapshots(n: number, from = 0) {
       sources: [{ url: `https://ex.com/${i}`, title: `t${i}` }],
       externalProbability: 50 + i,
       externalReasoning: null,
-      oracleSnapshot: { mean: 0.5 },
       insufficientData: false,
       createdAt: new Date(2026, 0, 1, 0, 100 - i),
       kind: 'evidence',
@@ -36,20 +38,29 @@ function makeSnapshots(n: number, from = 0) {
   })
 }
 
-/** What the tail query hands back: the same rows without the two JSON columns. */
+/** What the tail query hands back: the same rows without `sources`. */
 function light(rows: ReturnType<typeof makeSnapshots>) {
-  return rows.map(({ sources: _s, oracleSnapshot: _o, ...rest }) => rest)
+  return rows.map(({ sources: _s, ...rest }) => rest)
+}
+
+/** What the raw head query returns for a row: the newest with its pool, the rest without. */
+const oracleOf = (id: string, i: number) => (i === 0 ? { mean: 0.5, sources: [{ url: 'p' }] } : { mean: 0.5, id })
+
+function mockOracle(rows: { id: string }[]) {
+  queryRaw.mockResolvedValueOnce(rows.map((r, i) => ({ id: r.id, oracle_snapshot: oracleOf(r.id, i) })) as never)
 }
 
 /**
- * Play the two-statement read against a fixture history: the head call returns the first
- * `HEAVY_LIMIT` rows in full, the tail call the rest without their blobs — exactly what
- * Postgres returns when the tail query never names `sources` / `oracle_snapshot`.
+ * Play the read against a fixture history: the head call returns the first `HEAVY_LIMIT`
+ * rows without `oracleSnapshot`, the raw query their pools by id, the tail call the rest
+ * without either blob — what Postgres returns for the statements `loadTimelineSnapshots` sends.
  */
 function mockHistory(total: number) {
   const all = makeSnapshots(total)
   findMany.mockReset()
+  queryRaw.mockReset()
   findMany.mockResolvedValueOnce(all.slice(0, HEAVY_LIMIT) as never)
+  mockOracle(all.slice(0, HEAVY_LIMIT))
   findMany.mockResolvedValueOnce(light(all.slice(HEAVY_LIMIT)) as never)
   return all
 }
@@ -57,18 +68,25 @@ function mockHistory(total: number) {
 describe('timeline reads: heavy head, light tail', () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it('keeps heavy fields for the 25 most-recent snapshots and strips older ones', async () => {
+  it('keeps sources and the oracle snapshot for the 25 most-recent snapshots and strips older ones', async () => {
     mockHistory(30)
     const out = await listContextSnapshots('pred-1')
 
     expect(out).toHaveLength(30)
-    // Recent (index < 25): full detail retained.
+    // Recent (index < 25): source chips and the oracle snapshot the raw query returned.
+    expect(out[0].oracleSnapshot).toEqual({ mean: 0.5, sources: [{ url: 'p' }] })
     expect(out[24].sources).toEqual([{ url: 'https://ex.com/24', title: 't24' }])
-    expect(out[24].oracleSnapshot).toEqual({ mean: 0.5 })
+    expect(out[24].oracleSnapshot).toEqual({ mean: 0.5, id: 'snap-24' })
     // Tail (index >= 25): heavy blobs dropped.
     expect(out[25].sources).toEqual([])
     expect(out[25].oracleSnapshot).toBeNull()
     expect(out[29].sources).toEqual([])
+  })
+
+  it('no row carries the sourcesSummary / sourcesDelta mirrors (daatan#2453)', async () => {
+    mockHistory(30)
+    const out = await listContextSnapshots('pred-1')
+    expect(out.every((s) => s.sourcesSummary === null && s.sourcesDelta === null)).toBe(true)
   })
 
   it('preserves the chart fields (createdAt + externalProbability) on every snapshot', async () => {
@@ -80,33 +98,73 @@ describe('timeline reads: heavy head, light tail', () => {
     expect(out[29].externalProbability).toBe(79)
   })
 
-  it('never asks Postgres for the blobs of the tail, and keys the tail on the head', async () => {
+  it('never asks Prisma for a blob column, and keys the tail on the head', async () => {
     mockHistory(30)
     await listContextSnapshots('pred-1')
 
     expect(findMany).toHaveBeenCalledTimes(2)
     const [head, tail] = findMany.mock.calls.map((c) => c[0]!)
     expect(head).toMatchObject({ take: HEAVY_LIMIT, where: { predictionId: 'pred-1' } })
-    expect(head.select).toBeUndefined()
-    // The tail selects every scalar column and neither JSON column: the read cost was
-    // the detoast of `oracle_snapshot`, which only a query that never names it avoids.
+    // The head reads `sources` but none of the `oracle_snapshot` family: the newest row's
+    // pool alone is ~10 MB on the busiest forecasts, and rows since the last strip carry theirs.
+    const headSelect = head.select as Record<string, boolean>
+    expect(headSelect).toMatchObject({ id: true, createdAt: true, externalProbability: true, sources: true })
+    expect(headSelect.oracleSnapshot).toBeUndefined()
+    expect(headSelect.sourcesSummary).toBeUndefined()
+    expect(headSelect.sourcesDelta).toBeUndefined()
+    // The tail selects every scalar column and neither JSON column.
     const select = tail.select as Record<string, boolean>
     expect(select.sources).toBeUndefined()
     expect(select.oracleSnapshot).toBeUndefined()
     expect(select).toMatchObject({ id: true, createdAt: true, externalProbability: true, kind: true })
-    // Cursor on the head's last row, not `skip: 25`: an insert between the two statements
+    // Cursor on the head's last row, not `skip: 25`: an insert between the statements
     // must not duplicate or drop the row at the boundary.
     expect(tail).toMatchObject({ cursor: { id: 'snap-24' }, skip: 1 })
     expect(tail.orderBy).toEqual(head.orderBy)
   })
 
-  it('reads once for a timeline under the limit and strips nothing', async () => {
+  it('reads the oracle snapshots of exactly the head, keeping the pool of its first row only', async () => {
+    mockHistory(30)
+    await listContextSnapshots('pred-1')
+
+    expect(queryRaw).toHaveBeenCalledTimes(1)
+    const sql = queryRaw.mock.calls[0][0] as unknown as Prisma.Sql
+    const ids = Array.from({ length: HEAVY_LIMIT }, (_, i) => `snap-${i}`)
+    expect(sql.values).toEqual(['snap-0', ids])
+    expect(sql.sql).toMatch(/oracle_snapshot - 'sources'/)
+    expect(sql.sql).toMatch(/jsonb_typeof\(oracle_snapshot\) IS DISTINCT FROM 'object'/)
+  })
+
+  it('reads no tail for a timeline under the limit, and still drops the older pools', async () => {
     findMany.mockReset()
-    findMany.mockResolvedValueOnce(makeSnapshots(4) as never)
+    queryRaw.mockReset()
+    const rows = makeSnapshots(4)
+    findMany.mockResolvedValueOnce(rows as never)
+    mockOracle(rows)
     const out = await listContextSnapshots('pred-1')
     expect(findMany).toHaveBeenCalledTimes(1)
+    expect(queryRaw).toHaveBeenCalledTimes(1)
     expect(out.every(s => Array.isArray(s.sources) && s.sources.length === 1)).toBe(true)
-    expect(out.every(s => s.oracleSnapshot != null)).toBe(true)
+    expect(out.map((s) => s.oracleSnapshot)).toEqual(rows.map((r, i) => oracleOf(r.id, i)))
+  })
+
+  it('a head row the raw query no longer finds reads as no oracle snapshot', async () => {
+    findMany.mockReset()
+    queryRaw.mockReset()
+    const rows = makeSnapshots(2)
+    findMany.mockResolvedValueOnce(rows as never)
+    mockOracle(rows.slice(0, 1))
+    const out = await listContextSnapshots('pred-1')
+    expect(out[1].oracleSnapshot).toBeNull()
+  })
+
+  it('sends nothing more for a forecast without snapshots', async () => {
+    findMany.mockReset()
+    queryRaw.mockReset()
+    findMany.mockResolvedValueOnce([] as never)
+    expect(await listContextSnapshots('pred-1')).toEqual([])
+    expect(findMany).toHaveBeenCalledTimes(1)
+    expect(queryRaw).not.toHaveBeenCalled()
   })
 
   it('getContextTimeline strips the tail inside the prediction payload', async () => {
@@ -127,5 +185,6 @@ describe('timeline reads: heavy head, light tail', () => {
     findMany.mockReset()
     expect(await getContextTimeline('missing')).toBeNull()
     expect(findMany).not.toHaveBeenCalled()
+    expect(queryRaw).not.toHaveBeenCalled()
   })
 })

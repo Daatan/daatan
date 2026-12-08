@@ -731,34 +731,66 @@ const LIGHT_SNAPSHOT_SELECT = {
 } satisfies Prisma.ContextSnapshotSelect
 
 /**
+ * The head's `oracle_snapshot`s by id: the newest row's whole, every other row's without
+ * `sources` — the only rows whose pool a reader shows is the newest (`slimContextSnapshots`,
+ * `slimTimelineRows`). A row written since the last daily strip (daatan#2434) still carries
+ * its full pool, ~10 MB on the busiest forecasts, so returning the head whole shipped
+ * ~130 MB to the app per render (daatan#2453). Postgres still detoasts each blob to drop
+ * the key, but no longer serializes or sends it.
+ */
+async function loadHeadOracleSnapshots(ids: string[]): Promise<Map<string, Prisma.JsonValue>> {
+  const rows = await prisma.$queryRaw<{ id: string; oracle_snapshot: Prisma.JsonValue }[]>(Prisma.sql`
+    SELECT id,
+      CASE WHEN id = ${ids[0]} OR jsonb_typeof(oracle_snapshot) IS DISTINCT FROM 'object'
+        THEN oracle_snapshot ELSE oracle_snapshot - 'sources' END AS oracle_snapshot
+    FROM context_snapshots
+    WHERE id = ANY(${ids})`)
+  return new Map(rows.map((r) => [r.id, r.oracle_snapshot]))
+}
+
+/**
  * A forecast's non-clock snapshots newest-first: the `CONTEXT_TIMELINE_HEAVY_LIMIT` most
- * recent rows in full, every older row without its `sources[]` / `oracleSnapshot` blobs.
- * The probability chart reads only `createdAt` + `externalProbability`, so its full
- * history is untouched — only a deep-scrolled timeline row loses its source chips.
+ * recent rows with `sources[]` and `oracleSnapshot` (the newest with its source pool, the
+ * rest without: `loadHeadOracleSnapshots`), every older row without either blob. The
+ * probability chart reads only `createdAt` + `externalProbability`, so its full history is
+ * untouched — only a deep-scrolled timeline row loses its source chips. No row carries the
+ * `sourcesSummary` / `sourcesDelta` mirrors: no reader of the timeline uses them.
  *
- * Two statements instead of one plus an in-memory strip: `oracle_snapshot` averages
- * ~60 kB per row on prod (128 MB for the largest forecast), and Postgres detoasts every
- * blob it returns, so the strip used to run after the whole history had already been
- * read and shipped. The tail query never names the JSON columns, so they are never read.
- * The tail is keyed on the head's last row (not `skip`), so a snapshot inserted between
- * the two statements cannot duplicate or drop a row at the boundary.
+ * Several statements instead of one plus an in-memory strip: Postgres detoasts every blob
+ * it returns, so the strip used to run after the whole history had already been read and
+ * shipped. The tail query never names the JSON columns, so they are never read. The tail
+ * is keyed on the head's last row (not `skip`), so a snapshot inserted between the
+ * statements cannot duplicate or drop a row at the boundary.
  */
 async function loadTimelineSnapshots(predictionId: string): Promise<ContextSnapshot[]> {
+  const where = { predictionId, ...NOT_CLOCK }
+  const orderBy = [{ createdAt: 'desc' as const }, { id: 'desc' as const }]
   const head = await prisma.contextSnapshot.findMany({
-    where: { predictionId, ...NOT_CLOCK },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    where,
+    orderBy,
     take: CONTEXT_TIMELINE_HEAVY_LIMIT,
+    select: { ...LIGHT_SNAPSHOT_SELECT, sources: true },
   })
-  if (head.length < CONTEXT_TIMELINE_HEAVY_LIMIT) return head
-  const tail = await prisma.contextSnapshot.findMany({
-    where: { predictionId, ...NOT_CLOCK },
-    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-    cursor: { id: head[head.length - 1].id },
-    skip: 1,
-    select: LIGHT_SNAPSHOT_SELECT,
-  })
+  if (head.length === 0) return []
+  const [oracleSnapshots, tail] = await Promise.all([
+    loadHeadOracleSnapshots(head.map((snap) => snap.id)),
+    head.length < CONTEXT_TIMELINE_HEAVY_LIMIT
+      ? []
+      : prisma.contextSnapshot.findMany({
+          where,
+          orderBy,
+          cursor: { id: head[head.length - 1].id },
+          skip: 1,
+          select: LIGHT_SNAPSHOT_SELECT,
+        }),
+  ])
   return [
-    ...head,
+    ...head.map((snap): ContextSnapshot => ({
+      ...snap,
+      oracleSnapshot: oracleSnapshots.get(snap.id) ?? null,
+      sourcesSummary: null,
+      sourcesDelta: null,
+    })),
     ...tail.map((snap): ContextSnapshot => ({ ...snap, sources: [], oracleSnapshot: null, sourcesSummary: null, sourcesDelta: null })),
   ]
 }

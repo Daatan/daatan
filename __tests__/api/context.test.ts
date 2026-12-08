@@ -46,6 +46,8 @@ const {
       deleteMany: vi.fn().mockResolvedValue({ count: 0 }),
     },
     $transaction: vi.fn(),
+    // The head's oracle snapshots, by id (daatan#2453): none stored in these fixtures.
+    $queryRaw: vi.fn().mockResolvedValue([]),
   },
 }))
 
