@@ -25,6 +25,8 @@ The Next.js app sends via the `resend` SDK:
 - `src/lib/services/email.ts` — opt-in notifications (`dispatchEmail`)
 - `src/lib/services/auth-email.ts` — mandatory auth mail (verification, password reset)
 
+Both send through `src/lib/services/resend.ts` (`sendEmail`), which reads Resend's answer: the SDK does not throw when Resend refuses an email, it returns `{ data: null, error }` (daatan#2499). Each email logs one line without the recipient's address: `Resend accepted the <what>` with `resendId` (the email's id in Resend's dashboard), or `Resend refused the <what>` at error with `resendError` (`name`, `statusCode`, `message`).
+
 Controlled by env: `RESEND_API_KEY`, `EMAIL_FROM`. **`EMAIL_FROM` must be on `daatan.com`** (the verified domain). When `EMAIL_FROM` is unset the code (`src/lib/branding.ts`) defaults to `Daatan <noreply@daatan.com>` for the SaaS edition — do **not** use `daatan.app` (it is not a verified sending domain anywhere).
 
 > **Migration note / tech debt:** the *infrastructure* is fully on SES, but the *app code* still uses Resend (SPF authorizes both during transition). Pick one source of truth: either migrate `email.ts` / `auth-email.ts` to `@aws-sdk/client-sesv2` and drop the `resend` dependency, or keep Resend deliberately and document why. Until then, both must stay in SPF.
@@ -70,7 +72,9 @@ In all cases: deliver username + SMTP password over a secure channel (not chat/e
 |---|---|---|
 | `535 5.7.8 authentication failed` on Send mail as | SMTP username/password wrong, stale, or the raw IAM secret was pasted instead of the derived SMTP password | Regenerate/rotate SES SMTP credentials (above) and re-enter in Gmail |
 | Send works but recipient never gets it | recipient on SES suppression list (prior bounce/complaint) | Check SES suppression list; remove if appropriate |
-| App email silently not sent | `RESEND_API_KEY` unset (code returns early) or `EMAIL_FROM` on an unverified domain | Set the key; ensure `EMAIL_FROM` is `@daatan.com` |
+| App email not sent, and no `Resend …` line in the app log | `RESEND_API_KEY` unset: the code warns `RESEND_API_KEY not set` and returns | Set the key |
+| `Resend refused the … email` in the app log | `resendError` says why: an unverified sending domain (`daatan.com` needs Resend's own DKIM `resend._domainkey` and `send` MX/TXT records, daatan#2499), a bad or restricted key, an invalid `from`, a quota | Fix what `resendError.message` names; `EMAIL_FROM` must be `@daatan.com` |
+| `Resend accepted the … email` but nothing arrives | Accepted is not delivered | Look the `resendId` up in Resend's dashboard (Emails/Logs) for bounces and spam placement |
 | Bounce: "sending from a different address using Send mail as … misconfigured" | the alias's SMTP login failed (same as 535) | Rotate that alias's SES SMTP credentials |
 
 ---

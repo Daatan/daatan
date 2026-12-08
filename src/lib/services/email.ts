@@ -1,15 +1,9 @@
-import { Resend } from 'resend'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { getAppName, getAppUrl, getNoreplyEmail } from '@/lib/branding'
+import { getResend, sendEmail } from '@/lib/services/resend'
 
 const log = createLogger('email-service')
-
-let _resend: Resend | null = null
-function getResend(): Resend | null {
-  if (!process.env.RESEND_API_KEY) return null
-  return (_resend ??= new Resend(process.env.RESEND_API_KEY))
-}
 
 // APP_ENV, not NEXT_PUBLIC_ENV: staging runs the same promoted Docker image as
 // production, so this must read the runtime instance var — see src/env.ts.
@@ -38,16 +32,14 @@ export async function dispatchEmail(params: {
     const subject = isStaging ? `[staging] ${params.title}` : params.title
     const from = getNoreplyEmail()
 
-    await client.emails.send({
+    await sendEmail(client, {
       from,
       to: user.email,
       subject,
       html: buildEmailHtml(params),
-    })
-
-    log.debug({ userId: params.userId }, 'Email dispatched')
+    }, log, 'notification email', { userId: params.userId })
   } catch (err) {
-    log.error({ err }, 'Failed to dispatch email notification')
+    log.error({ err, userId: params.userId }, 'Failed to dispatch email notification')
   }
 }
 
