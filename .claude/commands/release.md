@@ -7,13 +7,15 @@ Run the production release checklist for the daatan project. Follow every step i
 3. Run `cat package.json | grep '"version"'` to confirm the version to be released.
 4. Run `git tag --list 'v*' | sort -V | tail -5` to confirm this version hasn't been tagged yet.
 
-## Trigger DB backup
+## Check the DB backup
 
-5. Trigger a manual DB backup via GitHub Actions before touching production:
+5. Run the backup workflow before touching production, and wait for its result:
    ```
-   gh workflow run backup.yml
+   gh workflow run backup.yml -R Daatan/daatan
    ```
-   Wait 30 seconds, then run `gh run list --workflow=backup.yml --limit=1` to confirm it started.
+   Wait 10 seconds, take the newest run's id from `gh run list -R Daatan/daatan --workflow=backup.yml --limit=1`, then `gh run watch <RUN_ID> -R Daatan/daatan --exit-status`.
+   - **Production on GCE** (repository variable `PROD_PLATFORM=gce`, since 2026-12-07): the run takes no backup. It is green when the newest backup in GCS is under 13 h old; the VM's own timers take them at 04:00 and 16:00 UTC (daatan#2466). If it is red, stop and report: taking a backup on the VM (the command is in the run's summary) is a production action and needs the user's go. Then dispatch it again and continue only when it is green. A release that brings a migration also gets a dump on the VM's own disk just before it migrates (`blue-green-deploy.sh` Phase 4b).
+   - **Production on EC2** (variable unset, e.g. after a rollback to AWS): the run takes a backup over SSM and restore-verifies it, which takes up to ~30 min.
 
 ## Tag and deploy
 

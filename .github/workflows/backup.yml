@@ -1,7 +1,19 @@
 name: Database Backup
 
-# MANUAL ONLY. The schedule is EventBridge Scheduler → SSM Run Command
-# (terraform/backup_schedule.tf, #1957), which runs the copies of
+# MANUAL ONLY. Which job runs depends on the repository variable PROD_PLATFORM.
+#
+# PROD_PLATFORM=gce (production on the GCE VM daatan-prod since 2026-12-07, Daatan/platform#74):
+# `check-gce` takes NO backup. main has no access to the prod VM on purpose
+# (Daatan/platform#84: only v* tag runs sign in as gha-prod). The VM's own timers take the
+# backups: backup + restore check at 04:00 UTC, backup alone at 16:00 (infra/gcp/systemd,
+# daatan#2495). The job is green only when the newest backup in GCS is younger than
+# max_age_hours, 13 by default (just over the 12 h between two runs), and red otherwise, with
+# the command that takes one on the VM (daatan#2466). A release that brings a migration still
+# gets its own dump: blue-green-deploy.sh Phase 4b dumps the database on the VM first.
+#
+# PROD_PLATFORM unset (production on the EC2 box; a rollback to it deletes the variable):
+# `backup` takes one over SSM and restore-verifies it. The schedule is EventBridge Scheduler →
+# SSM Run Command (terraform/backup_schedule.tf, #1957), which runs the copies of
 # backup-db.sh / verify-backup.sh that deploy.yml ships to the prod box. The
 # GitHub cron fallback was retired on 2026-10-27 after 12/12 on-time
 # EventBridge runs: it fired 3–6 h late, found the lock free and took a second
@@ -10,6 +22,11 @@ name: Database Backup
 # one is a harmless no-op.
 on:
   workflow_dispatch:
+    inputs:
+      max_age_hours:
+        description: "GCE only: the newest backup in GCS must be younger than this many whole hours"
+        required: false
+        default: '13'
 
 # One backup at a time (#1957): two overlapping runs share the box, the dump
 # path and the fixed-name restore-verification container, and both fail.
@@ -24,6 +41,7 @@ concurrency:
 jobs:
   backup:
     name: Run DB backup
+    if: vars.PROD_PLATFORM != 'gce'
     runs-on: ubuntu-latest
     # Backup poll ≤25 min + restore verification poll ≤55 min + setup/alert. The two
     # polls use separate 60-min AWS sessions (see "Refresh AWS credentials").
@@ -195,3 +213,84 @@ jobs:
             -d "chat_id=$CHAT_ID" \
             -d "text=$MSG" \
             -d "parse_mode=HTML"
+
+  # Production on GCE: checks, takes no backup (see the top of this file). No Telegram either:
+  # whoever dispatched the run is reading it, and watchdog.yml alerts on a backup over 14 h old.
+  check-gce:
+    name: Check the newest backup (GCE)
+    if: vars.PROD_PLATFORM == 'gce'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      MAX_AGE_HOURS: ${{ inputs.max_age_hours || '13' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Read-only: gha-deploy may list the backup bucket and nothing more
+      # (roles/storage.legacyBucketReader, no objects.get; Daatan/platform#96). The Workload
+      # Identity provider admits it from refs/heads/main and refs/tags/v* only. Unlike the
+      # watchdog, a failed sign-in fails the run: a release gate must not pass on a check that
+      # never ran.
+      - name: Authenticate to Google Cloud (backups on GCS)
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: gha-deploy@daatan.iam.gserviceaccount.com
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      # GCS only: no S3 object can be a backup of the live database any more. The script exits 0
+      # for stale and error too (the watchdog alerts on its answer), so the next step decides.
+      # `shell: bash` adds pipefail: a script that dies is not a pass.
+      - name: Find the newest backup in GCS
+        id: freshness
+        shell: bash
+        run: ONLY_GCS=1 bash scripts/check-backup-freshness.sh backup | tee "$RUNNER_TEMP/freshness.log"
+
+      - name: Pass only on a fresh backup
+        shell: bash
+        env:
+          STATE: ${{ steps.freshness.outputs.state }}
+          DETAIL: ${{ steps.freshness.outputs.detail }}
+        run: |
+          # The dump alone, not daatan-backup.service: its restore check slows the site for half
+          # an hour (daatan#2495). Takes about 9 min; a production action, so it needs a go.
+          VM_DUMP="gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'"
+          case "$STATE" in
+            fresh)
+              LINE=$(grep -m1 '^Newest backup:' "$RUNNER_TEMP/freshness.log" || true)
+              echo "✅ ${LINE:-A backup younger than $MAX_AGE_HOURS h is in GCS}"
+              echo "✅ ${LINE:-A backup younger than $MAX_AGE_HOURS h is in GCS}" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+              ;;
+            stale)
+              echo "::error::No backup younger than $MAX_AGE_HOURS h in GCS: $DETAIL. The VM's scheduled run is late or failed (sudo journalctl -u daatan-backup.service -u daatan-backup-dump.service on daatan-prod). To take one now: $VM_DUMP, then run this workflow again."
+              {
+                echo "❌ No backup younger than $MAX_AGE_HOURS h in GCS: $DETAIL."
+                echo
+                echo "The VM's scheduled run (04:00 or 16:00 UTC) is late or failed. Its journal says why:"
+                echo "\`sudo journalctl -u daatan-backup.service -u daatan-backup-dump.service\` on daatan-prod."
+                echo
+                echo "To take a backup now (about 9 min, a production action), then run this workflow again:"
+                echo
+                echo '```'
+                echo "$VM_DUMP"
+                echo '```'
+              } >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            error)
+              echo "::error::Could not read the backups in GCS: $DETAIL. A fault in this check, not proof that the backups are old: see the step above."
+              echo "❌ Could not read the backups in GCS: $DETAIL. A fault in this check, not proof that the backups are old." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            *)
+              echo "::error::The freshness check gave no answer (state='$STATE'); treating that as a failure."
+              echo "❌ The freshness check gave no answer (state='$STATE')." >> "$GITHUB_STEP_SUMMARY"
+              ;;
+          esac
+          exit 1

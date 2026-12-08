@@ -19,7 +19,7 @@ Sent by `deploy.yml`, `backup.yml`, `rollback.yml`. **Production** events route 
 | Staging deploy failure | ❌ | noisy | `[staging] Deployment failed` — version, PR number+title, PR link + logs link |
 | Production deploy success | ✅ | clean | `[prod] Deployment successful` — version, PR number+title, PR link |
 | Production deploy failure | ❌ | clean | `[prod] Deployment failed` — version, PR number+title, PR link + logs link |
-| DB backup failure | 🚨 | clean | `DB Backup FAILED` — timestamp (backup verification is prod-only). Sent by `backup.yml` (manual runs). The EventBridge-scheduled run sends `DB Backup FAILED (scheduled run, exit N)` from the box itself (`scripts/backup-db.sh`, clean with noisy fallback) |
+| DB backup failure | 🚨 | clean | `DB Backup FAILED` — timestamp (backup verification is prod-only). Sent by `backup.yml` (manual runs, production on EC2 only: on GCE its check sends nothing, the run itself is the signal). The EventBridge-scheduled run sends `DB Backup FAILED (scheduled run, exit N)` from the box itself (`scripts/backup-db.sh`, clean with noisy fallback) |
 | Snapshot strip failure | 🚨 | clean | `[production] Snapshot strip FAILED (exit N, cutoff …)` plus the script's last error. Sent from the box by `scripts/strip-snapshot-sources.sh` on the daily EventBridge run (`terraform/snapshot_strip_schedule.tf`, `STRIP_NOTIFY=1`, daatan#2434). A backup lock still held at 10:00 UTC counts as a failure |
 | Snapshot strip done | 🧹 | noisy | `Snapshot strip: N rows archived and stripped, K skipped (cutoff …, <archive>)` plus table/DB sizes, or `nothing new before …`. One line per daily run, same sender |
 | Rollback success | 🔄 | clean (prod) / noisy (staging) | `[env] Rollback to vX complete` — reason, triggered-by |

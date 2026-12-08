@@ -570,6 +570,15 @@ VM (below) only the 04:00 backup is (daatan#2495).
   by `deploy-production` (`DEPLOY_FILES` in `deploy.yml`), so a change to either script
   reaches the scheduled run only with the next `v*` release. GitHub's cron fired 4–5 h late
   on average, which is why the schedule moved off it.
+- **With production on GCE (`PROD_PLATFORM=gce`), `backup.yml` takes no backup** (daatan#2466).
+  It runs from `main`, which has no access to the prod VM on purpose (Daatan/platform#84). Its
+  `check-gce` job signs in as `gha-deploy` (list-only on the bucket) and runs
+  `ONLY_GCS=1 scripts/check-backup-freshness.sh backup`: green when the newest
+  `backups/*.sql.gz` in GCS is younger than the `max_age_hours` input (13 by default), red when
+  it is older or the listing fails. A red run's summary has the command that takes a backup on
+  the VM: `daatan-backup-dump.service`, the dump alone, about 9 min. That is a production action.
+  S3 is not asked: nothing there is a backup of the live database any more. The SSM job below
+  runs only while the variable is unset.
 - **Manual path: `backup.yml`** (`workflow_dispatch` only). Its cron fallback was retired on
   2026-10-27 after 12/12 on-time EventBridge runs: the late cron found the lock free and took
   a second full backup each time, so keep-newest-60 covered ~12.5 days instead of ~30. It ships
@@ -618,7 +627,7 @@ VM (below) only the 04:00 backup is (daatan#2495).
   04:00 and 16:00. The strip writes to `archive/context-snapshot-sources/` in this bucket. The
   lifecycle rule doesn't touch that prefix; only `backups/` objects expire. Runbook: `docs/DATABASE.md`
   "Stripping superseded snapshot pools".
-- **Run one now:** `gh workflow run backup.yml` (manual dispatch stays available).
+- **Run one now:** on EC2, `gh workflow run backup.yml -R Daatan/daatan`. On GCE that only checks; take one on the VM with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'`.
 - **Checking the schedule:** the 04:00/16:00 objects in S3 and the SSM command history for
   comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's
   14 h freshness alert (`scripts/check-backup-freshness.sh`: S3, and also GCS once
