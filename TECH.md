@@ -91,7 +91,6 @@ Production and staging run on **two independent boxes**, both GCE VMs in `europe
 └────────────────┬────────────────┘ └────────────────┬────────────────┘
                  ▼                                   ▼
       gs://daatan-prod-backups-...     s3://daatan-db-backups-staging-...
-      s3://daatan-uploads-prod-...     s3://daatan-uploads-staging-...
 
                  ▼ (HTTPS, x-api-key)
       ┌──────────────────────────────────────┐
@@ -292,7 +291,6 @@ terraform/
 ├── iam_ssm.tf                  # SSM access
 ├── iam_ecr.tf / ecr.tf         # ECR repository, lifecycle policy, EC2 pull access
 ├── oidc_github.tf              # GitHub Actions OIDC role (AWS_ROLE_ARN)
-├── bedrock_invoke.tf           # Bedrock invoke permission for the EC2 role (AI panel)
 ├── secrets.tf / secrets_ssm.tf # Secrets Manager env bundles, SSM parameters
 ├── ses.tf / iam_smtp.tf        # SES domain, mail forwarding, SMTP users
 ├── monitoring.tf               # CloudWatch alarms, SNS topics, budgets
@@ -390,7 +388,6 @@ tests/
 | Route 53 | Hosted Zone | daatan.com |
 | S3 Bucket | Production DB backups | `daatan-db-backups-272007598366` |
 | S3 Bucket | Staging DB backups | `daatan-db-backups-staging-272007598366` |
-| S3 Bucket | Avatar/upload storage | `daatan-uploads-prod-272007598366`, `daatan-uploads-staging-272007598366` |
 | ECR | Container registry | `daatan-app` repository (app + `-migrations` images) |
 | EventBridge Scheduler | Staging backstop stop | Stops the old EC2 staging box at 03:00 UTC every day (`terraform/staging_schedule.tf`, #2089). The GCE VM stops itself at 03:00 UTC (`infra/gcp/vm-bootstrap.sh`) |
 | EventBridge Scheduler | Hourly market sync | At :47 every hour, sends SSM `AWS-RunShellScript` to prod, which curls `/api/cron/external-market-sync` with the cron secret from `~/app/.env` (`terraform/market_sync_schedule.tf`, #2325). Reuses the `daatan-backup-scheduler` role |
@@ -435,7 +432,6 @@ data.aws_route53_zone.main     # DNS zone (data source, not managed)
 aws_route53_record.*           # DNS records
 aws_s3_bucket.backups          # Prod backup bucket
 aws_s3_bucket.backups_staging  # Staging backup bucket
-aws_s3_bucket.uploads          # Upload bucket (per env)
 aws_security_group.ec2         # Firewall rules
 aws_iam_role.ec2_role          # EC2 instance profile per env
 aws_vpc.main                   # VPC

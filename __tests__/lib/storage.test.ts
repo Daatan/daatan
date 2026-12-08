@@ -47,25 +47,17 @@ describe('storage drivers', () => {
 
   const opts = { contentType: 'image/webp', cacheControl: 'public, max-age=31536000' }
 
-  it('s3 driver (default) returns a virtual-hosted AWS URL, byte-identical to legacy', async () => {
-    mockEnv.UPLOADS_BUCKET_NAME = 'daatan-uploads-prod-272007598366'
+  it('s3 driver (default) returns a virtual-hosted AWS URL', async () => {
+    mockEnv.UPLOADS_BUCKET_NAME = 'example-uploads'
     const url = await getStorage().putObject('avatars/u1/abc.webp', Buffer.from('x'), opts)
-    expect(url).toBe(
-      'https://daatan-uploads-prod-272007598366.s3.eu-central-1.amazonaws.com/avatars/u1/abc.webp'
-    )
+    expect(url).toBe('https://example-uploads.s3.eu-central-1.amazonaws.com/avatars/u1/abc.webp')
     expect(mockS3Send).toHaveBeenCalledTimes(1)
   })
 
-  it('s3 driver constructs the bucket name from APP_ENV + AWS_ACCOUNT_ID when unset', async () => {
+  // The name is no longer derived from APP_ENV + AWS_ACCOUNT_ID (Daatan/platform#76).
+  it('s3 driver throws StorageConfigError without UPLOADS_BUCKET_NAME, even with AWS_ACCOUNT_ID set', async () => {
     process.env.APP_ENV = 'staging'
     process.env.AWS_ACCOUNT_ID = '123456789012'
-    const url = await getStorage().putObject('avatars/u1/abc.webp', Buffer.from('x'), opts)
-    expect(url).toBe(
-      'https://daatan-uploads-staging-123456789012.s3.eu-central-1.amazonaws.com/avatars/u1/abc.webp'
-    )
-  })
-
-  it('s3 driver throws StorageConfigError when no bucket can be resolved', async () => {
     await expect(
       getStorage().putObject('avatars/u1/abc.webp', Buffer.from('x'), opts)
     ).rejects.toBeInstanceOf(StorageConfigError)

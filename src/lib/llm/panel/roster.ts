@@ -54,8 +54,8 @@ export interface PanelMember {
    * AWS region for a `route: 'bedrock'` member; defaults to the app's own region
    * (`AWS_REGION`, eu-central-1). Ignored for other routes. Needed because Bedrock does
    * not serve every model everywhere — DeepSeek V3.2 and Gemma 3 4B have no
-   * eu-central-1 deployment (daatan#2283). terraform/bedrock_invoke.tf grants each
-   * member in exactly this region.
+   * eu-central-1 deployment (daatan#2283). The app has had no Bedrock grant since the
+   * AWS exit (Daatan/platform#76): a Bedrock member needs one, in exactly this region.
    */
   region?: string
   /**
