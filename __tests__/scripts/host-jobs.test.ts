@@ -433,8 +433,8 @@ describe('infra/gcp/systemd unit files', () => {
     expect(value('daatan-market-sync.timer', 'OnCalendar')).toBe('*-*-* *:47:00 UTC')
   })
 
-  it('both backup units yield the CPU to the site: low weight, capped (daatan#2495)', () => {
-    for (const s of ['daatan-backup.service', 'daatan-backup-dump.service']) {
+  it('the backup units and the snapshot strip yield the CPU to the site: low weight, capped (daatan#2495, daatan#2509)', () => {
+    for (const s of ['daatan-backup.service', 'daatan-backup-dump.service', 'daatan-snapshot-strip.service']) {
       expect(value(s, 'CPUWeight')).toBe('10')
       expect(value(s, 'CPUQuota')).toBe('50%')
     }
