@@ -24,19 +24,12 @@ export interface StorageDriver {
 export class StorageConfigError extends Error {}
 
 /**
- * Resolve the uploads bucket name. Preserves the prior avatar-route behavior:
- * prefer UPLOADS_BUCKET_NAME, else construct it from APP_ENV + AWS_ACCOUNT_ID
- * following the Terraform naming convention.
+ * The uploads bucket comes from UPLOADS_BUCKET_NAME only. The name used to be derived
+ * from APP_ENV + AWS_ACCOUNT_ID to match Terraform-owned AWS buckets; those buckets
+ * were removed with the AWS exit (Daatan/platform#76).
  */
 function resolveBucket(): string | null {
-  if (env.UPLOADS_BUCKET_NAME) return env.UPLOADS_BUCKET_NAME
-
-  const appEnv = process.env.APP_ENV || process.env.NEXT_PUBLIC_APP_ENV || 'staging'
-  const mappedEnv = appEnv === 'next' ? 'staging' : appEnv
-  const accountId = process.env.AWS_ACCOUNT_ID
-  if (accountId) return `daatan-uploads-${mappedEnv}-${accountId}`
-
-  return null
+  return env.UPLOADS_BUCKET_NAME || null
 }
 
 /**
@@ -53,7 +46,7 @@ class S3StorageDriver implements StorageDriver {
     const bucket = resolveBucket()
     if (!bucket) {
       throw new StorageConfigError(
-        'Uploads bucket is not configured (set UPLOADS_BUCKET_NAME or AWS_ACCOUNT_ID)'
+        'Uploads bucket is not configured (set UPLOADS_BUCKET_NAME)'
       )
     }
 
