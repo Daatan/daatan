@@ -229,25 +229,19 @@ resource "aws_sns_topic_subscription" "infra_alerts_us_east_1_email" {
   endpoint  = "komapc@gmail.com"
 }
 
-# Production EC2 — fires if instance fails host or reachability checks for 2 consecutive minutes
-resource "aws_cloudwatch_metric_alarm" "prod_ec2_status_check" {
-  alarm_name          = "prod-ec2-status-check-failed"
-  alarm_description   = "Production EC2 instance status check failed — instance may be unreachable"
-  metric_name         = "StatusCheckFailed"
-  namespace           = "AWS/EC2"
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 2
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "breaching"
-  alarm_actions       = [aws_sns_topic.infra_alerts.arn]
-  ok_actions          = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = aws_instance.production.id
-  }
-}
+# --------------------------------------------------------------------
+# Prod EC2 alarms: retired with the box (Daatan/platform#74)
+# --------------------------------------------------------------------
+# Prod moved to the GCE VM `daatan-prod`. The EC2 box (aws_instance.production)
+# is stopped and kept for a rollback until Daatan/platform#76 terminates it.
+# Its eight alarms (status check, auto-recover, auto-reboot, CPU, memory,
+# CWAgent silence, disk, swap) were removed right before that stop:
+# prod-ec2-status-check-failed and prod-cwagent-silent treated missing data as
+# breaching, so a stopped box would have paged within minutes. The VM is
+# watched by GCP uptime checks (Daatan/platform#95) and its own disk and
+# health timers (infra/gcp/systemd). prod-daatan-com-down below probes
+# daatan.com by name, so it follows DNS to the VM and stays.
+# Rollback to EC2: revert this change and apply it back with -target.
 
 # --------------------------------------------------------------------
 # Instance sets reused by the alarm families below
@@ -271,7 +265,6 @@ locals {
 
   # All instances that get default-EC2-metric alarms (CPU, status check).
   monitored_instances = {
-    prod    = aws_instance.production.id
     staging = aws_instance.staging.id
     oracle  = local.oracle_instance_id
   }
@@ -280,13 +273,12 @@ locals {
   # disk_used_percent / mem_used_percent / swap_used_percent. The Oracle
   # box has no agent — give it one before adding disk/mem/swap alarms for it.
   cwagent_instances = {
-    prod    = aws_instance.production.id
     staging = aws_instance.staging.id
   }
 }
 
 # --------------------------------------------------------------------
-# EC2 status checks — staging + oracle (prod has its own block above)
+# EC2 status checks — staging + oracle
 # --------------------------------------------------------------------
 resource "aws_cloudwatch_metric_alarm" "staging_ec2_status_check" {
   alarm_name          = "staging-ec2-status-check-failed"
@@ -298,7 +290,7 @@ resource "aws_cloudwatch_metric_alarm" "staging_ec2_status_check" {
   evaluation_periods  = 2
   threshold           = 1
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  # notBreaching (prod/oracle use breaching): staging is normally off (#2089),
+  # notBreaching (oracle uses breaching): staging is normally off (#2089),
   # and a stopped instance publishes no StatusCheckFailed datapoints —
   # "breaching" would page at every stop and clear at every start.
   treat_missing_data = "notBreaching"
@@ -357,40 +349,6 @@ resource "aws_cloudwatch_metric_alarm" "ec2_autorecover" {
 }
 
 # --------------------------------------------------------------------
-# Auto-reboot — prod only, on the INSTANCE status check (guest OS/network
-# hangs, as opposed to ec2_autorecover's host-hardware SYSTEM check above).
-# daatan#1726 (2026-09-04): the guest lost its network while the kernel and
-# Postgres stayed alive, so StatusCheckFailed_System never left OK and
-# ec2:recover never fired; the box sat unreachable for 3 h until a manual
-# reboot. ec2:reboot is an ACPI soft reboot, so Postgres shuts down cleanly
-# if the OS is still alive, as it was here — this doesn't replace
-# ec2_autorecover, it covers the other half of the failure space.
-# treat_missing_data = "missing" (not "breaching"): unlike the status-check
-# alarm above, a gap in this metric isn't itself evidence of a failed guest.
-# --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "prod_ec2_autoreboot" {
-  alarm_name          = "prod-ec2-autoreboot"
-  alarm_description   = "Production EC2 instance status check failed — auto-rebooting instance"
-  metric_name         = "StatusCheckFailed_Instance"
-  namespace           = "AWS/EC2"
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 3
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  treat_missing_data  = "missing"
-  alarm_actions = [
-    "arn:aws:automate:${var.aws_region}:ec2:reboot",
-    aws_sns_topic.infra_alerts.arn,
-  ]
-  ok_actions = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = aws_instance.production.id
-  }
-}
-
-# --------------------------------------------------------------------
 # CPU high — all monitored instances (default EC2 metric)
 # --------------------------------------------------------------------
 resource "aws_cloudwatch_metric_alarm" "ec2_cpu_high" {
@@ -406,7 +364,7 @@ resource "aws_cloudwatch_metric_alarm" "ec2_cpu_high" {
   threshold           = 85
   comparison_operator = "GreaterThanOrEqualToThreshold"
   # Staging is normally off (#2089). With "missing", every wake would send an OK
-  # notification (INSUFFICIENT_DATA -> OK). Prod and Oracle keep "missing".
+  # notification (INSUFFICIENT_DATA -> OK). Oracle keeps "missing".
   treat_missing_data = each.key == "staging" ? "notBreaching" : "missing"
   alarm_actions      = [aws_sns_topic.infra_alerts.arn]
   ok_actions         = [aws_sns_topic.infra_alerts.arn]
@@ -417,28 +375,8 @@ resource "aws_cloudwatch_metric_alarm" "ec2_cpu_high" {
 }
 
 # --------------------------------------------------------------------
-# Memory high — codifies the two pre-existing live alarms (import these).
-# Live config: Average / period 60 / 5 evals / > 85 / no action.
-# We additionally wire them to infra_alerts (the live ones notify nothing).
+# Memory high — staging (CWAgent). Average / period 60 / 5 evals / > 85.
 # --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "prod_memory_high" {
-  alarm_name          = "daatan-prod-memory-high"
-  alarm_description   = "Production memory usage > 85%"
-  metric_name         = "mem_used_percent"
-  namespace           = "CWAgent"
-  statistic           = "Average"
-  period              = 60
-  evaluation_periods  = 5
-  datapoints_to_alarm = 3
-  threshold           = 85
-  comparison_operator = "GreaterThanThreshold"
-  alarm_actions       = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = aws_instance.production.id
-  }
-}
-
 resource "aws_cloudwatch_metric_alarm" "staging_memory_high" {
   alarm_name          = "daatan-staging-memory-high"
   alarm_description   = "Staging memory usage > 85%"
@@ -458,37 +396,7 @@ resource "aws_cloudwatch_metric_alarm" "staging_memory_high" {
 }
 
 # --------------------------------------------------------------------
-# CWAgent silence — prod only. daatan#1726: during the 2026-09-04 page-cache
-# thrash, the agent was starved and daatan-prod-memory-high went
-# OK -> INSUFFICIENT_DATA (treat_missing_data = "missing" there is correct
-# for that alarm's own purpose — it shouldn't cry wolf on routine agent
-# restarts), so the exact moment memory pressure was worst produced no
-# alarm at all. This is a dedicated alarm on the agent itself falling
-# silent, kept separate from mem/disk/swap-high (an agent outage would
-# otherwise trip all three at once, which is noise, and conflates "no
-# data" with "bad data").
-# --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "prod_cwagent_silent" {
-  alarm_name          = "prod-cwagent-silent"
-  alarm_description   = "Production CloudWatch agent has stopped reporting mem_used_percent"
-  metric_name         = "mem_used_percent"
-  namespace           = "CWAgent"
-  statistic           = "SampleCount"
-  period              = 300
-  evaluation_periods  = 1
-  threshold           = 1
-  comparison_operator = "LessThanThreshold"
-  treat_missing_data  = "breaching"
-  alarm_actions       = [aws_sns_topic.infra_alerts.arn]
-  ok_actions          = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = aws_instance.production.id
-  }
-}
-
-# --------------------------------------------------------------------
-# Disk high — prod + staging only (CWAgent). Root volume usage >= 85%.
+# Disk high — staging (CWAgent). Root volume usage >= 85%.
 # Dimensions must match exactly what the agent publishes, or the alarm
 # sits in INSUFFICIENT_DATA forever: path=/, device=nvme0n1p1, fstype=ext4.
 # --------------------------------------------------------------------
@@ -505,7 +413,7 @@ resource "aws_cloudwatch_metric_alarm" "ec2_disk_high" {
   threshold           = 85
   comparison_operator = "GreaterThanOrEqualToThreshold"
   # Staging is normally off (#2089). With "missing", every wake would send an OK
-  # notification (INSUFFICIENT_DATA -> OK). Prod and Oracle keep "missing".
+  # notification (INSUFFICIENT_DATA -> OK). Oracle keeps "missing".
   treat_missing_data = each.key == "staging" ? "notBreaching" : "missing"
   alarm_actions      = [aws_sns_topic.infra_alerts.arn]
   ok_actions         = [aws_sns_topic.infra_alerts.arn]
@@ -519,8 +427,7 @@ resource "aws_cloudwatch_metric_alarm" "ec2_disk_high" {
 }
 
 # --------------------------------------------------------------------
-# Swap high — prod + staging (CWAgent). Prod is a 4 GB t3.medium with a
-# 2 GB swapfile; staging a 2 GB t3.small.
+# Swap high — staging (CWAgent), a 2 GB t3.small.
 #
 # Threshold 50%, not 25% (#1808): swap_used_percent only ratchets up — pages
 # swapped out during a brief spike stay there until a restart even after RAM
@@ -541,7 +448,7 @@ resource "aws_cloudwatch_metric_alarm" "ec2_swap_high" {
   threshold           = 50
   comparison_operator = "GreaterThanOrEqualToThreshold"
   # Staging is normally off (#2089). With "missing", every wake would send an OK
-  # notification (INSUFFICIENT_DATA -> OK). Prod and Oracle keep "missing".
+  # notification (INSUFFICIENT_DATA -> OK). Oracle keeps "missing".
   treat_missing_data = each.key == "staging" ? "notBreaching" : "missing"
   alarm_actions      = [aws_sns_topic.infra_alerts.arn]
   ok_actions         = [aws_sns_topic.infra_alerts.arn]
@@ -605,7 +512,7 @@ resource "aws_route53_health_check" "prod_uptime" {
 # Minimum < 1 over 2 x 60s: one datapoint of 0 in each of two consecutive
 # minutes. With failure_threshold 3 at 30s, a hard outage pages in ~3-4 min.
 #
-# treat_missing_data = "breaching", same reasoning as prod_ec2_status_check:
+# treat_missing_data = "breaching", as the EC2 status-check alarms used:
 # Route53 publishes this metric every minute for as long as the check
 # exists, so silence means the check itself is gone, not that all is well.
 resource "aws_cloudwatch_metric_alarm" "prod_uptime" {

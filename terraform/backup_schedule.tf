@@ -73,7 +73,10 @@ locals {
 resource "aws_scheduler_schedule" "db_backup" {
   name        = "daatan-prod-db-backup"
   description = "Prod DB backup + restore verification via SSM at 04:00 and 16:00 UTC (#1957)"
-  state       = "ENABLED"
+  # DISABLED since the GCE cutover (Daatan/platform#74): prod runs on the GCE VM, where
+  # the systemd timer daatan-backup.timer (infra/gcp/systemd) does this job. Switched off by
+  # hand in the window (W1); this line makes the code agree. Rollback to EC2: ENABLED.
+  state = "DISABLED"
 
   schedule_expression          = "cron(0 4,16 * * ? *)"
   schedule_expression_timezone = "UTC"
