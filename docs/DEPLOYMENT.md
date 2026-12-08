@@ -292,6 +292,16 @@ to `main`, which wakes the box; prod: a `v*` tag). `deploy.yml` downloads the en
 silently and the old one keeps serving. Run `nginx -t` on a changed config before
 merging (`scripts/verify-nginx-config.sh` covers `nginx-ssl.conf` only).
 
+nginx mounts its config as a single file, and such a bind mount holds the inode it found
+when the container started: a file replaced on the host (new inode) is never seen again, by a
+reload or by an in-place edit such as the maintenance page. AWS writes the file in place
+(`curl -o`). The GCE deploy (`.github/actions/gce-deploy`) unpacks with `tar -x`, which
+replaces files, so it ships the config as `<name>.next` and copies it over the old one in
+place (#2491). `blue-green-deploy.sh` Phase 1c recreates nginx (a few seconds of 502s) when
+the container still sees another inode or other content than the host file, and only if the
+host file passes `nginx -t` inside the running container; the first GCE deploy after #2491
+does this once.
+
 **Swap (proposal 2)**: `terraform/ec2.tf`'s prod `user_data` now provisions a 2 GiB
 swapfile on first boot — a shock absorber, not a leak fix, so `prod-ec2-swap-high`
 (≥25% for 15 min, `terraform/monitoring.tf`) gets a chance to fire as an early warning

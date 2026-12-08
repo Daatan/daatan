@@ -79,12 +79,14 @@ runs:
         )
         case "$ENVIRONMENT" in
           staging)
-            DEPLOY_FILES+=(docker-compose.staging.yml docker-compose.staging.gcp.yml infra/nginx/nginx-staging-ssl.conf)
+            NGINX_CONF=infra/nginx/nginx-staging-ssl.conf
+            DEPLOY_FILES+=(docker-compose.staging.yml docker-compose.staging.gcp.yml "$NGINX_CONF")
             ALLOW_TINY=1
             REFUSE_DOWNGRADE=0
             ;;
           production)
-            DEPLOY_FILES+=(docker-compose.prod.yml docker-compose.prod.gcp.yml infra/nginx/nginx-prod-ssl.conf
+            NGINX_CONF=infra/nginx/nginx-prod-ssl.conf
+            DEPLOY_FILES+=(docker-compose.prod.yml docker-compose.prod.gcp.yml "$NGINX_CONF"
                            scripts/refuse-downgrade.sh)
             ALLOW_TINY=0
             REFUSE_DOWNGRADE=1
@@ -102,11 +104,16 @@ runs:
           { echo "::error::expect-mode must be standby, rehearsal, active or empty, got '$EXPECT_MODE'"; exit 1; }
         REMOTE="sudo mkdir -p /home/ubuntu/app"
         REMOTE+=" && sudo tar -xzf - --no-same-owner -C /home/ubuntu/app"
+        # nginx bind-mounts its config as a single file, and such a mount holds the inode it found
+        # at start: tar replaces the file (new inode), so the running nginx kept reading the old
+        # copy and reloads never applied a change (#2491). The file travels as <name>.next and is
+        # copied over the old one in place, as the AWS deploy's `curl -o` writes it.
+        REMOTE+=" && sudo cp /home/ubuntu/app/$NGINX_CONF.next /home/ubuntu/app/$NGINX_CONF"
         REMOTE+=" && sudo env HOME=/home/ubuntu STOP_AFTER_MINUTES=$STOP_AFTER ALLOW_TINY_DB_BACKUP=$ALLOW_TINY"
         REMOTE+=" REFUSE_DOWNGRADE=$REFUSE_DOWNGRADE EXPECT_MODE=$EXPECT_MODE bash /home/ubuntu/app/infra/gcp/deploy-on-vm.sh"
         REMOTE+=" $ENVIRONMENT $APP_IMAGE $MIGRATIONS_IMAGE $VERSION $GITHUB_SHA"
         echo "Deploying v$VERSION ($GITHUB_SHA) to $VM ($ENVIRONMENT, refuse-downgrade=$REFUSE_DOWNGRADE, expect-mode=${EXPECT_MODE:-none})"
-        tar -czf - "${DEPLOY_FILES[@]}" |
+        tar -czf - --transform "s,^$NGINX_CONF\$,&.next," "${DEPLOY_FILES[@]}" |
           gcloud compute ssh "$VM" --project "$GCP_PROJECT" --zone "$GCP_ZONE" --tunnel-through-iap \
             --quiet --strict-host-key-checking=no --ssh-key-expire-after=1h \
             --ssh-flag=-oServerAliveInterval=30 --ssh-flag=-oServerAliveCountMax=10 --command "$REMOTE"
