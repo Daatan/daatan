@@ -59,7 +59,7 @@ Detailed architecture and feature docs: see [`docs/`](./docs/).
 - SSH port 22 is closed — server access is via AWS SSM `send-command` (use the `ssm-exec` skill in Claude Code)
 - Use `docker compose` (v2 plugin, no hyphen) on prod, not `docker-compose`
 - Production uses containers `daatan-app`, `daatan-nginx`, `daatan-postgres`, `daatan-certbot`
-- Backups: 04:00 and 16:00 UTC daily (RPO ≤ 12h) to S3 `daatan-db-backups-272007598366`. Primary trigger: EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`) running the scripts `deploy.yml` ships to `~/app/scripts`; GitHub `backup.yml` is manual-only (`workflow_dispatch`, same box-side lock; cron retired 2026-10-27). Details: `docs/DEPLOYMENT.md` "DB backups (S3)". Superseded snapshot pools are archived to the same bucket and stripped daily at 10:00 UTC (`terraform/snapshot_strip_schedule.tf`, daatan#2434): runbook in `docs/DATABASE.md`
+- Backups: 04:00 and 16:00 UTC daily (RPO ≤ 12h). Production is on the GCE VM `daatan-prod` since 2026-12-07 (Daatan/platform#74): its systemd timers write to GCS `daatan-prod-backups-654644841675`, and GitHub `backup.yml` (manual-only) there only checks that the newest backup is under 13 h old — it takes none (daatan#2466). On the old EC2 path (`PROD_PLATFORM` unset): S3 `daatan-db-backups-272007598366`, EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`, disabled since the cutover), and `backup.yml` takes one over SSM. Details: `docs/DEPLOYMENT.md` "DB backups (S3)". Superseded snapshot pools are archived to the same bucket and stripped daily at 10:00 UTC (`terraform/snapshot_strip_schedule.tf`, daatan#2434): runbook in `docs/DATABASE.md`
 
 ## Before opening a PR
 

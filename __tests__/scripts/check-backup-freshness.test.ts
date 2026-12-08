@@ -225,3 +225,83 @@ it('refuses an unknown kind', () => {
   expect(r.status).toBe(2)
   expect(r.out).toContain("usage: check-backup-freshness.sh backup|strip (got 'restore')")
 })
+
+// backup.yml with production on GCE (daatan#2466): GCS alone, and S3 never asked.
+describe('check-backup-freshness.sh backup, ONLY_GCS=1', () => {
+  const GLOB = `gs://${GCS}/backups/*.sql.gz`
+
+  it('a fresh GCS backup is fresh, and S3 is never asked even when it would fail', () => {
+    const r = run('backup', {
+      ONLY_GCS: '1',
+      AWS_FAIL: '1',
+      GCS_LIST: `${gcsTime(2)}\tbackups/20261207T100000Z.sql.gz\n`,
+    })
+    expect(r.status).toBe(0)
+    expect(r.output).toEqual({ state: 'fresh' })
+    expect(r.read('aws.log')).toBe('')
+    expect(r.read('gcloud.log')).toBe(`storage objects list ${GLOB} --format=value(update_time,name)\n`)
+    expect(r.out).toContain('GCS only, S3 not asked')
+  })
+
+  it('reads GCS without PROD_PLATFORM', () => {
+    const r = run('backup', {
+      ONLY_GCS: '1',
+      GCS_LIST: `${gcsTime(14)}\tbackups/old.sql.gz\n`,
+      MAX_AGE_HOURS: '13',
+    })
+    expect(r.output).toMatchObject({ state: 'stale', detail: `gs://${GCS}/backups/old.sql.gz is 14 h old` })
+  })
+
+  it('a newer S3 object does not count', () => {
+    const r = run('backup', {
+      ONLY_GCS: '1',
+      PROD_PLATFORM: 'gce',
+      AWS_JSON: s3Json(1, 'backups/frozen.sql.gz'),
+      GCS_LIST: `${gcsTime(20)}\tbackups/new.sql.gz\n`,
+    })
+    expect(r.output.state).toBe('stale')
+    expect(r.output.detail).toBe(`gs://${GCS}/backups/new.sql.gz is 20 h old`)
+    expect(r.read('aws.log')).toBe('')
+  })
+
+  it('no backup in GCS at all is stale', () => {
+    const r = run('backup', { ONLY_GCS: '1', GCS_NOMATCH: '1' })
+    expect(r.output).toMatchObject({ state: 'stale', detail: 'no backup objects found' })
+  })
+
+  it('a GCS listing that fails is an error', () => {
+    const r = run('backup', { ONLY_GCS: '1', GCS_FAIL: '1' })
+    expect(r.output.state).toBe('error')
+  })
+
+  it('12 h 59 min is fresh at a 13 h limit, 13 h is stale', () => {
+    const fresh = run('backup', {
+      ONLY_GCS: '1',
+      MAX_AGE_HOURS: '13',
+      GCS_LIST: `${gcsTime(12 + 59 / 60)}\tbackups/a.sql.gz\n`,
+    })
+    expect(fresh.output).toEqual({ state: 'fresh' })
+    const stale = run('backup', {
+      ONLY_GCS: '1',
+      MAX_AGE_HOURS: '13',
+      GCS_LIST: `${gcsTime(13)}\tbackups/a.sql.gz\n`,
+    })
+    expect(stale.output.state).toBe('stale')
+  })
+})
+
+describe('check-backup-freshness.sh bad usage', () => {
+  // Empty means the default, as for every other variable here.
+  it.each(['abc', '13h', '-1', '0', '013', '1.5'])('refuses MAX_AGE_HOURS=%j', (limit) => {
+    const r = run('backup', { ONLY_GCS: '1', MAX_AGE_HOURS: limit, GCS_LIST: `${gcsTime(99)}\tbackups/a.sql.gz\n` })
+    expect(r.status).toBe(2)
+    expect(r.out).toContain('MAX_AGE_HOURS must be a positive whole number')
+    expect(r.read('output')).toBe('')
+  })
+
+  it('refuses an ONLY_GCS it does not know', () => {
+    const r = run('backup', { ONLY_GCS: 'yes' })
+    expect(r.status).toBe(2)
+    expect(r.read('gcloud.log')).toBe('')
+  })
+})

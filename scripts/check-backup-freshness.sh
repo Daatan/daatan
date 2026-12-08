@@ -9,12 +9,16 @@
 #   - PROD_PLATFORM=gce (Daatan/platform#74): the newer of S3 and GCS. Production stops writing
 #     to S3 at the window's W1 and starts on GCS at W7, so S3 covers the hours in between. A GCS
 #     that never gets a backup still shows, once the last S3 one passes the limit.
+#   - ONLY_GCS=1 (backup.yml with production on GCE, daatan#2466): GCS alone, whatever
+#     PROD_PLATFORM says, and S3 is never asked. Since the cutover no S3 object can be a backup
+#     of the live database, and a release gate must not go red because the AWS bucket or role
+#     is gone (Daatan/platform#76).
 #
 # Writes state=fresh|stale|error to $GITHUB_OUTPUT (stdout without it), and for stale and error
 # also alert_key and detail. A listing that fails, or a timestamp it cannot read, is
 # state=error: a watchdog problem, not proof the backups are stale. Exits 0 except on bad usage.
-# Env: MAX_AGE_HOURS (default 14 for backup, 72 for strip), S3_BUCKET, GCS_BUCKET, PROD_PLATFORM,
-# NOW (epoch seconds, for tests).
+# Env: MAX_AGE_HOURS (default 14 for backup, 72 for strip; a positive whole number, anything else
+# is bad usage), S3_BUCKET, GCS_BUCKET, PROD_PLATFORM, ONLY_GCS, NOW (epoch seconds, for tests).
 set -uo pipefail
 
 KIND="${1:-}"
@@ -37,6 +41,15 @@ case "$KIND" in
     MAX_AGE_HOURS="${MAX_AGE_HOURS:-72}"
     ;;
   *) echo "usage: check-backup-freshness.sh backup|strip (got '$KIND')" >&2; exit 2 ;;
+esac
+# `[ "$AGE_H" -ge "$MAX_AGE_HOURS" ]` is false, not an error, for a limit that is not a number,
+# and every backup would then read as fresh.
+case "$MAX_AGE_HOURS" in
+  '' | *[!0-9]* | 0*) echo "MAX_AGE_HOURS must be a positive whole number (got '$MAX_AGE_HOURS')" >&2; exit 2 ;;
+esac
+case "${ONLY_GCS:-}" in
+  '' | 0 | 1) ;;
+  *) echo "ONLY_GCS must be 1, 0 or unset (got '$ONLY_GCS')" >&2; exit 2 ;;
 esac
 
 ERR=$(mktemp)
@@ -71,12 +84,14 @@ newest_gcs() {
 }
 
 CANDIDATES=()
-if S3=$(newest_s3); then
+if [ "${ONLY_GCS:-}" = 1 ]; then
+  echo "ONLY_GCS=1: GCS only, S3 not asked"
+elif S3=$(newest_s3); then
   [ -z "$S3" ] || CANDIDATES+=("$S3")
 else
   error "could not list s3://$S3_BUCKET/$S3_PREFIX: $(head -c 200 "$ERR" | tr '\n' ' ')"
 fi
-if [ "${PROD_PLATFORM:-}" = gce ]; then
+if [ "${ONLY_GCS:-}" = 1 ] || [ "${PROD_PLATFORM:-}" = gce ]; then
   if GCS=$(newest_gcs); then
     [ -z "$GCS" ] || CANDIDATES+=("$GCS")
   else

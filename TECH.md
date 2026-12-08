@@ -501,7 +501,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `oracle-jev-watchdog.yml` | hourly :12 (GitHub runs it every 3–7 h) | Telegram alert when the Oracul's Jev calls start failing (#1792) |
 | `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |
-| `backup.yml` | manual (`workflow_dispatch`) | Manual prod DB backup; cron retired 2026-10-27. The schedule is EventBridge Scheduler → SSM (`terraform/backup_schedule.tf`, #1957) — see `docs/DEPLOYMENT.md` "DB backups (S3)" |
+| `backup.yml` | manual (`workflow_dispatch`) | Production on GCE (`PROD_PLATFORM=gce`): checks that the newest backup in GCS is under 13 h old and takes none (the VM's timers do, daatan#2466). On EC2: a manual backup over SSM. See `docs/DEPLOYMENT.md` "DB backups (S3)" |
 | `ai-panel.yml` | 04:43 + 16:43 daily | `/api/cron/ai-panel` — multi-model estimate panel |
 | `requote.yml` | 05:31 daily (starts 6–11 h late) | `/api/cron/requote` — temporal-model daily requote |
 | `topic-suggestions.yml` | 06:03 daily | `/api/admin/topic-suggestions` — forward questions from this week's topics, saved as private drafts in `/admin/approvals` (apply mode on production); a manual dispatch is dry-run by default (#2308, see `docs/RETRO_SIMULATIONS.md`) |
@@ -655,8 +655,8 @@ docker run --rm --network host \
   -e DATABASE_URL=postgresql://daatan:<PASS>@localhost:5432/daatan \
   daatan-migrations:staging-latest npx prisma migrate status
 
-# Manual backup — run the backup workflow (it ships scripts/backup-db.sh via SSM)
-gh workflow run backup.yml
+# Backup check before a release. On GCE it only checks GCS (daatan#2466); on EC2 it takes one over SSM
+gh workflow run backup.yml -R Daatan/daatan
 ```
 
 ### Prod/Staging DB Separation
@@ -677,7 +677,7 @@ The staging and production databases are **fully independent**. They share no da
 
 - **Schedule:** **04:00 and 16:00 UTC** daily (RPO ≤ 12h)
 - **Primary trigger:** EventBridge Scheduler → SSM Run Command (`terraform/backup_schedule.tf`, #1957) runs `scripts/backup-db.sh` then `scripts/verify-backup.sh` from `~/app/scripts` on the prod box (shipped there by `deploy-production`)
-- **Manual trigger:** `.github/workflows/backup.yml` (`workflow_dispatch` only; its cron fallback was retired 2026-10-27), which ships the script inline over SSM. Both paths take the same box-side `flock`, so a run during a scheduled one is a no-op. Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "DB backups (S3)"
+- **Manual trigger:** `.github/workflows/backup.yml` (`workflow_dispatch` only; its cron fallback was retired 2026-10-27), which ships the script inline over SSM. With production on GCE (`PROD_PLATFORM=gce`) it takes no backup and only checks GCS (daatan#2466). Both paths take the same box-side `flock`, so a run during a scheduled one is a no-op. Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "DB backups (S3)"
 - **Backs up:** prod only (`daatan-postgres` → `daatan`) → `s3://daatan-db-backups-272007598366/backups/`
 - **S3 filename format:** `<UTC timestamp>.sql.gz` (e.g. `20260703T172550Z.sql.gz`)
 - **Retention:** the script itself trims the `backups/` prefix to the newest 60 objects (30 days at 2/day) after every upload; an S3 lifecycle rule on the same prefix (`terraform/s3.tf`) expires objects after 30 days as a backstop in case the script's trim ever fails

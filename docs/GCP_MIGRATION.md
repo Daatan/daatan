@@ -390,7 +390,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `rollback.yml` | ECR lookup; SSM deploy to production until `PROD_PLATFORM=gce`, then it dispatches `deploy.yml` on the older tag (the staging path refuses to run) |
 | `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
 | `ssm-deploy` action | Polls the SSM command |
-| `backup.yml` | SSM to prod |
+| `backup.yml` | SSM to prod until `PROD_PLATFORM=gce`; then it checks GCS only and takes no backup (daatan#2466) |
 | `watchdog.yml` | SSM disk/system checks on prod until `PROD_PLATFORM=gce` (then the VM's own timers), CloudWatch alarms, backup and strip freshness on S3 (and GCS once `PROD_PLATFORM=gce`, through gha-deploy's list-only grant on the bucket); the staging gate reads the GCE VM since daatan#2463 |
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
 | `oracle-jev-watchdog.yml` | SSM to the Oracul box |
