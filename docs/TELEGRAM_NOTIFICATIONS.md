@@ -200,7 +200,34 @@ The 1️⃣–5️⃣ rating buttons attach **directly to the "News article matc
 - **What happens to a vote:** nothing is auto-adjusted from a rating today — it's aggregated for human review. `getRatingFeedbackStats()` (`src/lib/services/ratingFeedbackStats.ts`) joins every `EvidencePoolArticleFeedback` row back to its frozen `ArticleRatingPrompt` snapshot and serves the rating distribution, per-rater breakdown, and a full drill-down list via `GET /api/admin/rating-feedback` (daatan#1312) to the admin dashboard's **Ratings** tab (`src/app/admin/RatingFeedbackTab.tsx`, `src/app/admin/ratings/`). This review loop is what caught a confirmed instance of the news-indexer funnel-confabulation matching bug (2026-08-08) — a low rating here is a real bug signal, not a cosmetic poll.
 - The `[?]` button (daatan#1313) links to the public, no-auth explainer page `/help/rating-numbers` (`src/app/help/rating-numbers/page.tsx`) — same per-number and per-flag meanings as this section, aimed at channel members outside the team (e.g. Andrey) who see the message but not this doc.
 
-Handled by the same webhook as `/rollback` (`src/app/api/telegram/rollback/route.ts`, `callback_query` branch) — Telegram supports exactly one webhook URL per bot. Unlike `/rollback`'s `TELEGRAM_ROLLBACK_CHAT_IDS` chat allowlist, rating taps are **not** gated. `TELEGRAM_ADMIN_MAP` (Telegram user id → `User.id`) survives as **optional enrichment only**: when the map knows a tapper's Telegram id, their rating row also links to that daatan `User` for later analysis; unknown tappers store with a null `raterUserId`.
+Handled by the bot's webhook (`src/app/api/telegram/rollback/route.ts`, `callback_query` branch; see [below](#the-bots-webhook)). Unlike `/status`'s `TELEGRAM_ROLLBACK_CHAT_IDS` chat allowlist, rating taps are **not** gated. `TELEGRAM_ADMIN_MAP` (Telegram user id → `User.id`) survives as **optional enrichment only**: when the map knows a tapper's Telegram id, their rating row also links to that daatan `User` for later analysis; unknown tappers store with a null `raterUserId`.
+
+### The bot's webhook
+
+`POST /api/telegram/rollback` receives every update for @DaatanClawBot. The path keeps its old name
+because Telegram is registered with it (`setWebhook`); a new path means registering again. It handles:
+
+- the rating-button taps and reply notes above;
+- `/status` — the versions running on prod and staging, only from chats in `TELEGRAM_ROLLBACK_CHAT_IDS`.
+
+The `/rollback` and `/versions` commands were removed (daatan#2497): roll back with `rollback.yml`
+([ROLLBACK.md](ROLLBACK.md)).
+
+**The endpoint fails closed.** It only acts on requests carrying the matching
+`x-telegram-bot-api-secret-token` header, so it is inert unless `TELEGRAM_WEBHOOK_SECRET` is set on
+the app **and** Telegram is configured to send that secret. With the var unset, every request is
+rejected: the secret is the only proof a request genuinely came from Telegram.
+
+One-time setup:
+
+1. Set `TELEGRAM_WEBHOOK_SECRET` to a random value in the app env (prod + staging).
+2. Register the webhook so Telegram sends that secret with every update:
+   ```bash
+   curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
+     -d "url=https://daatan.com/api/telegram/rollback" \
+     -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
+   ```
+3. For `/status`, list the allowed chat IDs in `TELEGRAM_ROLLBACK_CHAT_IDS`.
 
 ### Operational Alerts
 

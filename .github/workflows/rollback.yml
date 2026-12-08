@@ -30,8 +30,7 @@ jobs:
   # Production on the GCE VM (repository variable PROD_PLATFORM=gce, Daatan/platform#74): a
   # rollback is deploy.yml dispatched on the older version's own tag with target gce-active, the
   # only ref gha-prod accepts. That run ships the version's tested image and its own deploy files,
-  # and does not refuse the downgrade. This job dispatches it, waits for it and reports. Telegram
-  # /rollback dispatches this workflow, so it follows the same path.
+  # and does not refuse the downgrade. This job dispatches it, waits for it and reports.
   rollback-gce:
     name: Rollback production on GCE to v${{ inputs.version }}
     if: inputs.environment == 'production' && vars.PROD_PLATFORM == 'gce'

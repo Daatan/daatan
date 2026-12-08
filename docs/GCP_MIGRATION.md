@@ -151,8 +151,8 @@ browsers and post to the Telegram channels. So `scripts/fetch-secrets.sh` on GCP
   `blue-green-deploy.sh` runs `fetch-secrets.sh` again with the same environment);
 - for a `*-rehearsal` secret, writes no `.env` if any of these keys has a value:
   `RESEND_API_KEY`, `TELEGRAM_BOT_TOKEN`, `VAPID_PRIVATE_KEY`, `INDEXNOW_KEY`,
-  `GOOGLE_INDEXING_PRIVATE_KEY`, `BOT_RUNNER_SECRET`, `GH_ROLLBACK_TOKEN`. It prints key names,
-  never values. The app starts without them: each sender checks its key and does nothing.
+  `GOOGLE_INDEXING_PRIVATE_KEY`, `BOT_RUNNER_SECRET`, `GH_ROLLBACK_TOKEN` (the last one no longer
+  read by the app, daatan#2497). It prints key names, never values. The app starts without them: each sender checks its key and does nothing.
 
 What else differs from staging:
 
@@ -331,8 +331,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
     them a few times a day, so the deploy's own checks on the VM remain the main signal. The
     disk-watchdog's on-box checks cover production only.
   - `rollback.yml` refuses `environment: staging`. It points at `deploy-gcp.yml --ref v<version>`,
-    which works from `v1.94.0` on. The Telegram `/rollback staging` command replies with that
-    command and dispatches nothing (daatan#2463).
+    which works from `v1.94.0` on.
   - A pending `shutdown -h +N` or the 03:00 UTC stop can fire during a deploy. The AWS path
     re-armed its timer first; this one does not. The staging job then fails, and a `v*` tag of
     that commit waits until the job is re-run.
@@ -350,7 +349,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 - Production on GCE: monitoring and alerts beyond the host jobs' own (platform#74 step 1d), and
   the S3 → GCS sync of the strip archive. Deploy and rollback are in place: with
-  `PROD_PLATFORM=gce`, `rollback.yml` and Telegram `/rollback` dispatch `deploy.yml` on the older
+  `PROD_PLATFORM=gce`, `rollback.yml` dispatches `deploy.yml` on the older
   version's tag (`docs/ROLLBACK.md`). Backup, restore verification, the snapshot strip and the
   market sync have systemd timers on the VM, installed off until the cutover (above).
 - Alerts.
@@ -397,7 +396,6 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `oracle-jev-watchdog.yml` | SSM to the Oracul box |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
 | `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer |
-| Telegram `/rollback` | `src/app/api/telegram/rollback/route.ts` dispatches `rollback.yml`, so it follows that workflow: the AWS box until `PROD_PLATFORM=gce`, then the GCE VM |
 
 **Account-level resources in `terraform/`:**
 

@@ -186,9 +186,8 @@ Full, currently-active list. Vars marked "GitHub secret" are **also** needed at 
 | `BOT_RUNNER_SECRET` | ✅ | ✅ | Shared secret for `POST /api/bots/run` (`x-bot-runner-secret`) **and** every `/api/cron/*` route (`x-cron-secret`) |
 | `CRON_SECRET` | — | — | **Not used.** No code reads it — `/api/cron/cleanup` and the other cron routes validate `x-cron-secret` against `BOT_RUNNER_SECRET` |
 | `STAGING_URL` | optional | ✅ | Staging base URL — bot/heartbeat workflow target; also read by the Telegram `/status` command (defaults to `https://staging.daatan.com`) |
-| `TELEGRAM_WEBHOOK_SECRET` | optional | — | Secret token for the Telegram `/rollback` webhook; unset = fail closed. See [ROLLBACK.md](ROLLBACK.md) |
-| `TELEGRAM_ROLLBACK_CHAT_IDS` | optional | — | Comma-separated chat IDs allowed to issue `/rollback` |
-| `GH_ROLLBACK_TOKEN` | optional | — | GitHub PAT with `actions:write` used by `/rollback` to trigger the Rollback workflow |
+| `TELEGRAM_WEBHOOK_SECRET` | optional | — | Secret token for the Telegram bot webhook; unset = fail closed. See [TELEGRAM_NOTIFICATIONS.md](TELEGRAM_NOTIFICATIONS.md#the-bots-webhook) |
+| `TELEGRAM_ROLLBACK_CHAT_IDS` | optional | — | Comma-separated chat IDs allowed to use `/status` (old name kept) |
 | `TELEGRAM_ADMIN_MAP` | optional | — | JSON `{"<telegramUserId>":"<User.id>"}` enrichment for rating-feedback buttons; safe to leave unset |
 | `INDEXNOW_KEY` | optional | — | IndexNow (Bing/Yandex) instant indexing; key file must be served at `public/{key}.txt` |
 | `GOOGLE_INDEXING_CLIENT_EMAIL` / `GOOGLE_INDEXING_PRIVATE_KEY` | optional | — | Google Indexing API service account; both required, no-op otherwise |

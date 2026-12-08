@@ -123,8 +123,8 @@ export const env = createEnv({
     // Telegram notifications
     TELEGRAM_BOT_TOKEN: z.string().min(1).optional(),
     TELEGRAM_CHAT_ID: z.string().min(1).optional(),
-    // Secret token for the /rollback webhook (Telegram setWebhook secret_token).
-    // The rollback route fails closed without it — see api/telegram/rollback.
+    // Secret token for the bot's webhook (Telegram setWebhook secret_token).
+    // The webhook fails closed without it — see api/telegram/rollback (the path keeps its old name).
     TELEGRAM_WEBHOOK_SECRET: z.string().min(1).optional(),
 
     // Web Push (VAPID)
