@@ -1,0 +1,686 @@
+<!DOCTYPE html>
+<!-- Copy of Daatan/retro decks/ai-estimate/index.html at cd6d874a26 (2026-12-08), also published at daatan.github.io/retro/decks/ai-estimate/. Rebuild and edit it there, then copy it here again; don't edit this copy. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>The AI estimate, in plain words</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400..700&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600&amp;display=swap">
+<style>
+* { margin: 0 }
+body { font: 32px/1.2 sans-serif }
+h1 { font-size: 96px; font-weight: 600 }
+h2 { font-size: 64px; font-weight: 600 }
+h3 { font-size: 44px; font-weight: 600 }
+p, li, h1, h2, h3, td, th { overflow-wrap: break-word; text-wrap: pretty }
+table { width: 100%; border-collapse: separate; border-spacing: 0; border: solid #0003; border-width: 2px 0 0 2px }
+th, td { padding: .35em .6em; text-align: left; border: solid #0003; border-width: 0 2px 2px 0 }
+x-shape, x-icon, x-embed { display: block }
+
+/* Palette: ink #111C2B · ink card #1B2A3E · paper #F5F2EA · paper card #FCFAF5 · hairline #E2DDD0
+   amber #F2B045 (on dark) / #8C540A (on light) · blue #8FBDF2 (on dark) / #2B62A6 (on light) */
+:root {
+  --ink: #111C2B; --ink-2: #1B2A3E; --paper: #F5F2EA; --paper-2: #FCFAF5; --line: #E2DDD0;
+  --body: #4A5163; --muted: #626879; --body-dk: #B8C4D4;
+  --amber: #F2B045; --amber-dk: #8C540A; --blue: #8FBDF2; --blue-dk: #2B62A6;
+}
+body { font-family: 'Inter', Arial, sans-serif; color: #111C2B; }
+section { padding: 128px; display: flex; flex-direction: column; gap: 40px; background: #F5F2EA; }
+section.light { background: #F5F2EA; color: #111C2B; }
+section.dark { background: #111C2B; color: #F5F2EA; }
+section.amber { background: #F2B045; color: #111C2B; }
+
+h1 { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 120px; font-weight: 700; line-height: 1.05; letter-spacing: -3px; }
+h2 { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 72px; font-weight: 700; line-height: 1.1; letter-spacing: -1.5px; }
+h3 { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 44px; font-weight: 600; line-height: 1.15; letter-spacing: -0.5px; }
+p { font-size: 32px; line-height: 1.4; }
+
+.eyebrow { font-size: 24px; font-weight: 600; letter-spacing: 3px; text-transform: uppercase; color: #8C540A; }
+.dark .eyebrow { color: #F2B045; }
+.amber .eyebrow { color: #111C2B; }
+.lede { font-size: 32px; line-height: 1.4; color: #4A5163; }
+.dark .lede { color: #B8C4D4; }
+.text { font-size: 24px; line-height: 1.4; color: #4A5163; }
+.dark .text { color: #B8C4D4; }
+.text-lg { font-size: 32px; line-height: 1.35; color: #4A5163; }
+.dark .text-lg { color: #B8C4D4; }
+.mono { font-family: 'JetBrains Mono', 'Courier New', monospace; }
+.field { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 32px; font-weight: 600; line-height: 1.2; color: #2B62A6; }
+.dark .field { color: #8FBDF2; }
+.tag { font-size: 24px; font-weight: 600; line-height: 1.3; color: #8C540A; }
+.dark .tag { color: #F2B045; }
+.num { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 24px; font-weight: 600; letter-spacing: 2px; color: #8C540A; }
+.dark .num { color: #F2B045; }
+.stat { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 72px; font-weight: 700; line-height: 1; letter-spacing: -1.5px; color: #111C2B; }
+.dark .stat { color: #F2B045; }
+.big { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 120px; font-weight: 700; line-height: 1; letter-spacing: -3px; color: #111C2B; }
+.huge { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 240px; font-weight: 700; line-height: 1; letter-spacing: -8px; color: #111C2B; }
+.formula { font-family: 'JetBrains Mono', 'Courier New', monospace; font-size: 44px; font-weight: 600; line-height: 1.3; color: #111C2B; }
+.dark .formula { color: #F5F2EA; }
+
+.card { background: #FCFAF5; border: 1px solid #E2DDD0; border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 12px; box-shadow: 0 4px 24px rgba(17,28,43,.05); }
+.card-dark { background: #1B2A3E; border: 1px solid rgba(245,242,234,.12); border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 12px; color: #F5F2EA; }
+.row { display: flex; gap: 32px; }
+.grow { flex: 1; }
+.rule { border-top: 2px solid #E2DDD0; }
+.dark .rule { border-top: 2px solid rgba(245,242,234,.14); }
+
+/* Section dividers */
+.part { justify-content: center; gap: 24px; }
+.part-num { font-family: 'Space Grotesk', Arial, sans-serif; font-size: 240px; font-weight: 700; line-height: 1; letter-spacing: -8px; color: #F2B045; }
+
+/* Motion: staged arrival, the plain rule is the finished look */
+@keyframes rise { from { opacity: 0; transform: translateY(24px); } }
+@keyframes fadein { from { opacity: 0; } }
+@keyframes grow { from { transform: scaleY(0.02); } }
+.rise { animation: rise 520ms cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i, 0) * 90ms); }
+.fade { animation: fadein 600ms ease-out both; animation-delay: calc(var(--i, 0) * 90ms); }
+.bar { transform-origin: 50% 100%; animation: grow 700ms cubic-bezier(.2,.7,.2,1) both; animation-delay: calc(var(--i, 0) * 90ms + 150ms); }
+
+
+html, body { height: 100%; background: #0B121C; overflow: hidden }
+#stage { position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px;
+         transform: translate(-50%, -50%) scale(var(--s, 0.5)); transform-origin: 50% 50% }
+#stage > section { position: absolute; inset: 0; width: 1920px; height: 1080px; box-sizing: border-box;
+                   overflow: hidden; isolation: isolate }
+html.js #stage > section:not(.active) { display: none !important }
+html.js #stage > section.active { animation: fadein 320ms ease-out both }
+x-shape[kind="arrow-right"] { clip-path: polygon(0 32%, 58% 32%, 58% 0, 100% 50%, 58% 100%, 58% 68%, 0 68%) }
+#bar { position: fixed; right: 16px; bottom: 12px; display: flex; gap: 8px; align-items: center;
+       font: 600 14px/1 Inter, Arial, sans-serif; color: #E6ECF3; background: rgba(11, 18, 28, .78);
+       border-radius: 10px; padding: 4px; opacity: .8; transition: opacity .2s; user-select: none }
+#bar:hover { opacity: 1 }
+#bar button { font: inherit; color: inherit; background: #1B2A3E; border: 1px solid #2C3D55; border-radius: 6px;
+              padding: 6px 10px; cursor: pointer }
+#count { min-width: 56px; text-align: center }
+/* Reading mode (html.read): a portrait phone cannot show a 1920x1080 canvas legibly, so the slides
+   are laid out one under another on a 960px-wide canvas, zoomed to the screen width (--z), with
+   their rows stacked as columns. Navigation is plain scrolling. */
+html.read, html.read body { height: auto; overflow: auto }
+html.read #stage { position: static; transform: none; width: auto; height: auto }
+html.read #stage > section, html.read.js #stage > section:not(.active) {
+  display: flex !important; position: relative; width: 960px; height: auto; min-height: 0;
+  padding: 72px 56px; gap: 36px; zoom: var(--z, .4); animation: none }
+html.read #stage > section * { animation: none !important; opacity: 1 !important; transform: none !important }
+html.read #stage > section [style*="display:flex"]:not([style*="flex-direction:column"]):not([style*="flex-direction: column"]):not(.keep-row) {
+  flex-direction: column !important; align-items: stretch !important }
+html.read #stage > section [style*="grid-template-columns"]:not(.keep-row) { grid-template-columns: 1fr !important }
+/* 24px reads as ~10px at phone zoom: lift the small text sizes to 30px (~12px on screen) */
+html.read #stage > section :is(.text, .tag, .eyebrow, .num, [style*="font-size:24px"]) { font-size: 30px !important }
+html.read #stage > section .row:not(.keep-row) { flex-direction: column !important; align-items: stretch !important }
+html.read #stage > section .keep-row { gap: 12px !important }
+html.read #stage > section .keep-row .bar { width: 100% !important }
+html.read #stage > section .keep-row .mono { font-size: 22px !important }
+html.read #stage > section x-shape[kind="arrow-right"] { transform: rotate(90deg) !important; align-self: center !important }
+html.read #stage > section [style*="width:"]:not(x-shape) { max-width: 100% }
+html.read #bar { display: none }
+html:not(.js) body { overflow: auto }
+html:not(.js) #stage { position: static; transform: none }
+html:not(.js) #stage > section { position: relative; margin-bottom: 16px }
+html:not(.js) #bar { display: none }
+@page { size: 1920px 1080px; margin: 0 }
+@media print {
+  html, body { overflow: visible; height: auto; background: none }
+  #stage { position: static; transform: none; width: auto; height: auto }
+  #stage > section, html.js #stage > section:not(.active) { display: flex !important; position: relative;
+                     break-after: page; page-break-after: always }
+  *, *::before, *::after { animation: none !important; transition: none !important }
+  #bar { display: none }
+}
+</style>
+</head>
+<body>
+<!-- Generated from the Slides artifact project files by build_pages.py. Use ← → / click / swipe; Ctrl+P prints one slide per page. -->
+<main id="stage">
+<section id="cover" class="dark" style="justify-content:space-between">
+<p class="eyebrow fade">Daatan · How the Oracul works</p>
+<div style="display:flex; flex-direction:column; gap:40px; width:1400px">
+<h1 class="rise" style="--i:1">The AI estimate,<br>in plain words</h1>
+<p class="lede rise" style="--i:2; width:1100px">How an article becomes a probability on a forecast page, and how we score the people who wrote it.</p>
+</div>
+<div style="display:flex; gap:48px; align-items:center">
+<div style="width:96px; height:8px; background:#F2B045; border-radius:4px"></div>
+<p class="text fade" style="--i:3">December 2026 · checked against the code on 2026-12-08</p>
+</div>
+</section>
+<section id="inshort" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">In short</p>
+<h2>Four things to remember</h2>
+</div>
+<div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:32px">
+<div class="card rise" style="--i:1">
+<p class="num">01</p>
+<h3>It reads the news</h3>
+<p class="text-lg">For each open forecast, the Oracul reads matching articles and turns them into one probability.</p>
+</div>
+<div class="card rise" style="--i:2">
+<p class="num">02</p>
+<h3>It extracts claims</h3>
+<p class="text-lg">Each claim says which way it pushes the question, how firmly, and what kind of evidence it is.</p>
+</div>
+<div class="card rise" style="--i:3">
+<p class="num">03</p>
+<h3>It averages, never adds</h3>
+<p class="text-lg">Ten articles that say 80% give 80%, the same as one. Fresher, more factual, more on-topic evidence weighs more.</p>
+</div>
+<div class="card rise" style="--i:4">
+<p class="num">04</p>
+<h3>People are scored later</h3>
+<p class="text-lg">Authors and outlets are scored only when a forecast resolves. None of those scores moves the estimate today.</p>
+</div>
+</div>
+</section>
+<section id="part1" class="dark part">
+<p class="part-num rise">01</p>
+<h1 class="rise" style="--i:1">The path</h1>
+<p class="lede rise" style="--i:2">How an article reaches a forecast.</p>
+</section>
+<section id="path" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The path</p>
+<h2>From a news feed to a forecast</h2>
+</div>
+<div style="display:flex; gap:16px">
+<div class="card rise" style="--i:1; flex:1; padding:28px 24px">
+<p class="num">1</p>
+<h3>Discover</h3>
+<p class="text">news-indexer reads RSS feeds, sitemaps and Telegram channels, translates non-English text and embeds every article.</p>
+</div>
+<x-shape kind="arrow-right" style="width:40px; height:24px; align-self:center; background:#8C540A"></x-shape>
+<div class="card rise" style="--i:2; flex:1; padding:28px 24px">
+<p class="num">2</p>
+<h3>Match</h3>
+<p class="text">The five nearest open forecasts at cosine ≥ 0.25. A short post is checked against every open forecast on its topics.</p>
+</div>
+<x-shape kind="arrow-right" style="width:40px; height:24px; align-self:center; background:#8C540A"></x-shape>
+<div class="card rise" style="--i:3; flex:1; padding:28px 24px">
+<p class="num">3</p>
+<h3>Judge</h3>
+<p class="text">A small, fast model rules on each pair: does this article really bear on this question?</p>
+</div>
+<x-shape kind="arrow-right" style="width:40px; height:24px; align-self:center; background:#8C540A"></x-shape>
+<div class="card rise" style="--i:4; flex:1; padding:28px 24px">
+<p class="num">4</p>
+<h3>Read</h3>
+<p class="text">The extractor, a Claude model, reads the article together with the question.</p>
+</div>
+<x-shape kind="arrow-right" style="width:40px; height:24px; align-self:center; background:#8C540A"></x-shape>
+<div class="card rise" style="--i:5; flex:1; padding:28px 24px">
+<p class="num">5</p>
+<h3>Pool</h3>
+<p class="text">The row joins the forecast’s evidence pool, and the whole pool is recomputed.</p>
+</div>
+</div>
+<div style="display:flex; gap:32px">
+<div class="fade" style="--i:6; flex:1; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px">
+<p class="tag">Most pairs stop at step 3</p>
+<p class="text">Only pairs above the judge’s bar are delivered to the Oracul.</p>
+</div>
+<div class="fade" style="--i:7; flex:1; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px">
+<p class="tag">A new forecast looks back once</p>
+<p class="text">The 20 nearest articles from the last 30 days are judged for it, the same way.</p>
+</div>
+<div class="fade" style="--i:8; flex:1; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px">
+<p class="tag">Recompute, not nudge</p>
+<p class="text">Every new row rebuilds the estimate from the whole pool.</p>
+</div>
+</div>
+</section>
+<section id="part2" class="dark part">
+<p class="part-num rise">02</p>
+<h1 class="rise" style="--i:1">What we extract</h1>
+<p class="lede rise" style="--i:2; width:1200px">One call per article and question. If an article matches a second question, it is read again from scratch: every value is relative to the question.</p>
+</section>
+<section id="perclaim" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">What we extract · up to five claims per call</p>
+<h2>What each claim carries</h2>
+</div>
+<div style="display:flex; gap:48px">
+<div class="card-dark rise" style="--i:1; width:520px; gap:20px; justify-content:space-between">
+<p class="eyebrow" style="color:#F2B045">Example</p>
+<p style="font-size:44px; line-height:1.2; font-style:italic; font-family:'Space Grotesk', Arial, sans-serif">“Rebels seized the capital as Assad fled.”</p>
+<p class="text" style="color:#B8C4D4">Question: Assad regime falls?</p>
+<div style="display:flex; flex-direction:column; gap:8px; border-top:2px solid rgba(245,242,234,.14); padding-top:20px">
+<p class="field" style="color:#8FBDF2">stance +1.0</p>
+<p class="text" style="color:#B8C4D4">If true, the event is much more likely.</p>
+</div>
+</div>
+<div style="flex:1; display:grid; grid-template-columns:repeat(2, 1fr); gap:24px">
+<div class="card rise" style="--i:2; gap:8px">
+<p class="field">stance −1…+1</p>
+<p class="text">If this is true, is the event more or less likely? Direction, not tone.</p>
+</div>
+<div class="card rise" style="--i:3; gap:8px">
+<p class="field">certainty 0…1</p>
+<p class="text">How firmly the claim is made, from a hedge to an outright statement.</p>
+</div>
+<div class="card rise" style="--i:4; gap:8px">
+<p class="field">evidence_class</p>
+<p class="text">A reported fact, hedged reporting, opinion, or a cited probability or share.</p>
+</div>
+<div class="card rise" style="--i:5; gap:8px">
+<p class="field">settled + event_date</p>
+<p class="text">Does it report the outcome as already decided, and when did that happen?</p>
+</div>
+<div class="card rise" style="--i:6; gap:8px">
+<p class="field">quote</p>
+<p class="text">The article’s own words behind the claim. The only value copied, not judged.</p>
+</div>
+<div class="card rise" style="--i:7; gap:8px">
+<p class="field">verified</p>
+<p class="text">Independently reported, or only asserted by an interested party?</p>
+</div>
+</div>
+</div>
+</section>
+<section id="perarticle" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">What we extract</p>
+<h2>What each article carries</h2>
+</div>
+<div class="row">
+<div class="card rise" style="--i:1; flex:1; justify-content:space-between; gap:24px">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="field">author_lean</p>
+<p class="text-lg">What the byline author personally expects, −1…+1. Empty when the author only reports facts or relays others.</p>
+</div>
+<p class="tag" style="border-top:2px solid #E2DDD0; padding-top:20px">Used to score the author</p>
+</div>
+<div class="card rise" style="--i:2; flex:1; justify-content:space-between; gap:24px">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="field">fact_signal</p>
+<p class="text-lg">What the reported facts alone imply, with the framing stripped. Kept per claim too.</p>
+</div>
+<p class="tag" style="border-top:2px solid #E2DDD0; padding-top:20px">A guardrail and audits only</p>
+</div>
+<div class="card rise" style="--i:3; flex:1; justify-content:space-between; gap:24px">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="field">event_actors<br>event_target</p>
+<p class="text-lg">Who acts, and on whom, in the main reported fact. With the day, they form an event key.</p>
+</div>
+<p class="tag" style="border-top:2px solid #E2DDD0; padding-top:20px">Used for same-event collapse</p>
+</div>
+</div>
+<div class="fade" style="--i:4; display:flex; gap:32px; align-items:baseline; border-top:2px solid #E2DDD0; padding-top:24px">
+<p class="tag">Kept for later, read by nothing yet</p>
+<p class="mono" style="font-size:24px; color:#4A5163">consensus_view · voice</p>
+</div>
+</section>
+<section id="part3" class="dark part">
+<p class="part-num rise">03</p>
+<h1 class="rise" style="--i:1">The number</h1>
+<p class="lede rise" style="--i:2">How claims become a probability.</p>
+</section>
+<section id="weight" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The number</p>
+<h2>Every article’s vote has a weight</h2>
+</div>
+<div class="fade" style="--i:1; background:#111C2B; border-radius:20px; padding:40px 48px">
+<p class="formula" style="color:#F5F2EA">weight = <span style="color:#8FBDF2">credibility</span> × <span style="color:#8FBDF2">class</span> × <span style="color:#8FBDF2">recency</span> × <span style="color:#F2B045">relevance²</span></p>
+</div>
+<div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:24px">
+<div class="card rise" style="--i:2">
+<h3>Credibility</h3>
+<p class="text">Effectively 1.0 today: an old table nudges five Israeli outlets by a few percent. A track-record version is built and off.</p>
+</div>
+<div class="card rise" style="--i:3">
+<h3>Class</h3>
+<p class="text">From 4.0 for a cited probability down to 0.25 for an opinion. Next slide.</p>
+</div>
+<div class="card rise" style="--i:4">
+<h3>Recency</h3>
+<p class="text">Halves every 7 days, with a floor of 0.02. An undated article gets the floor, not full freshness.</p>
+</div>
+<div class="card rise" style="--i:5">
+<h3>Relevance</h3>
+<p class="text">The judge’s on-topic score, squared, so a marginally relevant article is suppressed hard.</p>
+</div>
+</div>
+<p class="text fade" style="--i:6">Within one article, claims are first averaged by certainty, so one decisive claim is not washed out by hedged side remarks.</p>
+</section>
+<section id="classes" class="light" style="justify-content:space-between; gap:24px">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The number</p>
+<h2>Evidence class weights</h2>
+</div>
+<div style="display:flex; flex-direction:column; gap:20px">
+<div class="keep-row" style="height:440px; display:flex; align-items:flex-end; gap:32px; border-bottom:2px solid #C9C2B2">
+<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:12px">
+<p class="fade" style="--i:1; font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:700; line-height:1.1">4.0</p>
+<div class="bar" style="--i:1; width:200px; height:360px; background:#8C540A; border-radius:12px 12px 0 0"></div>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:12px">
+<p class="fade" style="--i:2; font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:700; line-height:1.1">1.5</p>
+<div class="bar" style="--i:2; width:200px; height:135px; background:#2B62A6; border-radius:12px 12px 0 0"></div>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:12px">
+<p class="fade" style="--i:3; font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:700; line-height:1.1">1.0</p>
+<div class="bar" style="--i:3; width:200px; height:90px; background:#2B62A6; border-radius:12px 12px 0 0"></div>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:12px">
+<p class="fade" style="--i:4; font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:700; line-height:1.1">0.6</p>
+<div class="bar" style="--i:4; width:200px; height:54px; background:#2B62A6; border-radius:12px 12px 0 0"></div>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; align-items:center; gap:12px">
+<p class="fade" style="--i:5; font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:700; line-height:1.1">0.25</p>
+<div class="bar" style="--i:5; width:200px; height:23px; background:#2B62A6; border-radius:8px 8px 0 0"></div>
+</div>
+</div>
+<div class="keep-row" style="display:flex; gap:32px">
+<div style="flex:1; display:flex; flex-direction:column; gap:4px; text-align:center">
+<p class="mono" style="font-size:24px; font-weight:600; color:#111C2B">cited_<wbr>probability</p>
+<p class="text">a named poll, market or model</p>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; gap:4px; text-align:center">
+<p class="mono" style="font-size:24px; font-weight:600; color:#111C2B">cited_<wbr>share</p>
+<p class="text">a vote or poll share</p>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; gap:4px; text-align:center">
+<p class="mono" style="font-size:24px; font-weight:600; color:#111C2B">reported_<wbr>fact</p>
+<p class="text">something that happened</p>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; gap:4px; text-align:center">
+<p class="mono" style="font-size:24px; font-weight:600; color:#111C2B">reporting</p>
+<p class="text">hedged or prospective</p>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; gap:4px; text-align:center">
+<p class="mono" style="font-size:24px; font-weight:600; color:#111C2B">opinion</p>
+<p class="text">a view</p>
+</div>
+</div>
+</div>
+<p class="text">A claim with no class counts its own certainty instead, capped at 0.25.</p>
+</section>
+<section id="average" class="amber" style="justify-content:center; gap:32px">
+<p class="eyebrow">An average, not a total</p>
+<div style="display:flex; align-items:flex-end; gap:64px">
+<p class="huge rise" style="--i:1">80%</p>
+<p class="rise" style="--i:2; font-family:'Space Grotesk', Arial, sans-serif; font-size:44px; font-weight:600; line-height:1.2; width:760px; padding-bottom:24px">Ten articles that each say 80% give 80%, the same as one.</p>
+</div>
+<p class="rise" style="--i:3; font-size:32px; line-height:1.4; color:#111C2B; width:1240px">Votes are averaged in log-odds, by weight. Volume alone never moves the estimate. More agreeing evidence narrows the interval instead, and a single source never gets a band narrower than about 20 points.</p>
+</section>
+<section id="guards" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The number</p>
+<h2>Guards before the average</h2>
+</div>
+<div class="row" style="flex:1; margin-top:8px">
+<div class="card rise" style="--i:1; flex:1; gap:20px">
+<p class="stat">30 days</p>
+<h3>Evidence window</h3>
+<p class="text-lg">Rows dated over 30 days before the question was created, or after its deadline, weigh nothing. Not applied to questions that resolve on one scheduled date.</p>
+</div>
+<div class="card rise" style="--i:2; flex:1; gap:20px">
+<p class="stat">≈2%</p>
+<h3>Same-event collapse</h3>
+<p class="text-lg">Rows with the same (actor, target, day) key count once, with the weight of their strongest member. This touched about 2% of rows; reworded copies still count separately.</p>
+</div>
+<div class="card rise" style="--i:3; flex:1; gap:20px">
+<p class="stat">±0.3</p>
+<h3>Unverified claims</h3>
+<p class="text-lg">A claim only asserted by an interested party has its stance capped at ±0.3 and its certainty at 0.5.</p>
+</div>
+</div>
+</section>
+<section id="valves" class="dark" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The number</p>
+<h2>Two valves</h2>
+</div>
+<div class="row" style="flex:1; margin-top:8px">
+<div class="card-dark rise" style="--i:1; flex:1; gap:24px; padding:40px">
+<p class="tag">Settlement pin</p>
+<p class="big" style="color:#F5F2EA">97% / 3%</p>
+<p class="text-lg">At least two independent articles report the outcome as fact: stance near ±1, certainty ≥ 0.9, a valid date, no opposing settled claim and enough combined weight. An LLM check confirms the fact is this question’s event. Then the estimate is pinned.</p>
+</div>
+<div class="card-dark rise" style="--i:2; flex:1; gap:24px; padding:40px">
+<p class="tag">Abstention</p>
+<p class="big" style="color:#F5F2EA">No number</p>
+<p class="text-lg">If the pool is effectively off-topic, or carries no usable weight, the answer is “insufficient evidence”, not 50%.</p>
+</div>
+</div>
+</section>
+<section id="glide" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The number · time</p>
+<h2>Quiet days count too</h2>
+</div>
+<div style="display:flex; gap:64px; align-items:center">
+<div class="fade" style="--i:1; position:relative; width:880px; height:580px">
+<svg aria-label="Two curves from 50% at the last anchor to the deadline: ‘will X happen by D’ glides down toward 3%, ‘will X still hold at D’ glides up toward 97%" style="position:absolute; left:0; top:0" width="880" height="520" viewBox="0 0 880 520">
+<line x1="40" y1="500" x2="840" y2="500" stroke="#C9C2B2" stroke-width="2"/>
+<line x1="40" y1="260" x2="840" y2="260" stroke="#C9C2B2" stroke-width="2" stroke-dasharray="10 10"/>
+<line x1="840" y1="20" x2="840" y2="500" stroke="#C9C2B2" stroke-width="2"/>
+<path d="M 40 260 L 65 255 L 90 249 L 115 244 L 140 238 L 165 233 L 190 227 L 215 221 L 240 215 L 265 208 L 290 202 L 315 195 L 340 189 L 365 182 L 390 175 L 415 168 L 440 161 L 465 153 L 490 146 L 515 138 L 540 130 L 565 122 L 590 113 L 615 105 L 640 96 L 665 88 L 690 78 L 715 69 L 740 60 L 765 50 L 790 40 L 815 34 L 840 34" fill="none" stroke="#8C540A" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<path d="M 40 260 L 65 265 L 90 271 L 115 276 L 140 282 L 165 287 L 190 293 L 215 299 L 240 305 L 265 312 L 290 318 L 315 325 L 340 331 L 365 338 L 390 345 L 415 352 L 440 359 L 465 367 L 490 374 L 515 382 L 540 390 L 565 398 L 590 407 L 615 415 L 640 424 L 665 432 L 690 442 L 715 451 L 740 460 L 765 470 L 790 480 L 815 486 L 840 486" fill="none" stroke="#2B62A6" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+<circle cx="40" cy="260" r="12" fill="#111C2B"/>
+</svg>
+<p style="position:absolute; left:280px; top:20px; width:360px; font-size:24px; font-weight:600; color:#8C540A">Will X still hold at D?</p>
+<p style="position:absolute; left:280px; top:456px; width:360px; font-size:24px; font-weight:600; color:#2B62A6">Will X happen by D?</p>
+<p style="position:absolute; left:0px; top:192px; width:90px; font-size:24px; font-weight:600; color:#111C2B">50%</p>
+<p style="position:absolute; left:0px; top:536px; width:300px; font-size:24px; color:#626879">last anchor</p>
+<p style="position:absolute; left:640px; top:536px; width:240px; font-size:24px; color:#626879; text-align:right">deadline</p>
+</div>
+<div style="flex:1; display:flex; flex-direction:column; gap:28px">
+<div class="rise" style="--i:2; display:flex; flex-direction:column; gap:8px">
+<p class="formula" style="font-size:40px">P = 1 − (1 − P_last)^c</p>
+<p class="text">c is the share of the remaining time still left since the last anchor. “Still holds at D” questions use P_last^c and drift up.</p>
+</div>
+<p class="text-lg rise" style="--i:3; border-top:2px solid #E2DDD0; padding-top:24px">A daily job re-quotes the number. Published values stay within 3–97%.</p>
+<p class="text-lg rise" style="--i:4">Only open-ended questions glide. One that resolves on a scheduled date, like an election, holds its level.</p>
+<p class="text-lg rise" style="--i:5">New evidence restarts the glide only if it moves the number by 3 points or more.</p>
+</div>
+</div>
+</section>
+<section id="notmove" class="dark" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">The number</p>
+<h2>What does not move the estimate today</h2>
+</div>
+<div style="display:flex; flex-direction:column">
+<div class="rise" style="--i:1; display:flex; gap:48px; align-items:baseline; padding:24px 0; border-top:2px solid rgba(245,242,234,.14)">
+<p style="width:640px; font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; font-weight:600; color:#F5F2EA">Author, outlet and pundit ratings</p>
+<p class="text-lg" style="flex:1">Scored after resolution, never read back into the weights.</p>
+</div>
+<div class="rise" style="--i:2; display:flex; gap:48px; align-items:baseline; padding:24px 0; border-top:2px solid rgba(245,242,234,.14)">
+<p class="field" style="width:640px">credibility</p>
+<p class="text-lg" style="flex:1">Effectively 1.0; an old frozen table nudges five Israeli outlets by a few percent. The track-record version is off.</p>
+</div>
+<div class="rise" style="--i:3; display:flex; gap:48px; align-items:baseline; padding:24px 0; border-top:2px solid rgba(245,242,234,.14)">
+<p class="field" style="width:640px">author_lean</p>
+<p class="text-lg" style="flex:1">Exists only to score the author.</p>
+</div>
+<div class="rise" style="--i:4; display:flex; gap:48px; align-items:baseline; padding:24px 0; border-top:2px solid rgba(245,242,234,.14)">
+<p class="field" style="width:640px">fact_signal</p>
+<p class="text-lg" style="flex:1">Never votes or adds weight, by decision (retro#533). Only a guardrail: a settled claim whose facts point the other way is neutralised.</p>
+</div>
+<div class="rise" style="--i:5; display:flex; gap:48px; align-items:baseline; padding:24px 0; border-top:2px solid rgba(245,242,234,.14); border-bottom:2px solid rgba(245,242,234,.14)">
+<p class="field" style="width:640px">consensus_view · voice</p>
+<p class="text-lg" style="flex:1">Shadow fields, kept for later work.</p>
+</div>
+</div>
+</section>
+<section id="part4" class="dark part">
+<p class="part-num rise">04</p>
+<h1 class="rise" style="--i:1">Scoring people</h1>
+<p class="lede rise" style="--i:2">Authors, outlets, pundits, and the Oracul itself. Only when a forecast resolves.</p>
+</section>
+<section id="resolution" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">Scoring people</p>
+<h2>Scoring starts at resolution</h2>
+</div>
+<div style="display:flex; gap:16px">
+<div class="card rise" style="--i:1; flex:1">
+<p class="num">1</p>
+<h3>A person resolves it</h3>
+<p class="text-lg">An authorized resolver declares the outcome. Void or unresolvable outcomes score nobody.</p>
+</div>
+<x-shape kind="arrow-right" style="width:40px; height:24px; align-self:center; background:#8C540A"></x-shape>
+<div class="card rise" style="--i:2; flex:1">
+<p class="num">2</p>
+<h3>The pool goes to the ledger</h3>
+<p class="text-lg">daatan pushes the forecast’s evidence to the Oracul. Sending it again changes nothing.</p>
+</div>
+<x-shape kind="arrow-right" style="width:40px; height:24px; align-self:center; background:#8C540A"></x-shape>
+<div class="card rise" style="--i:3; flex:1">
+<p class="num">3</p>
+<h3>Three scorecards update</h3>
+<p class="text-lg">Each reads its own signal, by its own rules. Next slide.</p>
+</div>
+</div>
+<div style="display:flex; gap:32px">
+<div class="fade" style="--i:4; flex:1; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px">
+<p class="tag">Outcome cutoff</p>
+<p class="text">With an approved cutoff, readings published after the outcome went public don’t count (daatan#2144). Pundit ratings skip forecasts that have none.</p>
+</div>
+<div class="fade" style="--i:5; flex:1; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px">
+<p class="tag">No clock</p>
+<p class="text">Nothing is scored while a forecast is open, however the estimate moves.</p>
+</div>
+</div>
+</section>
+<section id="scorecards" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">Scoring people</p>
+<h2>Three separate scorecards</h2>
+</div>
+<table class="fade" style="--i:1; font-family:'Inter', Arial, sans-serif; font-size:28px; color:#111C2B">
+<tr><th style="width:22%"></th><th style="width:26%">Sources board</th><th style="width:26%">Pundit ratings</th><th style="width:26%">Credibility shadow</th></tr>
+<tr><td>Shown at</td><td>/leaderboard/sources</td><td>elections site, /pundits</td><td>not shown: a future weight</td></tr>
+<tr><td>Reads</td><td>author_lean</td><td>stance</td><td>stance</td></tr>
+<tr><td>Opinion pieces</td><td>included</td><td>included, certainty ≥ 0.3</td><td>excluded</td></tr>
+<tr><td>Scored with</td><td>Brier, bits vs coin flip, OpenSkill</td><td>Brier, ELO, Glicko-2</td><td>Brier, shrunk to a weight 0.25–2.0</td></tr>
+<tr><td>Moves the estimate</td><td>no</td><td>no</td><td>no, switched off</td></tr>
+</table>
+<p class="text fade" style="--i:2">Both public boards rank by a cautious score, rating minus three times its uncertainty (OpenSkill for sources, Glicko-2 for pundits), and show a row only after 4 resolved forecasts. Pundit ratings cover one tag, israeli-elections-2026, are recalculated daily, and count only forecasts with an approved outcome cutoff.</p>
+</section>
+<section id="versus" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">Scoring people · /leaderboard/versus</p>
+<h2>How the Oracul itself is scored</h2>
+</div>
+<div style="display:grid; grid-template-columns:repeat(4, 1fr); gap:24px">
+<div class="card rise" style="--i:1"><h3>People</h3><p class="text">Daatan’s human forecasters</p></div>
+<div class="card rise" style="--i:2; background:#111C2B; border:1px solid #111C2B"><h3 style="color:#F2B045">Oracul</h3><p class="text" style="color:#B8C4D4">its estimate at each human stake</p></div>
+<div class="card rise" style="--i:3"><h3>Experts</h3><p class="text">each byline’s own lean, averaged over bylines</p></div>
+<div class="card rise" style="--i:4"><h3>Market</h3><p class="text">the linked market’s price at each stake</p></div>
+</div>
+<p class="text-lg fade" style="--i:5; width:1400px; color:#111C2B">Each group is one forecaster per resolved binary forecast, compared by Brier only on forecasts both called, so nobody wins by facing easier questions. Only forecasts with a human stake count.</p>
+<div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:32px">
+<div class="rise" style="--i:6; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px"><p class="stat">20</p><p class="text">shared forecasts before the summary strip ranks</p></div>
+<div class="rise" style="--i:7; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px"><p class="stat">5</p><p class="text">shared forecasts before a pair is shown</p></div>
+<div class="rise" style="--i:8; display:flex; flex-direction:column; gap:8px; border-top:2px solid #E2DDD0; padding-top:24px"><p class="stat">10</p><p class="text">resolved forecasts before the market joins</p></div>
+</div>
+</section>
+<section id="gaps" class="light" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">Honest limits</p>
+<h2>Known gaps</h2>
+</div>
+<div style="display:flex; flex-direction:column">
+<div class="rise" style="--i:1; display:flex; gap:48px; align-items:baseline; padding:22px 0; border-top:2px solid #E2DDD0">
+<p style="width:520px; font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; font-weight:600">Thin data</p>
+<p class="text-lg" style="flex:1">Few bylines have many resolved forecasts yet. One resolution can move a rank a lot.</p>
+</div>
+<div class="rise" style="--i:2; display:flex; gap:48px; align-items:baseline; padding:22px 0; border-top:2px solid #E2DDD0">
+<p style="width:520px; font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; font-weight:600">Sparse author leans</p>
+<p class="text-lg" style="flex:1">About 4% of complete rows carried one on 2026-11-18. Forecasts scored before the re-derivation keep their old leans.</p>
+</div>
+<div class="rise" style="--i:3; display:flex; gap:48px; align-items:baseline; padding:22px 0; border-top:2px solid #E2DDD0">
+<p style="width:520px; font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; font-weight:600">Echo counting</p>
+<p class="text-lg" style="flex:1">Reworded copies of one story still count as several votes. Recorded in system-model §5, tracked in retro#1150.</p>
+</div>
+<div class="rise" style="--i:4; display:flex; gap:48px; align-items:baseline; padding:22px 0; border-top:2px solid #E2DDD0">
+<p style="width:520px; font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; font-weight:600">Author scores ignore certainty</p>
+<p class="text-lg" style="flex:1">A lean becomes a probability by its direction and size only.</p>
+</div>
+<div class="rise" style="--i:5; display:flex; gap:48px; align-items:baseline; padding:22px 0; border-top:2px solid #E2DDD0; border-bottom:2px solid #E2DDD0">
+<p style="width:520px; font-family:'Space Grotesk', Arial, sans-serif; font-size:32px; font-weight:600">Late cutoffs</p>
+<p class="text-lg" style="flex:1">On the sources board a cutoff counts only if it was recorded before resolution. A forecast with no cutoff is scored on all its readings.</p>
+</div>
+</div>
+</section>
+<section id="readnext" class="dark" style="justify-content:space-between">
+<div style="display:flex; flex-direction:column; gap:16px">
+<p class="eyebrow">In Daatan/docs</p>
+<h2>Read next</h2>
+</div>
+<div style="display:grid; grid-template-columns:repeat(2, 1fr); gap:24px">
+<div class="card-dark rise" style="--i:1; gap:8px"><p class="field">ai-estimate.md</p><p class="text">This deck, in prose, with every caveat.</p></div>
+<div class="card-dark rise" style="--i:2; gap:8px"><p class="field">system-model.md</p><p class="text">The design reference: claims §2, pooling §5, time §6, judging authors §7.</p></div>
+<div class="card-dark rise" style="--i:3; gap:8px"><p class="field">funnel-v2.md · funnel.md</p><p class="text">Which articles arrive at all, and every way one drops out.</p></div>
+<div class="card-dark rise" style="--i:4; gap:8px"><p class="field">glossary.md</p><p class="text">One-line definitions of every term in this deck.</p></div>
+<div class="card-dark rise" style="--i:5; gap:8px"><p class="field">models.md · prompts.md</p><p class="text">Which model does what, and the prompts themselves.</p></div>
+<div class="card-dark rise" style="--i:6; gap:8px"><p class="field">planning/credibility-cutover.md</p><p class="text">Turning the track-record credibility weight on.</p></div>
+</div>
+</section>
+</main>
+<div id="bar"><button id="prev" aria-label="Previous slide">←</button><span id="count"></span><button id="next" aria-label="Next slide">→</button></div>
+<script>
+(function () {
+  var root = document.documentElement; root.classList.add('js');
+  var stage = document.getElementById('stage');
+  var slides = Array.prototype.slice.call(stage.children);
+  var count = document.getElementById('count');
+  var cur = 0;
+  // A portrait screen up to 760px wide. Measured here, not with matchMedia: Firefox's MediaQueryList
+  // can still hold the old answer inside the resize event.
+  function phone() { return window.innerWidth <= 760 && window.innerHeight > window.innerWidth; }
+  function reading() { return root.classList.contains('read'); }
+  function fit() {
+    var was = reading(), top = cur;
+    var narrow = phone();
+    if (was && !narrow) {  // leaving reading mode (a phone turned sideways): page to the slide on screen
+      for (var i = 0; i < slides.length; i++) { if (slides[i].getBoundingClientRect().bottom > window.innerHeight / 3) { top = i; break; } }
+    }
+    root.classList.toggle('read', narrow);
+    var s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
+    stage.style.setProperty('--s', s);
+    root.style.setProperty('--z', document.documentElement.clientWidth / 960);
+    if (was !== reading()) show(top, false);
+  }
+  function show(n, push) {
+    n = Math.max(0, Math.min(slides.length - 1, n));
+    if (reading()) { if (push === false && n > 0) slides[n].scrollIntoView(); return; }
+    slides[cur].classList.remove('active');
+    cur = n; slides[cur].classList.add('active');
+    count.textContent = (cur + 1) + ' / ' + slides.length;
+    if (push !== false) history.replaceState(null, '', '#' + (cur + 1));
+  }
+  function fromHash() { var n = parseInt(location.hash.slice(1), 10); return isNaN(n) ? 0 : n - 1; }
+  document.getElementById('prev').onclick = function (e) { e.stopPropagation(); show(cur - 1); };
+  document.getElementById('next').onclick = function (e) { e.stopPropagation(); show(cur + 1); };
+  document.addEventListener('keydown', function (e) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    var k = e.key;
+    if (k === 'ArrowRight' || k === 'PageDown' || k === ' ' || k === 'Enter') { show(cur + 1); e.preventDefault(); }
+    else if (k === 'ArrowLeft' || k === 'PageUp' || k === 'Backspace') { show(cur - 1); e.preventDefault(); }
+    else if (k === 'Home') { show(0); e.preventDefault(); }
+    else if (k === 'End') { show(slides.length - 1); e.preventDefault(); }
+  });
+  document.addEventListener('click', function (e) {
+    if (reading() || e.target.closest('#bar') || window.getSelection().toString()) return;
+    show(e.clientX < window.innerWidth / 3 ? cur - 1 : cur + 1);
+  });
+  var x0 = null;
+  document.addEventListener('touchstart', function (e) { x0 = e.touches[0].clientX; }, { passive: true });
+  document.addEventListener('touchend', function (e) {
+    if (x0 === null || reading()) return; var dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) > 40) show(cur + (dx < 0 ? 1 : -1));
+  });
+  window.addEventListener('hashchange', function () { show(fromHash(), false); });
+  window.addEventListener('resize', fit);
+  fit(); slides[0].classList.add('active'); show(fromHash(), false);
+})();
+</script>
+</body>
+</html>
