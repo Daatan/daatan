@@ -2,20 +2,24 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 // --- Mocking ---
-const { mockAuth, mockPrisma, mockS3Send, mockSharp } = vi.hoisted(() => ({
-  mockAuth: vi.fn(),
-  mockPrisma: {
-    user: {
-      update: vi.fn(),
+// `@/env` captures process.env at import, so the bucket must be set before it loads.
+const { mockAuth, mockPrisma, mockS3Send, mockSharp } = vi.hoisted(() => {
+  process.env.UPLOADS_BUCKET_NAME = 'example-uploads'
+  return {
+    mockAuth: vi.fn(),
+    mockPrisma: {
+      user: {
+        update: vi.fn(),
+      },
     },
-  },
-  mockS3Send: vi.fn(),
-  mockSharp: vi.fn(() => ({
-    resize: vi.fn().mockReturnThis(),
-    webp: vi.fn().mockReturnThis(),
-    toBuffer: vi.fn().mockResolvedValue(Buffer.from('mock-processed-image')),
-  })),
-}))
+    mockS3Send: vi.fn(),
+    mockSharp: vi.fn(() => ({
+      resize: vi.fn().mockReturnThis(),
+      webp: vi.fn().mockReturnThis(),
+      toBuffer: vi.fn().mockResolvedValue(Buffer.from('mock-processed-image')),
+    })),
+  }
+})
 
 vi.mock('@/auth', () => ({ auth: mockAuth }))
 
@@ -63,8 +67,6 @@ describe('POST /api/profile/avatar', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     mockAuth.mockResolvedValue({ user: mockUser })
-    process.env.AWS_ACCOUNT_ID = '123456789012'
-    process.env.APP_ENV = 'staging'
   })
 
   it('returns 401 if not authenticated', async () => {
@@ -102,7 +104,7 @@ describe('POST /api/profile/avatar', () => {
     expect(res.status).toBe(200)
     const data = await res.json()
     expect(data.avatarUrl).toBeDefined()
-    expect(data.avatarUrl).toContain('daatan-uploads-staging-123456789012.s3.eu-central-1.amazonaws.com/avatars/user-1/')
+    expect(data.avatarUrl).toContain('example-uploads.s3.eu-central-1.amazonaws.com/avatars/user-1/')
 
     // Verify sharp was called
     expect(mockSharp).toHaveBeenCalled()

@@ -1,26 +1,13 @@
-import { readFileSync } from 'node:fs'
-import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { GROUNDED_PANEL_MEMBERS, PANEL_MEMBERS, isControlModel, isRosterMember, panelMemberLabel, panelSeriesLabel } from '../roster'
 
-/** `{ region = ..., model = "..." }` entries of `local.panel_bedrock_models`. */
-function grantedBedrockModels(): Set<string> {
-  const tf = readFileSync(path.resolve(__dirname, '../../../../../terraform/bedrock_invoke.tf'), 'utf-8')
-  const granted = new Set<string>()
-  for (const [, region, model] of tf.matchAll(/\{\s*region\s*=\s*("[^"]+"|var\.aws_region)\s*,\s*model\s*=\s*"([^"]+)"\s*\}/g)) {
-    granted.add(`${region === 'var.aws_region' ? 'default' : region.slice(1, -1)}|${model}`)
-  }
-  return granted
-}
-
 describe('roster', () => {
-  // An ungranted member fails AccessDenied on every call and abstains forever, quietly.
-  // No member runs on Bedrock since daatan#2458; this guards a member moving back.
-  it('every Bedrock member is granted in terraform, in the region it is called in', () => {
-    const granted = grantedBedrockModels()
+  // No member runs on Bedrock since daatan#2458, and the app's Bedrock grant went with the
+  // AWS exit (Daatan/platform#76). A Bedrock member would fail AccessDenied on every call
+  // and abstain forever, quietly: moving one back needs a new grant first.
+  it('no member runs on Bedrock', () => {
     const bedrock = [...PANEL_MEMBERS, ...GROUNDED_PANEL_MEMBERS].filter((m) => m.route === 'bedrock')
-
-    for (const m of bedrock) expect(granted).toContain(`${m.region ?? 'default'}|${m.model}`)
+    expect(bedrock).toEqual([])
   })
 
   // Vertex MaaS ids are `publisher/model-maas`; a Gemini id on this route, or a MaaS id

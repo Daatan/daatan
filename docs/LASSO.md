@@ -323,9 +323,9 @@ key. Bedrock Converse has no generic reasoning switch, so every Bedrock member m
 model that doesn't reason (`registry.ts`, `PANEL_PARAMS`); none of them carries the
 hidden-token cost risk.
 
-`terraform/bedrock_invoke.tf` grants the app role `bedrock:InvokeModel`, scoped to the
-model ids the roster named; no member uses it since daatan#2458, and the grants go with
-the AWS account (Daatan/platform#76). The Vertex and Vertex MaaS routes reuse the same
+No member runs on Bedrock since daatan#2458, and the app's `bedrock:InvokeModel` grant
+(`terraform/bedrock_invoke.tf`) was removed with the AWS exit (Daatan/platform#76); a
+Bedrock member would need a new grant first. The Vertex and Vertex MaaS routes reuse the same
 GCP service account as the main LLM chain (daatan#1472). `AiEstimate.model` records the provider's own model id, so
 a member that moves between routes is correctly treated as a *different* member for
 Brier.
@@ -441,7 +441,7 @@ guess afterwards. `Commitment.aiSourceAtCommit` records which; the leaderboard k
 
   It is **scoped to the OpenRouter route.** Bedrock members authenticate with the app's
   IAM role and keep producing — that is the entire reason one exists. Conversely a
-  Bedrock `AccessDeniedException` (e.g. `terraform/bedrock_invoke.tf` not yet applied)
+  Bedrock `AccessDeniedException` (e.g. no grant for that model)
   is a plain per-member abstention and must never disable the OpenRouter members.
 
   Members we cannot authenticate are **not asked, and not recorded as abstentions**: an

@@ -159,12 +159,11 @@ export async function callPanelMember(
  *
  * Uses Converse rather than raw InvokeModel so the request shape is model-agnostic —
  * adding a second Bedrock member should not mean learning another vendor's body
- * format. Converse is authorised by `bedrock:InvokeModel`, which is what
- * terraform/bedrock_invoke.tf grants.
+ * format. Converse is authorised by `bedrock:InvokeModel`. The app has had no such
+ * grant since the AWS exit (Daatan/platform#76), and no member uses this route.
  *
- * Without that policy applied, this throws `AccessDeniedException` — a plain Error, so
- * the member abstains and the other four are unaffected. That is the correct
- * degradation, and it means this code can ship before the Terraform lands.
+ * Without the grant, this throws `AccessDeniedException` — a plain Error, so the
+ * member abstains and the other members are unaffected.
  */
 function bedrockInferenceConfig(p: ModelParams): { maxTokens?: number; temperature?: number } {
   return {

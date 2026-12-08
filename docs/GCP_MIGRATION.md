@@ -381,7 +381,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Images (ECR) | `deploy.yml`, `rollback.yml`, `scripts/cleanup-docker-images.sh` | Not reachable | Artifact Registry. `deploy.yml` pushes every main build to both registries in one push, so the digest is the same in each (Daatan/platform#71) |
 | SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`) | `src/lib/aws/secrets.ts`, read at boot (`src/instrumentation.ts`) and per panel sweep | Logs a warning every 5 min, then falls back to the env value | Put current values in the env secret; later Secret Manager per-secret reads |
 | ~~Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1)~~ | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | — | **Done in daatan#2458:** every member runs on Vertex (three on Vertex MaaS, Gemini on Vertex), so no panel call needs AWS credentials |
-| Avatar uploads (S3) | `src/lib/services/storage.ts` | No credentials | GCS (S3-compatible XML API with HMAC, or `@google-cloud/storage`). The bucket env is not passed to the container today either; see below |
+| Avatar uploads (S3) | `src/lib/services/storage.ts` | No bucket configured | GCS (S3-compatible XML API with HMAC, or `@google-cloud/storage`). The AWS uploads buckets were empty and are removed (Daatan/platform#76); see below |
 | Nova Pro, Sonnet second opinion (via the Oracul) | `src/lib/llm/registry.ts` | Unaffected: it is an HTTPS call to the Oracul | Moves with the Oracul |
 
 **Host scripts:**
@@ -436,7 +436,8 @@ backups, can keep working without long-lived keys during the move:
 
 Not wired up in this change.
 
-**Uploads today.** Neither `UPLOADS_BUCKET_NAME` nor `AWS_ACCOUNT_ID` is in
-`blue-green-deploy.sh`'s `ENV_ARGS` or the compose env, so the S3 driver has no bucket name
-in the running container. Check prod logs for `Uploads bucket is not configured` before
-treating avatar uploads as a feature to migrate.
+**Uploads today.** `UPLOADS_BUCKET_NAME` is not in `blue-green-deploy.sh`'s `ENV_ARGS` or
+the compose env, so the S3 driver has no bucket name in the running container and an
+avatar upload fails with `Uploads bucket is not configured`. The driver no longer derives
+a name from `AWS_ACCOUNT_ID`: the AWS uploads buckets it pointed at held no objects and
+are removed (Daatan/platform#76).

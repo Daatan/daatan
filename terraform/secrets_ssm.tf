@@ -62,9 +62,18 @@ resource "aws_ssm_parameter" "app_secrets" {
 # is created manually (`aws ssm put-parameter`), not by Terraform: a `for_each` here
 # would make both staging's and prod's state try to own the same physical resource.
 #
-# Attached via the read-only role lookup (not aws_iam_role.ec2_role): the managed
-# resource only resolves to whichever state you're applying from, and this policy needs
-# both. See terraform/bedrock_invoke.tf for the same reasoning.
+# Attached via the read-only role lookup below, not aws_iam_role.ec2_role: each backend
+# owns its own `aws_iam_role.ec2_role`, but the managed resource only resolves to
+# whichever state you're applying from, while this policy is applied for both envs.
+# Looking the role up by name grants the environment the config is applied for.
+#
+# NOTE: `var.environment` defaults to "prod". Applying from the staging state without
+# `-var environment=staging` would attach the policy to the *prod* role from the staging
+# state file. Always pass the var explicitly.
+data "aws_iam_role" "app_ec2_role" {
+  name = "daatan-ec2-role-${var.environment}"
+}
+
 resource "aws_iam_role_policy" "app_secrets_read" {
   name = "daatan-app-secrets-read"
   role = data.aws_iam_role.app_ec2_role.id
