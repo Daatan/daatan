@@ -22,24 +22,6 @@ output "production_ssh_command" {
 }
 
 # ====================================================================
-# STAGING INSTANCE OUTPUTS
-# ====================================================================
-output "staging_ec2_public_ip" {
-  description = "Staging EC2 Elastic IP address (staging.daatan.com)"
-  value       = aws_eip.staging.public_ip
-}
-
-output "staging_ec2_instance_id" {
-  description = "Staging EC2 instance ID"
-  value       = aws_instance.staging.id
-}
-
-output "staging_ssh_command" {
-  description = "SSH command to connect to staging EC2 via SSM (preferred) or direct"
-  value       = "aws ssm start-session --target ${aws_instance.staging.id} --document-name AWS-StartInteractiveCommand"
-}
-
-# ====================================================================
 # DATABASE BACKUPS
 # ====================================================================
 output "s3_backup_bucket_production" {
