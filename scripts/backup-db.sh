@@ -102,12 +102,15 @@ PREV_BYTES=${PREV_BYTES:-0}
 # the object the upload completed from the truncated stream. A single-stream upload
 # is limited to 10,000 parts (80 GB at the CLI's 8 MB default); pass --expected-size
 # before the dump gets anywhere near that.
+# gzip -1 (daatan#2495): on a slice of the 2026-12-08 dump it used 55% less CPU than the
+# default -6 for a 28% bigger file. On the GCE VM the dump shares one sustained vCPU with
+# the live site.
 UPLOAD_STARTED=1
 if [ "$DEPLOY_PLATFORM" = gcp ]; then
-  docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" "$DB_NAME" | gzip \
+  docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" "$DB_NAME" | gzip -1 \
     | gcloud storage cp --no-user-output-enabled - "gs://${GCS_BUCKET}/${GCS_INCOMING}"
 else
-  docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" "$DB_NAME" | gzip \
+  docker exec "$DB_CONTAINER" pg_dump -U "$DB_USER" "$DB_NAME" | gzip -1 \
     | aws s3 cp --no-progress - "s3://${S3_BUCKET}/${S3_KEY}"
 fi
 

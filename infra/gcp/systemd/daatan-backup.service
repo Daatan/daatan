@@ -1,5 +1,6 @@
 # Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
-# Mirrors terraform/backup_schedule.tf: backup-db.sh, then verify-backup.sh, on GCS.
+# The 04:00 UTC run of terraform/backup_schedule.tf: backup-db.sh, then verify-backup.sh, on GCS.
+# The 16:00 run is daatan-backup-dump.service, the dump without the restore check (daatan#2495).
 [Unit]
 Description=daatan DB backup to GCS and restore verification
 OnFailure=daatan-job-failed@%n.service
@@ -13,4 +14,11 @@ Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
 # restore 60 s before it (VERIFY_DEADLINE) instead of being killed mid-restore.
 TimeoutStartSec=7200
 Environment=JOB_TIMEOUT=7200
+# daatan#2495: the job shares one sustained vCPU with the live site. A weight a tenth of the
+# containers' default lets the site win whenever both want the CPU; the quota caps what this
+# unit's own processes (gzip, gcloud, the docker client) take. The verify container has its
+# own limits (verify-backup.sh), and the pg_dump backend in daatan-postgres is held back by
+# the pipe once gzip is.
+CPUWeight=10
+CPUQuota=50%
 ExecStart=/usr/bin/bash /home/ubuntu/app/infra/gcp/host-job.sh backup

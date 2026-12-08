@@ -569,7 +569,7 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       # Backup freshness (#1957). The scheduled backups (EventBridge on AWS, the
-      # daatan-backup.timer on the GCE VM) alert on their own failures from the box; this
+      # daatan-backup and daatan-backup-dump timers on the GCE VM) alert on their own failures from the box; this
       # catches the case where no backup lands at all (schedule or timer off, SSM agent
       # down, scripts missing). Backups run at 04:00/16:00 UTC, so a newest object older
       # than 14 h means at least one slot was missed. One alert per stale newest backup
@@ -601,7 +601,7 @@ jobs:
             CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
             CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
             if [ "$PROD_PLATFORM" = gce ]; then
-              WHERE='Check daatan-backup.timer on the VM daatan-prod: systemctl list-timers daatan-backup.timer; journalctl -u daatan-backup.service.'
+              WHERE='Check daatan-backup.timer (04:00) and daatan-backup-dump.timer (16:00) on the VM daatan-prod: systemctl list-timers daatan-backup*; journalctl -u daatan-backup.service -u daatan-backup-dump.service.'
             else
               WHERE='Check the EventBridge schedule daatan-prod-db-backup and the SSM command history.'
             fi

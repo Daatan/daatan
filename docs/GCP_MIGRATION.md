@@ -180,7 +180,8 @@ What else differs from staging:
 
   | Timer | When (UTC) | Runs (`infra/gcp/host-job.sh`) | Mirrors |
   |---|---|---|---|
-  | `daatan-backup.timer` | 04:00, 16:00 | `backup-db.sh`, then `verify-backup.sh` | `terraform/backup_schedule.tf` |
+  | `daatan-backup.timer` | 04:00 | `backup-db.sh`, then `verify-backup.sh` | `terraform/backup_schedule.tf` |
+  | `daatan-backup-dump.timer` | 16:00 | `backup-db.sh` only: no restore check in the day (daatan#2495) | `terraform/backup_schedule.tf` |
   | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` | `terraform/snapshot_strip_schedule.tf` |
   | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` | `terraform/market_sync_schedule.tf` |
   | `daatan-disk-check.timer` | every 15 min | `check-disk-space.sh production` | `watchdog.yml` disk-watchdog, over SSM |
@@ -189,6 +190,19 @@ What else differs from staging:
   - Each job runs as root with `HOME=/home/ubuntu` and `DEPLOY_PLATFORM=gcp`, from private
     copies of the scripts, under the same time limit as its SSM command. market-sync calls
     `https://daatan.com`, which `/etc/hosts` points at the VM, with the cron secret on stdin.
+  - **The backups yield the CPU to the site** (daatan#2495). The VM is an e2-medium: 2 vCPUs,
+    one sustained. The first backups and verifies there (2026-12-07/08, ~35 min each) starved
+    the app: elections and the uptime checks timed out, and app writes hit Prisma transaction
+    timeouts (news-indexer context pushes got 500 and were retried). Most of it fell in the
+    restore check, but the dump alone caused some too. Now:
+    - both backup units run with `CPUWeight=10` (the containers have the default 100) and
+      `CPUQuota=50%`;
+    - the verify container gets `--cpus` `VERIFY_CPUS` (default 0.5), a low `--cpu-shares` and
+      lz4 TOAST compression;
+    - the dump is compressed with `gzip -1`;
+    - the restore check runs only at 04:00.
+
+    The 16:00 dump is still checked for completeness before it becomes the newest backup.
   - A failed job (an error, or the time limit) starts `daatan-job-failed@<unit>`, which posts the
     run's last journal lines to the clean Telegram channel. The backup and strip scripts alert
     too, so a failure there can bring two messages. Without Telegram credentials in `.env` the
@@ -196,8 +210,8 @@ What else differs from staging:
   - **The two checks repeat an alert at most every 6 h** while its condition lasts
     (`ALERT_COOLDOWN_SECONDS`, set by `host-job.sh`), and `daatan-job-failed@` posts at most once
     per unit per 6 h (`JOB_FAILED_COOLDOWN`), so a check that keeps failing every 5 minutes
-    sends one message, not 72. The scheduled backups and strip run 12 h and 24 h apart, so each
-    of their failures still posts; a failed manual re-run within 6 h of an alert goes to the
+    sends one message, not 72. Each backup unit and the strip runs once a day, so each of
+    their failures still posts; a failed manual re-run within 6 h of an alert goes to the
     journal only. An alert Telegram refuses starts no cooldown and fails the run, so
     `daatan-job-failed@` posts it as plain text. On AWS, GitHub started the same checks hours
     apart; here the memory-pressure restart (two `memory-pressure` readings in a row) acts within
@@ -210,22 +224,23 @@ What else differs from staging:
     marker, a deploy leaves them as they are and warns for each one that is off. **Nothing turns
     them on but a person**, in the cutover window (platform#74, W7):
     ```bash
-    sudo systemctl enable --now daatan-backup.timer daatan-market-sync.timer \
-      daatan-disk-check.timer daatan-health-check.timer
+    sudo systemctl enable --now daatan-backup.timer daatan-backup-dump.timer \
+      daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer
     # Only after archive/context-snapshot-sources/ is synced from S3 and compared (docs/DATABASE.md):
     sudo systemctl enable --now daatan-snapshot-strip.timer
     systemctl list-timers 'daatan-*'
     ```
     No timer has `Persistent=`, so enabling one never fires a catch-up run. One run by hand on
-    the live VM: `sudo systemctl start daatan-backup.service`, then
-    `journalctl -u daatan-backup.service`.
+    the live VM: `sudo systemctl start daatan-backup.service` (with the restore check) or
+    `daatan-backup-dump.service` (without), then `journalctl -u <unit>`.
   - **On a rehearsal VM, never start the backup or strip units by hand**: the strip unit always
     runs with `APPLY=1`, and both write to the production bucket. To watch `OnFailure=` work
     there, start `daatan-market-sync.service`: the rehearsal `.env` has no `BOT_RUNNER_SECRET`, so
     it fails before `curl`, and the handler prints its alert to the journal.
   - **Taking production back to AWS after the timers are on:** removing the marker does not stop
-    them. Run `sudo systemctl disable --now daatan-backup.timer daatan-snapshot-strip.timer
-    daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer` first, or deploy
+    them. Run `sudo systemctl disable --now daatan-backup.timer daatan-backup-dump.timer
+    daatan-snapshot-strip.timer daatan-market-sync.timer daatan-disk-check.timer
+    daatan-health-check.timer` first, or deploy
     once more after the marker is gone.
   - Staging has none of these units; `install-host-jobs.sh staging` removes any it finds.
 
