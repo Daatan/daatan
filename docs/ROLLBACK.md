@@ -55,7 +55,7 @@ Version tags follow semver (e.g. `1.7.140`). ECR stores images tagged with the v
 ## Production on GCE (after the cutover)
 
 Once production runs on the GCE VM `daatan-prod` (repository variable `PROD_PLATFORM=gce`,
-Daatan/platform#74), Option A and `/rollback` take a different path. `rollback.yml`'s
+Daatan/platform#74), Option A takes a different path. `rollback.yml`'s
 `rollback-gce` job dispatches `deploy.yml` on the older version's own tag with
 `target=gce-active`, waits for that run, and checks that `daatan.com/api/health` reports the
 version. By hand, the same thing is:
@@ -100,32 +100,13 @@ gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=producti
 
 Total time: ~5–8 minutes.
 
-### Triggering it from Telegram (`/rollback`)
+### No Telegram `/rollback`
 
-The same workflow can be started from Telegram with `/rollback 1.7.x`, handled by
-`POST /api/telegram/rollback`. `/rollback staging 1.7.x` dispatches nothing: it replies
-with the `deploy-gcp.yml --ref v1.7.x` command above (daatan#2463). The same
-bot answers `/status` (versions running on prod and staging) and `/versions`
-(available ECR tags).
-
-**The endpoint fails closed.** It only acts on requests carrying the matching
-`x-telegram-bot-api-secret-token` header, so it is inert unless
-`TELEGRAM_WEBHOOK_SECRET` is set on the app **and** Telegram is configured to send
-that secret. With the var unset, every request is rejected — the secret is the
-only proof a request genuinely came from Telegram; without it a spoofed `chat_id`
-in the body could trigger a production rollback.
-
-One-time setup:
-
-1. Set `TELEGRAM_WEBHOOK_SECRET` to a random value in the app env (prod + staging).
-2. Register the webhook so Telegram sends that secret with every update:
-   ```bash
-   curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
-     -d "url=https://daatan.com/api/telegram/rollback" \
-     -d "secret_token=<TELEGRAM_WEBHOOK_SECRET>"
-   ```
-3. Ensure `TELEGRAM_ROLLBACK_CHAT_IDS` lists the allowed chat IDs and
-   `GH_ROLLBACK_TOKEN` (a PAT with `actions:write`) is set.
+The Telegram `/rollback` and `/versions` commands were removed (daatan#2497): nobody used them.
+Start Option A from the Actions UI or with
+`gh workflow run rollback.yml -R Daatan/daatan -f environment=production -f version=X.Y.Z`.
+The bot's webhook stays for the rating buttons and `/status`; see
+[TELEGRAM_NOTIFICATIONS.md](TELEGRAM_NOTIFICATIONS.md#the-bots-webhook).
 
 ---
 

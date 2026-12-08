@@ -23,7 +23,8 @@ esac
 SECRET_NAME="daatan-env-${SECRET_SUFFIX}"
 
 # Keys that reach real people or outside services: mail, Telegram, web push, search-engine
-# pings, the bot runner, and the GitHub token behind Telegram /rollback.
+# pings, the bot runner, and the GitHub token that Telegram /rollback used (removed in daatan#2497;
+# kept here while the key can still sit in a secret blob).
 REHEARSAL_EMPTY_KEYS=(RESEND_API_KEY TELEGRAM_BOT_TOKEN VAPID_PRIVATE_KEY INDEXNOW_KEY
   GOOGLE_INDEXING_PRIVATE_KEY BOT_RUNNER_SECRET GH_ROLLBACK_TOKEN)
 

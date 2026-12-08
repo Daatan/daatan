@@ -1050,7 +1050,7 @@ Push matched articles for one forecast: `{ predictionId, articles?: [...], trigg
 ## Telegram
 
 ### `POST /api/telegram/rollback` — Telegram webhook
-Handles interactive Telegram commands (`/status`, `/versions`, `/rollback 1.7.x`) that dispatch the GitHub Actions rollback workflow. **Fails closed:** rejects every request unless `TELEGRAM_WEBHOOK_SECRET` is set and the request carries the matching `x-telegram-bot-api-secret-token` header (plus a chat-ID allow-list). See [ROLLBACK.md](./ROLLBACK.md).
+The bot's webhook: the rating-button taps and reply notes (daatan#1223) and `/status` (versions on prod and staging). The `/rollback` and `/versions` commands were removed (daatan#2497). **Fails closed:** rejects every request unless `TELEGRAM_WEBHOOK_SECRET` is set and the request carries the matching `x-telegram-bot-api-secret-token` header; `/status` also needs a chat in `TELEGRAM_ROLLBACK_CHAT_IDS`. See [TELEGRAM_NOTIFICATIONS.md](./TELEGRAM_NOTIFICATIONS.md#the-bots-webhook).
 
 ---
 

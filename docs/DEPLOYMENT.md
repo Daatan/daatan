@@ -549,8 +549,7 @@ latest `main`, because every merge deploys there.
   not reach the VM). Every deploy also starts the `certbot` renewal loop.
 - **Rollback:** `rollback.yml` refuses `environment: staging`. To put staging on an older
   version, dispatch `deploy-gcp.yml` from that version's tag (`v1.94.0` or later; older tags
-  have no `deploy-gcp.yml`). The Telegram `/rollback staging` command dispatches `rollback.yml`,
-  so it fails the same way.
+  have no `deploy-gcp.yml`).
 - **`search-health.yml` checks production.** It used to call staging, so while staging was off
   every hourly run timed out and failed. The Oracul's search providers are shared, so prod reports
   the same credits. A manual run can still pick `target: staging`.
@@ -707,8 +706,7 @@ cutover (repository variable `PROD_PLATFORM=gce`) the AWS box takes a dispatch o
 ### Rollback production
 
 Preferred: the GitHub Actions **Rollback** workflow (Actions → Rollback → Run workflow),
-which redeploys an existing versioned image from ECR, or the Telegram `/rollback` bot that
-triggers the same workflow. See `docs/ROLLBACK.md` for both.
+which redeploys an existing versioned image. See `docs/ROLLBACK.md`.
 
 Tagging an older commit (`git tag vX.Y.Z <commit-sha> && git push origin vX.Y.Z`) also
 works, with two caveats: the tag name must not already exist, and a tag push rebuilds from
@@ -789,7 +787,6 @@ got 401s). An `OPENROUTER_API_KEY` GitHub secret is referenced by no workflow (s
 | Variable                       | Purpose                              |
 |--------------------------------|--------------------------------------|
 | `INDEXNOW_KEY`                 | IndexNow instant indexing (Bing/Yandex) — optional; omit to disable |
-| `TELEGRAM_WEBHOOK_SECRET`      | Shared secret for the Telegram rollback webhook — unset = fail closed |
-| `TELEGRAM_ROLLBACK_CHAT_IDS`   | Comma-separated Telegram chat IDs allowed to issue `/rollback` |
-| `GH_ROLLBACK_TOKEN`            | GitHub PAT with `actions:write` to trigger the Rollback workflow |
+| `TELEGRAM_WEBHOOK_SECRET`      | Shared secret for the Telegram bot webhook — unset = fail closed |
+| `TELEGRAM_ROLLBACK_CHAT_IDS`   | Comma-separated Telegram chat IDs allowed to use `/status` (old name kept) |
 | `TELEGRAM_ADMIN_MAP`           | JSON map of Telegram user id → `User.id` (`{"123":"cuid1"}`) — optional User-link enrichment for the manual number-rating feedback buttons (daatan#1223); voting is open to all channel members, safe to leave unset |

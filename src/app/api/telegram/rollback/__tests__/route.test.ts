@@ -85,7 +85,7 @@ describe('POST /api/telegram/rollback — webhook secret gate', () => {
   })
 })
 
-describe('POST /api/telegram/rollback — /rollback staging (daatan#2463)', () => {
+describe('POST /api/telegram/rollback — commands (daatan#2497: /rollback and /versions removed)', () => {
   let fetchMock: ReturnType<typeof vi.fn>
 
   beforeEach(() => {
@@ -98,26 +98,40 @@ describe('POST /api/telegram/rollback — /rollback staging (daatan#2463)', () =
     vi.unstubAllGlobals()
   })
 
-  it('replies with the deploy-gcp.yml command and dispatches nothing', async () => {
-    const { POST } = await loadRoute()
-    const res = await POST(postWith(SECRET, { message: { chat: { id: 111222 }, text: '/rollback staging 1.94.2' } }))
+  it.each(['/rollback 1.94.2', '/rollback staging 1.94.2', '/versions'])(
+    '%s is an unknown command: one reply pointing at rollback.yml, nothing sent to GitHub',
+    async (text) => {
+      const { POST } = await loadRoute()
+      const res = await POST(postWith(SECRET, { message: { chat: { id: 111222 }, text } }))
 
-    expect(res.status).toBe(200)
+      expect(res.status).toBe(200)
+      const urls = fetchMock.mock.calls.map((c) => c[0] as string)
+      expect(urls.some((u) => new URL(u).hostname === 'api.github.com')).toBe(false)
+      expect(urls).toHaveLength(1)
+      expect(urls[0]).toContain('/sendMessage')
+      const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string)
+      expect(sent.text).toContain('Unknown command')
+      expect(sent.text).toContain('rollback.yml')
+    },
+  )
+
+  it('/status still reads both health endpoints and replies with the versions', async () => {
+    fetchMock.mockImplementation(async (url: string) =>
+      url.endsWith('/api/health')
+        ? new Response(JSON.stringify({ version: url.includes('staging') ? '1.94.22' : '1.94.23' }), { status: 200 })
+        : new Response('{}', { status: 200 }),
+    )
+    vi.stubEnv('NEXTAUTH_URL', 'https://daatan.com')
+    vi.stubEnv('STAGING_URL', 'https://staging.daatan.com')
+    const { POST } = await loadRoute()
+    await POST(postWith(SECRET, { message: { chat: { id: 111222 }, text: '/status' } }))
+
     const urls = fetchMock.mock.calls.map((c) => c[0] as string)
-    expect(urls.some((u) => new URL(u).hostname === 'api.github.com')).toBe(false)
-    expect(urls).toHaveLength(1)
-    expect(urls[0]).toContain('/sendMessage')
-    const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string)
-    expect(sent.text).toContain('deploy-gcp.yml')
-    expect(sent.text).toContain('--ref v1.94.2')
-  })
-
-  it('still rejects a malformed staging version before replying with the command', async () => {
-    const { POST } = await loadRoute()
-    await POST(postWith(SECRET, { message: { chat: { id: 111222 }, text: '/rollback staging latest' } }))
-
-    expect(fetchMock).toHaveBeenCalledTimes(1)
-    const sent = JSON.parse(fetchMock.mock.calls[0][1].body as string)
-    expect(sent.text).toContain('Invalid version format')
+    expect(urls.filter((u) => u.endsWith('/api/health'))).toHaveLength(2)
+    const replies = fetchMock.mock.calls
+      .filter((c) => (c[0] as string).includes('/sendMessage'))
+      .map((c) => JSON.parse(c[1].body as string).text as string)
+    expect(replies.at(-1)).toContain('1.94.23')
+    expect(replies.at(-1)).toContain('1.94.22')
   })
 })
