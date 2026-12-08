@@ -7,22 +7,16 @@
  */
 
 import { randomBytes } from 'crypto'
-import { Resend } from 'resend'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { getAppName, getAppUrl, getNoreplyEmail } from '@/lib/branding'
+import { getResend, sendEmail } from '@/lib/services/resend'
 
 const log = createLogger('auth-email')
 
 // APP_ENV, not NEXT_PUBLIC_ENV: staging runs the same promoted Docker image as
 // production, so this must read the runtime instance var — see src/env.ts.
 const isStaging  = process.env.APP_ENV === 'staging'
-
-let _resend: Resend | null = null
-function getResend(): Resend | null {
-  if (!process.env.RESEND_API_KEY) return null
-  return (_resend ??= new Resend(process.env.RESEND_API_KEY))
-}
 
 // ---------------------------------------------------------------------------
 // Token helpers
@@ -87,22 +81,17 @@ export async function sendVerificationEmail(to: string, token: string): Promise<
   const link    = `${getAppUrl()}/api/auth/verify-email?token=${token}&email=${encodeURIComponent(to)}`
   const subject = isStaging ? '[staging] Verify your email' : 'Verify your email'
 
-  try {
-    await client.emails.send({
-      from: getNoreplyEmail(),
-      to,
-      subject,
-      html: buildAuthEmail({
-        title:      'Verify your email address',
-        message:    `Click the button below to verify your email and activate your ${getAppName()} account. This link expires in 24 hours.`,
-        buttonText: 'Verify email',
-        link,
-      }),
-    })
-    log.debug({ to }, 'Verification email sent')
-  } catch (err) {
-    log.error({ err, to }, 'Failed to send verification email')
-  }
+  await sendEmail(client, {
+    from: getNoreplyEmail(),
+    to,
+    subject,
+    html: buildAuthEmail({
+      title:      'Verify your email address',
+      message:    `Click the button below to verify your email and activate your ${getAppName()} account. This link expires in 24 hours.`,
+      buttonText: 'Verify email',
+      link,
+    }),
+  }, log, 'verification email')
 }
 
 export async function sendPasswordResetEmail(to: string, token: string): Promise<void> {
@@ -115,22 +104,17 @@ export async function sendPasswordResetEmail(to: string, token: string): Promise
   const link    = `${getAppUrl()}/auth/reset-password?token=${token}&email=${encodeURIComponent(to)}`
   const subject = isStaging ? '[staging] Reset your password' : 'Reset your password'
 
-  try {
-    await client.emails.send({
-      from: getNoreplyEmail(),
-      to,
-      subject,
-      html: buildAuthEmail({
-        title:      'Reset your password',
-        message:    'Click the button below to set a new password. This link expires in 1 hour. If you did not request a password reset, you can safely ignore this email.',
-        buttonText: 'Reset password',
-        link,
-      }),
-    })
-    log.debug({ to }, 'Password reset email sent')
-  } catch (err) {
-    log.error({ err, to }, 'Failed to send password reset email')
-  }
+  await sendEmail(client, {
+    from: getNoreplyEmail(),
+    to,
+    subject,
+    html: buildAuthEmail({
+      title:      'Reset your password',
+      message:    'Click the button below to set a new password. This link expires in 1 hour. If you did not request a password reset, you can safely ignore this email.',
+      buttonText: 'Reset password',
+      link,
+    }),
+  }, log, 'password reset email')
 }
 
 // ---------------------------------------------------------------------------

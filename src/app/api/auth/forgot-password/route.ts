@@ -23,8 +23,8 @@ export async function POST(req: NextRequest) {
     }
 
     const token = await createVerificationToken(email, 'reset', 60 * 60 * 1000) // 1h
+    // Logs Resend's answer itself, without the address (daatan#2499).
     await sendPasswordResetEmail(email, token)
-    log.info({ email }, 'Password reset email sent')
 
     return NextResponse.json({ ok: true })
   } catch (err) {
