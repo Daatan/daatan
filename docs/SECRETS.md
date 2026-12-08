@@ -322,7 +322,7 @@ Then redeploy so the container is recreated:
 
 **A `docker restart` alone does not apply the new value:** `blue-green-deploy.sh` starts the app with `docker run -e KEY=value …` (no `env_file`), and a restart keeps the container's original environment — running `./scripts/fetch-secrets.sh` first only refreshes `~/app/.env` on disk. Only a redeploy (which recreates the container) picks it up. On the GCE VMs this includes `OPENROUTER_API_KEY` and `ORACLE_API_KEY`: the SSM parameters that rotated live on AWS are not read there (see the note at the top).
 
-For the shared `ORACLE_API_KEY` specifically, every copy must hold the same value: `daatan-env-prod` and `daatan-env-staging` (what daatan reads on GCE), the Oracul's own env (the GCE VM `oracul` reads the Google secret `oracul-env`), and the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY`, which retro's `duel_report.py` and daatan on AWS read (#1578).
+For the shared `ORACLE_API_KEY` specifically, every copy must hold the same value: `daatan-env-prod` and `daatan-env-staging` (what daatan reads on GCE), the Oracul's own env (on the live Oracul, the GCE VM `oracul`), and the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY`, which retro's `duel_report.py` and daatan on AWS read (#1578).
 
 ---
 

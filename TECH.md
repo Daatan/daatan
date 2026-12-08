@@ -376,7 +376,7 @@ tests/
 > **Production runs on the GCE VM `daatan-prod` since 2026-12-07** (Daatan/platform#74), staging
 > on `daatan-staging` since 2026-12-04. The prod EC2 instance below is stopped and kept for
 > rollback; the EventBridge backup, strip and market-sync schedules are `DISABLED` in Terraform
-> since the cutover, replaced by systemd timers on the VM (`infra/gcp/systemd/`,
+> since the cutover; their GCE counterparts are systemd timers on the VM (`infra/gcp/systemd/`,
 > [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md)). This AWS section is not yet rewritten
 > (daatan#2503).
 
@@ -504,7 +504,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the prod EC2 host (skipped once `PROD_PLATFORM=gce`; the VM's `daatan-disk-check` / `daatan-health-check` timers do it, `docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
 | `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
-| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger is the VM's `daatan-market-sync.timer` (:47) since the 2026-12-07 cutover; the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) is `DISABLED`; this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
+| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger on the GCE VM is `daatan-market-sync.timer` (:47; a person turns it on, `docs/GCP_MIGRATION.md`); the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) is `DISABLED` since the 2026-12-07 cutover; this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `oracle-jev-watchdog.yml` | hourly :12 (GitHub runs it every 3–7 h) | Telegram alert when the Oracul's Jev calls start failing (#1792) |
 | `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |

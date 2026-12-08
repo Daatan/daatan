@@ -243,8 +243,10 @@ What else differs from staging:
     systemctl list-timers 'daatan-*'
     ```
     No timer has `Persistent=`, so enabling one never fires a catch-up run. One run by hand on
-    the live VM: `sudo systemctl start daatan-backup.service` (with the restore check) or
-    `daatan-backup-dump.service` (without), then `journalctl -u <unit>`.
+    the live VM: `sudo systemctl start daatan-backup-dump.service` (the dump alone, as
+    `backup.yml` prescribes), then `journalctl -u <unit>` and look for `Uploaded gs://…` after the
+    start (`BACKUP_SKIPPED` exits 0). `daatan-backup.service` adds the restore check, the heavier
+    option: it slows the site for about half an hour (daatan#2495).
   - **On a rehearsal VM, never start the backup or strip units by hand**: the strip unit always
     runs with `APPLY=1`, and both write to the production bucket. To watch `OnFailure=` work
     there, start `daatan-market-sync.service`: the rehearsal `.env` has no `BOT_RUNNER_SECRET`, so

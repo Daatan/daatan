@@ -262,7 +262,7 @@ before the first strip or restore on GCE. The daily run there is `daatan-snapsho
 (10:00 UTC, the same `APPLY=1 STRIP_NOTIFY=1` run): it is installed off and turned on only after
 that sync (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
 
-**It runs daily on prod** at 10:00 UTC, midway between the 04:00 and 16:00 backups. On the AWS
+**On prod it is scheduled daily** at 10:00 UTC, midway between the 04:00 and 16:00 backups. On the AWS
 box that was `terraform/snapshot_strip_schedule.tf` (EventBridge Scheduler → SSM, since v1.93.5),
 `DISABLED` since the 2026-12-07 cutover; on the GCE VM it is `daatan-snapshot-strip.timer`, on only
 once the archive sync above is done (`docs/GCP_MIGRATION.md`). The SSM-specific notes below

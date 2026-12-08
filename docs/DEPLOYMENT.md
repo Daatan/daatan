@@ -694,7 +694,7 @@ VM (below) only the 04:00 backup is (daatan#2495).
   04:00 and 16:00. The strip writes to `archive/context-snapshot-sources/` in this bucket. The
   lifecycle rule doesn't touch that prefix; only `backups/` objects expire. Runbook: `docs/DATABASE.md`
   "Stripping superseded snapshot pools".
-- **Run one now:** on EC2, `gh workflow run backup.yml -R Daatan/daatan`. On GCE that only checks; take one on the VM with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'` (the dump alone; `daatan-backup.service` adds the restore check, which daatan#2495 keeps out of the daytime). Either is a production action.
+- **Run one now:** on EC2, `gh workflow run backup.yml -R Daatan/daatan`. On GCE that only checks; take one on the VM with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'` (the dump alone, about 9 min; prescribed by `backup.yml`). `daatan-backup.service` is the heavier option: its restore check slows the site for about half an hour (daatan#2495). Either is a production action. To confirm it worked, look in `journalctl -u daatan-backup-dump.service` for `Uploaded gs://daatan-prod-backups-654644841675/backups/<ts>.sql.gz` timestamped after the start: a run that finds another backup holding the lock prints `BACKUP_SKIPPED` and exits 0 (`scripts/backup-db.sh`), and a green `backup.yml` only means some backup is under 13 h old.
 - **Checking the schedule:** on the GCE VM, `systemctl list-timers 'daatan-*'` and
   `journalctl -u daatan-backup.service` (or `daatan-backup-dump.service`), and the newest
   `backups/` objects in GCS. AWS era: the 04:00/16:00 objects in S3 and the SSM command history
@@ -722,7 +722,7 @@ VM (below) only the 04:00 backup is (daatan#2495).
     failed run alerts from its `OnFailure=` unit. Both run with a low CPU weight and quota, the
     verify container with its own CPU cap (`VERIFY_CPUS`, default 0.5). The timers are installed
     off and are turned on by hand in the cutover window (`docs/GCP_MIGRATION.md`, "Scheduled host
-    jobs"); production's backup timers have run since the 2026-12-07 cutover.
+    jobs"); on production they take the backups described at the top of this section.
 
 ---
 
