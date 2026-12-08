@@ -260,48 +260,19 @@ locals {
   #     FastAPI) + bayes.daatan.com (BayesOracle) + the truthmachine.service
   #     batch pipeline. daatan calls it via ORACLE_URL in the forecast path
   #     (oracleSearch / getOracleForecast), so it is a load-bearing dependency.
-  #   - No CloudWatch agent installed (see cwagent_instances below).
+  #   - No CloudWatch agent installed, so no disk/memory/swap alarms.
   oracle_instance_id = "i-00ac444b94c5ff9b2"
 
-  # All instances that get default-EC2-metric alarms (CPU, status check).
+  # All instances that get default-EC2-metric alarms (CPU, auto-recover). The AWS staging
+  # box and its CWAgent disk/memory/swap alarms went with Daatan/platform#76.
   monitored_instances = {
-    staging = aws_instance.staging.id
-    oracle  = local.oracle_instance_id
-  }
-
-  # Only these run the CloudWatch agent, so only these publish
-  # disk_used_percent / mem_used_percent / swap_used_percent. The Oracle
-  # box has no agent — give it one before adding disk/mem/swap alarms for it.
-  cwagent_instances = {
-    staging = aws_instance.staging.id
+    oracle = local.oracle_instance_id
   }
 }
 
 # --------------------------------------------------------------------
-# EC2 status checks — staging + oracle
+# EC2 status check — oracle
 # --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "staging_ec2_status_check" {
-  alarm_name          = "staging-ec2-status-check-failed"
-  alarm_description   = "Staging EC2 instance status check failed — instance may be unreachable"
-  metric_name         = "StatusCheckFailed"
-  namespace           = "AWS/EC2"
-  statistic           = "Maximum"
-  period              = 60
-  evaluation_periods  = 2
-  threshold           = 1
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  # notBreaching (oracle uses breaching): staging is normally off (#2089),
-  # and a stopped instance publishes no StatusCheckFailed datapoints —
-  # "breaching" would page at every stop and clear at every start.
-  treat_missing_data = "notBreaching"
-  alarm_actions      = [aws_sns_topic.infra_alerts.arn]
-  ok_actions         = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = aws_instance.staging.id
-  }
-}
-
 resource "aws_cloudwatch_metric_alarm" "oracle_ec2_status_check" {
   alarm_name          = "oracle-ec2-status-check-failed"
   alarm_description   = "Oracle (retro/TruthMachine) EC2 status check failed — instance may be unreachable"
@@ -363,95 +334,9 @@ resource "aws_cloudwatch_metric_alarm" "ec2_cpu_high" {
   evaluation_periods  = 3
   threshold           = 85
   comparison_operator = "GreaterThanOrEqualToThreshold"
-  # Staging is normally off (#2089). With "missing", every wake would send an OK
-  # notification (INSUFFICIENT_DATA -> OK). Oracle keeps "missing".
-  treat_missing_data = each.key == "staging" ? "notBreaching" : "missing"
-  alarm_actions      = [aws_sns_topic.infra_alerts.arn]
-  ok_actions         = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = each.value
-  }
-}
-
-# --------------------------------------------------------------------
-# Memory high — staging (CWAgent). Average / period 60 / 5 evals / > 85.
-# --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "staging_memory_high" {
-  alarm_name          = "daatan-staging-memory-high"
-  alarm_description   = "Staging memory usage > 85%"
-  metric_name         = "mem_used_percent"
-  namespace           = "CWAgent"
-  statistic           = "Average"
-  period              = 60
-  evaluation_periods  = 5
-  datapoints_to_alarm = 3
-  threshold           = 85
-  comparison_operator = "GreaterThanThreshold"
+  treat_missing_data  = "missing"
   alarm_actions       = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = aws_instance.staging.id
-  }
-}
-
-# --------------------------------------------------------------------
-# Disk high — staging (CWAgent). Root volume usage >= 85%.
-# Dimensions must match exactly what the agent publishes, or the alarm
-# sits in INSUFFICIENT_DATA forever: path=/, device=nvme0n1p1, fstype=ext4.
-# --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "ec2_disk_high" {
-  for_each = local.cwagent_instances
-
-  alarm_name          = "${each.key}-ec2-disk-high"
-  alarm_description   = "${each.key} root disk usage >= 85%"
-  metric_name         = "disk_used_percent"
-  namespace           = "CWAgent"
-  statistic           = "Average"
-  period              = 300
-  evaluation_periods  = 1
-  threshold           = 85
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  # Staging is normally off (#2089). With "missing", every wake would send an OK
-  # notification (INSUFFICIENT_DATA -> OK). Oracle keeps "missing".
-  treat_missing_data = each.key == "staging" ? "notBreaching" : "missing"
-  alarm_actions      = [aws_sns_topic.infra_alerts.arn]
-  ok_actions         = [aws_sns_topic.infra_alerts.arn]
-
-  dimensions = {
-    InstanceId = each.value
-    path       = "/"
-    device     = "nvme0n1p1"
-    fstype     = "ext4"
-  }
-}
-
-# --------------------------------------------------------------------
-# Swap high — staging (CWAgent), a 2 GB t3.small.
-#
-# Threshold 50%, not 25% (#1808): swap_used_percent only ratchets up — pages
-# swapped out during a brief spike stay there until a restart even after RAM
-# frees up, so 25% fired on prod with RAM at ~35% and paged on noise (backup
-# verification restoring into the live DB, 10-03 and 10-06). Live memory
-# pressure is daatan-*-memory-high's job; this one catches swap filling up.
-# --------------------------------------------------------------------
-resource "aws_cloudwatch_metric_alarm" "ec2_swap_high" {
-  for_each = local.cwagent_instances
-
-  alarm_name          = "${each.key}-ec2-swap-high"
-  alarm_description   = "${each.key} swap usage >= 50% — swap filling up"
-  metric_name         = "swap_used_percent"
-  namespace           = "CWAgent"
-  statistic           = "Average"
-  period              = 300
-  evaluation_periods  = 3
-  threshold           = 50
-  comparison_operator = "GreaterThanOrEqualToThreshold"
-  # Staging is normally off (#2089). With "missing", every wake would send an OK
-  # notification (INSUFFICIENT_DATA -> OK). Oracle keeps "missing".
-  treat_missing_data = each.key == "staging" ? "notBreaching" : "missing"
-  alarm_actions      = [aws_sns_topic.infra_alerts.arn]
-  ok_actions         = [aws_sns_topic.infra_alerts.arn]
+  ok_actions          = [aws_sns_topic.infra_alerts.arn]
 
   dimensions = {
     InstanceId = each.value

@@ -4,7 +4,7 @@ Flat, single-environment layout: one set of `.tf` files, two backends (`backend-
 `backend-staging.hcl`), variable overrides via `-var="environment=..."`. See `TECH.md` for
 the full directory listing and the standard init/plan/apply commands.
 
-## Before any `apply` touching `aws_instance.production` or `aws_instance.staging` — run the guardrail first
+## Before any `apply` touching `aws_instance.production` — run the guardrail first
 
 ```bash
 terraform/scripts/check-no-replace.sh
@@ -23,10 +23,9 @@ carried `daatan-key`. A routine `plan` came back `2 to add, 0 to change, 2 to de
 **both** production and staging. Only `lifecycle.prevent_destroy` (already set on both
 instances) stood between that plan and an outage — do not rely on catching this by eye.
 
-`check-no-replace.sh` runs `terraform plan -target=aws_instance.production
--target=aws_instance.staging` against the prod backend (both instances are applied from
-the prod state — see the comment on `aws_instance.staging` in `ec2.tf`) and fails loudly,
-naming the affected instance(s), if the plan would replace either one. A pure in-place
+`check-no-replace.sh` runs `terraform plan -target=aws_instance.production` against the
+prod backend and fails loudly if the plan would replace it. (The AWS staging instance,
+which shared the prod state, was removed in Daatan/platform#76.) A pure in-place
 change (e.g. a tag update) still passes. No changes still passes. It does not run `apply`
 and does not touch any other resource.
 
@@ -50,7 +49,7 @@ terraform init -reconfigure -backend-config=backend-staging.hcl
 terraform plan  -var="environment=staging" -target=<resource>
 terraform apply -var="environment=staging" -target=<resource>
 
-# Production — and ANY apply that could touch aws_instance.production/aws_instance.staging
+# Production — and ANY apply that could touch aws_instance.production
 terraform/scripts/check-no-replace.sh   # <-- run this first
 terraform init -reconfigure -backend-config=backend-prod.hcl
 terraform plan  -var="environment=prod" -target=<resource>

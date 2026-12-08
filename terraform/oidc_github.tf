@@ -106,7 +106,6 @@ resource "aws_iam_role_policy" "github_actions_ssm" {
         Resource = [
           "arn:aws:ssm:eu-central-1::document/AWS-RunShellScript",
           aws_instance.production.arn,
-          aws_instance.staging.arn,
           # oracle-jev-watchdog.yml reads the Oracul box's logs
           "arn:aws:ec2:eu-central-1:${data.aws_caller_identity.current.account_id}:instance/${var.oracle_instance_id}",
         ]
@@ -127,16 +126,9 @@ resource "aws_iam_role_policy" "github_actions_ssm" {
           "ec2:DescribeInstances"
         ]
         Resource = "*"
-      },
-      {
-        # deploy.yml / rollback.yml / staging-up.yml wake staging, which is normally
-        # off (#2089). Start only, staging only — prod is never started/stopped
-        # from CI. The box stops itself, through `shutdown` over SSM.
-        Sid      = "WakeStaging"
-        Effect   = "Allow"
-        Action   = ["ec2:StartInstances"]
-        Resource = aws_instance.staging.arn
       }
+      # WakeStaging (ec2:StartInstances on the AWS staging box) went with that box
+      # (Daatan/platform#76); staging-up.yml wakes the GCE VM.
     ]
   })
 }

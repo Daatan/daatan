@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # check-no-replace.sh — pre-apply guardrail against silent EC2 instance replacement.
 #
-# Background (daatan#1194): `key_name` on aws_instance.production / aws_instance.staging
+# Background (daatan#1194): `key_name` on aws_instance.production
 # is an IMMUTABLE EC2 attribute (terraform/ec2.tf). terraform/*.tfvars files are
 # gitignored — a local-only drift (a stale WIP edit, an abandoned key-rotation attempt,
 # a typo) never goes through PR review or CI, and sits silent until someone runs
@@ -14,10 +14,10 @@
 # aws_instance.production and aws_instance.staging. See the full incident writeup in
 # https://github.com/Daatan/daatan/issues/1194
 #
-# Both aws_instance.production and aws_instance.staging are applied from the PROD
-# Terraform state (see the comment on aws_instance.staging in terraform/ec2.tf) — this
-# script always plans against the prod backend/tfvars, matching the documented Gate-1
-# procedure in terraform/README.md. It does not apply anything; it only inspects a plan.
+# aws_instance.production is applied from the PROD Terraform state (the AWS staging
+# instance that shared it was removed in Daatan/platform#76) — this script always plans
+# against the prod backend/tfvars, matching the documented Gate-1 procedure in
+# terraform/README.md. It does not apply anything; it only inspects a plan.
 #
 # Usage:
 #   terraform/scripts/check-no-replace.sh              # run the real guardrail
@@ -174,9 +174,8 @@ fi
 if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
   cat <<'EOF'
 check-no-replace.sh — pre-apply guardrail against silent EC2 instance replacement
-(daatan#1194). Plans aws_instance.production + aws_instance.staging against the
-prod backend and fails loudly if either would be replaced (destroyed + recreated)
-rather than updated in place.
+(daatan#1194). Plans aws_instance.production against the prod backend and fails
+loudly if it would be replaced (destroyed + recreated) rather than updated in place.
 
 Usage:
   terraform/scripts/check-no-replace.sh              run the real guardrail
@@ -186,9 +185,8 @@ EOF
 fi
 
 # ---------------------------------------------------------------------------
-# Real run: plan against the prod backend (both instances live in that state,
-# see terraform/ec2.tf), targeted at just the two EC2 resources, and inspect
-# the output before anyone is allowed to apply it.
+# Real run: plan against the prod backend, targeted at just the production EC2
+# resource, and inspect the output before anyone is allowed to apply it.
 # ---------------------------------------------------------------------------
 command -v terraform >/dev/null 2>&1 || {
   echo -e "${RED}ERROR${NC}: terraform is not on PATH." >&2
@@ -207,14 +205,13 @@ if ! terraform init -input=false -no-color -backend-config=backend-prod.hcl > "$
   exit 1
 fi
 
-echo "Planning aws_instance.production + aws_instance.staging against the prod backend..."
+echo "Planning aws_instance.production against the prod backend..."
 set +e
 terraform plan \
   -input=false \
   -no-color \
   -var="environment=prod" \
   -target=aws_instance.production \
-  -target=aws_instance.staging \
   -detailed-exitcode \
   > "$PLAN_OUT" 2>&1
 PLAN_EXIT=$?

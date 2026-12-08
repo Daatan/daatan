@@ -560,17 +560,17 @@ build — the standalone runner is the only place this bites.
 > On Google Cloud (Daatan/platform#71, #74): staging has been the GCE VM `daatan-staging` since
 > 2026-12-04 and production the GCE VM `daatan-prod` since 2026-12-07, both reached over IAP +
 > OS Login. How they deploy and the full list of AWS dependencies are in
-> [GCP_MIGRATION.md](./GCP_MIGRATION.md). The EC2 table below is the AWS era: both boxes are
-> stopped, and the prod box is kept for an EC2 rollback.
+> [GCP_MIGRATION.md](./GCP_MIGRATION.md). The EC2 table below is the AWS era: the prod box is
+> stopped and kept for an EC2 rollback; the staging box is destroyed.
 
 ### EC2 Instances
 
 | Role        | Instance ID             | IP               | Tag                   | IAM Role                    |
 |-------------|-------------------------|------------------|-----------------------|-----------------------------|
 | Production (stopped since 2026-12-08, kept for rollback) | `i-04ea44d4243d35624`   | `3.126.238.216`  | `Environment=prod`    | `daatan-ec2-role-prod`      |
-| Staging (retired, no deploys) | `i-0406d237ca5d92cdf` | — | `Environment=staging` | `daatan-ec2-role-staging` |
+| Staging (destroyed with its EIP, Daatan/platform#76) | `i-0406d237ca5d92cdf` | — | `Environment=staging` | `daatan-ec2-role-staging` |
 
-- **Access**: AWS SSM only — port 22 is closed on both instances
+- **Access**: AWS SSM only — port 22 is closed
 - **SSL**: Each instance has its own Let's Encrypt certificate via `certbot/dns-route53`. The GCE
   VMs renew over HTTP-01 through nginx's `/.well-known/acme-challenge/` instead
   (`docker-compose.prod.gcp.yml`).
