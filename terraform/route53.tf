@@ -174,3 +174,33 @@ resource "aws_route53_record" "mail_from_spf" {
   records = ["v=spf1 include:amazonses.com ~all"]
 }
 
+# Resend: verifies daatan.com as a sending domain for the app's email (daatan#2499). Values come
+# from Resend's dashboard (domain daatan.com, region eu-west-1, in the Resend team that owns the
+# prod RESEND_API_KEY); they are public. Receiving is OFF in Resend, so its apex MX is deliberately
+# NOT added: the apex MX above stays SES inbound. Mirrored in Daatan/platform gcp/dns.tf.
+resource "aws_route53_record" "resend_dkim" {
+  zone_id = data.aws_route53_zone.main.zone_id
+  name    = "resend._domainkey.${var.domain_name}"
+  type    = "TXT"
+  ttl     = 300
+  records = ["p=MIGfMA0GCSqGSIb3DQEBAQUAA4GNADCBiQKBgQCvyaZhu1qyXEIFizihFjfussFtGl2n28ywGQTv12qtZeKFzU+ZS1ZwoKoSlR71czdWvVbqNgDXQ8rJJodoxOozOGbBNQJSoQb9QnyLiiM11Sb0wxdlhmv5+T+DhK/5DHK/kY7ol0iZzzKy9ttcgAHS6M10k0m0zqwWtnIBwPvTHQIDAQAB"]
+}
+
+# Resend's Return-Path (bounce) subdomain, `send` (the default Custom Return-Path).
+resource "aws_route53_record" "resend_send" {
+  zone_id = data.aws_route53_zone.main.zone_id
+  name    = "send.${var.domain_name}"
+  type    = "CNAME"
+  ttl     = 300
+  records = ["send.forge.rmta.net"]
+}
+
+# Resend's second sending-path record for region eu-west-1.
+resource "aws_route53_record" "resend_rsend" {
+  zone_id = data.aws_route53_zone.main.zone_id
+  name    = "rsend.${var.domain_name}"
+  type    = "CNAME"
+  ttl     = 300
+  records = ["rsend-euw1.forge.rmta.net"]
+}
+
