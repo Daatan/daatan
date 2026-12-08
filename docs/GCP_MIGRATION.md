@@ -208,7 +208,9 @@ What else differs from staging:
     timeouts (news-indexer context pushes got 500 and were retried). Most of it fell in the
     restore check, but the dump alone caused some too. Now:
     - both backup units run with `CPUWeight=10` (the containers have the default 100) and
-      `CPUQuota=50%`;
+      `CPUQuota=50%`, and so does `daatan-snapshot-strip.service` (daatan#2509: unlimited, its
+      2026-12-08 run took 50 min and 36.5 min of CPU, with elections DB timeouts throughout;
+      its UPDATE phase runs inside daatan-postgres, which the unit's limits don't reach);
     - the verify container gets `--cpus` `VERIFY_CPUS` (default 0.5), a low `--cpu-shares` and
       lz4 TOAST compression;
     - the dump is compressed with `gzip -1`;

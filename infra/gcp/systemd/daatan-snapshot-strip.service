@@ -10,4 +10,10 @@ Environment=HOME=/home/ubuntu
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
 # The SSM limit on AWS.
 TimeoutStartSec=10800
+# As in daatan-backup.service (daatan#2495, daatan#2509). Unlimited, the 2026-12-08 run took
+# 50 min and 36.5 min of this unit's CPU (gzip, gcloud, the docker client), and elections hit DB
+# timeouts throughout. The archive COPY in daatan-postgres is held back by the pipe once gzip
+# is; the strip UPDATE runs in daatan-postgres only, so these limits do not reach it.
+CPUWeight=10
+CPUQuota=50%
 ExecStart=/usr/bin/bash /home/ubuntu/app/infra/gcp/host-job.sh strip
