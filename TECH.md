@@ -443,18 +443,18 @@ Terraform state is stored in S3 (`daatan-terraform-state`) and uses DynamoDB for
 ```bash
 cd terraform
 
-# Staging
-terraform init -backend-config=backend-staging.hcl
-terraform plan  -var="environment=staging"
-terraform apply -var="environment=staging"
+# Staging — always name the resource; never a blanket apply
+terraform init -reconfigure -backend-config=backend-staging.hcl
+terraform plan  -var="environment=staging" -target=<resource>
+terraform apply -var="environment=staging" -target=<resource>
 
 # Production — run terraform/scripts/check-no-replace.sh first, see terraform/README.md
-terraform init -backend-config=backend-prod.hcl
-terraform plan  -var="environment=prod"
-terraform apply -var="environment=prod"
+terraform init -reconfigure -backend-config=backend-prod.hcl
+terraform plan  -var="environment=prod" -target=<resource>
+terraform apply -var="environment=prod" -target=<resource>
 ```
 
-**Note:** both instances have `lifecycle { ignore_changes = [ami, user_data]; prevent_destroy = true }` to prevent accidental recreation. Prefer `-target=<resource>` applies over a blanket `apply` (e.g. the staging scheduler resources are applied by name — see the header of `terraform/staging_schedule.tf`).
+**Note:** both instances have `lifecycle { ignore_changes = [ami, user_data]; prevent_destroy = true }` to prevent accidental recreation. Never run a blanket `apply`: always `-target=<resource>`, and read the whole plan, not just the resource count (e.g. the staging scheduler resources are applied by name — see the header of `terraform/staging_schedule.tf`). `var.environment` defaults to `"prod"`, so omitting `-var` from a staging run writes prod resources from the staging state (`docs/SECRETS.md`, "Adding a secret"). This directory holds the AWS stacks; the Google Cloud side is in Daatan/platform (`gcp/`, state in GCS).
 
 **Before any apply touching `aws_instance.production`/`aws_instance.staging`:** run
 `terraform/scripts/check-no-replace.sh`, which fails loudly if the plan would replace

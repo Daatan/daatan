@@ -45,16 +45,16 @@ tfvars happen to be on disk at that moment.
 ```bash
 cd terraform
 
-# Staging
-terraform init -backend-config=backend-staging.hcl
-terraform plan  -var="environment=staging"
-terraform apply -var="environment=staging"
+# Staging — always name the resource; never a blanket apply
+terraform init -reconfigure -backend-config=backend-staging.hcl
+terraform plan  -var="environment=staging" -target=<resource>
+terraform apply -var="environment=staging" -target=<resource>
 
 # Production — and ANY apply that could touch aws_instance.production/aws_instance.staging
 terraform/scripts/check-no-replace.sh   # <-- run this first
-terraform init -backend-config=backend-prod.hcl
-terraform plan  -var="environment=prod"
-terraform apply -var="environment=prod"
+terraform init -reconfigure -backend-config=backend-prod.hcl
+terraform plan  -var="environment=prod" -target=<resource>
+terraform apply -var="environment=prod" -target=<resource>
 ```
 
 In practice, never run a blanket `apply`: add `-target=<resource>` to both `plan` and `apply`

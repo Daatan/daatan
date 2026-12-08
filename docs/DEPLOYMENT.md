@@ -2,13 +2,21 @@
 
 ## Overview
 
-Daatan uses a blue-green deployment strategy on two dedicated AWS EC2 instances —
-one for **production** and one for **staging**. Docker images are stored in Amazon ECR.
-All server access goes through AWS SSM (no open SSH port).
+Daatan uses a blue-green deployment strategy on two Google Compute Engine VMs (project
+`daatan`, zone `europe-west3-a`) — `daatan-prod` for **production** (since 2026-12-07,
+Daatan/platform#74) and `daatan-staging` for **staging** (since 2026-12-04). Images are pushed
+to Artifact Registry (`europe-west3-docker.pkg.dev/daatan/daatan`) and, in the same push, to
+Amazon ECR. Server access is IAP + OS Login (`gcloud compute ssh <vm> --project daatan --zone
+europe-west3-a --tunnel-through-iap`); there is no SSM on the VMs. How a GCE deploy runs is in
+[`GCP_MIGRATION.md`](./GCP_MIGRATION.md).
 
 ```
-GitHub → CI/CD (GitHub Actions) → ECR → EC2 via SSM → Blue-green swap → Health check
+GitHub → CI/CD (GitHub Actions) → Artifact Registry → VM via IAP (gce-deploy) → Blue-green swap → Health check
 ```
+
+> **AWS era.** Until the cutover, production was the EC2 box `i-04ea44d4243d35624`, deployed
+> over SSM from ECR. That box is stopped and kept for rollback; the sections below that
+> describe SSM, ECR or the EC2 host are marked where they apply only to it.
 
 ---
 
@@ -17,10 +25,11 @@ GitHub → CI/CD (GitHub Actions) → ECR → EC2 via SSM → Blue-green swap �
 | Environment | URL                        | Trigger              | Image tag         | Server                  |
 |-------------|----------------------------|----------------------|-------------------|-------------------------|
 | Staging     | https://staging.daatan.com | Push to `main`       | this run's digest | GCE VM `daatan-staging` |
-| Production  | https://daatan.com         | Git tag `v*`         | digest of `X.Y.Z`, built on `main` (never rebuilt) | EC2 `i-04ea44d4243d35624` |
+| Production  | https://daatan.com         | Git tag `v*`         | digest of `X.Y.Z`, built on `main` (never rebuilt) | GCE VM `daatan-prod` |
 
 Each environment has its own server, Postgres container, nginx, and SSL certificate. Staging
-moved to Google Compute Engine (Daatan/platform#71); how it deploys is in
+moved to Google Compute Engine on 2026-12-04 (Daatan/platform#71) and production on 2026-12-07
+(Daatan/platform#74, repo variable `PROD_PLATFORM=gce`); how they deploy is in
 [`GCP_MIGRATION.md`](./GCP_MIGRATION.md).
 
 ---
@@ -39,7 +48,7 @@ git push -u origin feat/my-feature
 ### 2. Open and merge a PR
 
 Create a PR targeting `main`. When merged:
-- CI builds **two** Docker images in parallel with the tests and pushes them to ECR as `sha-<commit>`; once the tests pass, `deploy-staging` adds `X.Y.Z` and `staging-latest`:
+- CI builds **two** Docker images in parallel with the tests and pushes them to ECR and Artifact Registry as `sha-<commit>`; once the tests pass, `deploy-staging` adds `X.Y.Z` and `staging-latest`:
   - the production-slim app image
   - the full-node_modules migrations image (same tags with a `-migrations` suffix)
 - The staging environment is updated automatically, pulling the images **by digest**
@@ -61,8 +70,10 @@ git push origin vX.Y.Z
 The tag push does **not** rebuild anything, re-run the tests (they passed on `main`, #1990) or redeploy staging. Instead:
 1. `resolve-release` waits for this commit's `main` run to finish `Deploy to Staging`
    successfully (up to 30 min)
-2. `deploy-production` checks that ECR's `X.Y.Z` / `X.Y.Z-migrations` are the images built
-   from this commit (`sha-<commit>` digests), pulls those digests and runs the full blue-green deploy on production
+2. `deploy-production-gce` (with `PROD_PLATFORM=gce`, i.e. since 2026-12-07) checks that
+   Artifact Registry's `X.Y.Z` app and migrations images are the ones built from this commit
+   (`sha-<short>` digests) and runs the full blue-green deploy on the VM `daatan-prod`. On the
+   AWS box, `deploy-production` did the same against ECR's `X.Y.Z` / `X.Y.Z-migrations`.
 
 So tag a `main` commit whose staging deploy succeeded — normally the current HEAD. A commit
 whose `main` build was cancelled by a newer merge was never on staging and cannot be released.
@@ -104,7 +115,8 @@ lint ────────┤
 unit-test* ──┼──► build ──┬──► build-app-image ────────┬──► deploy-staging   (push to main)
 integration ─┘ (Build &   └──► build-migrations-image ─┘
                 Test)
-                  build ─────► resolve-release ──► deploy-production   (tag push v*)
+                  build ─────► resolve-release ──┬──► deploy-production-gce   (tag push v*; PROD_PLATFORM=gce)
+                                                 └──► deploy-production       (AWS box: tag push only without PROD_PLATFORM=gce)
 
 unit-test*  = `unit-test` on PRs (related tests only, scripts/run-related-tests.sh)
               or `unit-test-full` on push/tag (full suite, 4 shards)
@@ -178,7 +190,26 @@ always names an image whose tests passed.
    current `main` HEAD instead. Does not touch staging itself, so releases work while staging
    is off. Needs no AWS credentials.
 
+### `deploy-production-gce` job ("Deploy to Production (GCE)", `environment: production`)
+
+With `PROD_PLATFORM=gce` this is the production deploy. It runs on a `v*` tag push, or on a
+dispatch with `target` `gce-standby` / `gce-rehearsal` / `gce-active` on the version's own tag
+(`--ref vX.Y.Z`). See `.github/workflows/deploy.yml` and `docs/GCP_MIGRATION.md`, "Which workflow
+run deploys what".
+
+1. Refuse unless the run is on `refs/tags/vX.Y.Z` and `package.json` at that commit says `X.Y.Z`;
+   decide the VM mode this run expects (`infra/gcp/prod-deploy-gate.sh`).
+2. Authenticate to Google Cloud (workload identity), check that `daatan-prod` is running, and read
+   its mode over IAP.
+3. Look up the Artifact Registry digests of `sha-<short>` and `X.Y.Z` (app and migrations); they
+   must be equal, i.e. the tested image built from this very commit.
+4. Deploy through `.github/actions/gce-deploy` (`infra/gcp/deploy-on-vm.sh` on the VM), with
+   downgrade refusal on a tag push and none on a dispatch.
+
 ### `deploy-production` job (`environment: production`)
+
+> **AWS box only.** With `PROD_PLATFORM=gce` this job does not run on a tag push; a dispatch
+> reaches it only with `target: ec2` and `confirm: EC2-ROLLBACK`.
 
 1. **Tag only:** read the live version again and refuse a downgrade (`scripts/refuse-downgrade.sh`).
    The job waits for the `deploy-production` concurrency slot. On 2026-11-24 `v1.84.0` waited behind
@@ -399,18 +430,26 @@ unreachable) dumps first:
   (daatan#2434) would trip on a dump that was fine.
 - **Cost:** the status check is one short container run (seconds). The dump itself only
   happens on migration deploys; on prod it took about 9.5 min in v1.66.38 and grows with
-  the DB. It runs inside the 25 min wait in `.github/actions/ssm-deploy`. If a deploy
-  ever outlasts that wait, the run reports failure while the host keeps going: check
+  the DB. On the AWS box it ran inside the 25 min wait in `.github/actions/ssm-deploy`; if a
+  deploy outlasted that wait, the run reported failure while the host kept going: check
   the SSM command's own result, and if it succeeded add the skipped `release-X.Y.Z` ECR
-  tags by hand (see the "Mark images as released" step in `deploy.yml`).
+  tags by hand (see the "Mark images as released" step in `deploy.yml`). On the GCE VMs the
+  same dump runs inside the `gce-deploy` session (`infra/gcp/deploy-on-vm.sh`).
 
-These are separate from, and do not replace, the twice-daily S3 backups (see
-[DB backups (S3)](#db-backups-s3)).
+These are separate from, and do not replace, the twice-daily backups (on GCE, the VM's
+timers write them to GCS; see [DB backups (S3)](#db-backups-s3)).
 
 **Restoring** (writes made between the dump and the restore are lost; prefer a forward
-fix or a hand-written down-migration when the data is intact). Over SSM on the host,
-production names shown (staging: `daatan-app-staging`, `daatan-postgres-staging`,
-DB `daatan_staging`):
+fix or a hand-written down-migration when the data is intact). On the host, production names
+shown (staging: `daatan-app-staging`, `daatan-postgres-staging`, DB `daatan_staging`). On the
+GCE VMs that is an IAP session (`gcloud compute ssh daatan-prod --project daatan --zone
+europe-west3-a --tunnel-through-iap`), as root in `/home/ubuntu/app`.
+
+> **Read the whole procedure before the first command.** The site is down from `docker stop`
+> on, and the database is gone after `DROP DATABASE`, until the matching version is back. On
+> GCE the way back is the GCE Rollback below, which could not be tried before the cutover
+> (`docs/ROLLBACK.md`, "Production on GCE"). The ECR block under it is for the AWS box only:
+> the GCE VM has no AWS credentials and cannot pull from ECR.
 
 ```bash
 cd ~/app && ls -lt backups/pre-migrate/            # pick the dump taken before the bad deploy
@@ -422,10 +461,18 @@ gunzip -c "$DUMP" | docker exec -i daatan-postgres psql -U daatan -d daatan -v O
 docker exec daatan-postgres psql -U daatan -d daatan -c "SELECT count(*) FROM users"
 ```
 
-Then bring back the version that matches the restored schema. **First re-point the local
-migrations tag at that version** — the Rollback workflow does not pull a migrations image,
-so its Phase 5 would run the newer `daatan-migrations:latest` and re-apply the very
-migrations you just rolled back (the dump's `_prisma_migrations` doesn't list them):
+Then bring back the version that matches the restored schema.
+
+- **GCE (production and staging today):** run the **Rollback** workflow for `X.Y.Z`
+  (`docs/ROLLBACK.md`). Its `rollback-gce` job deploys `X.Y.Z` from its own tag, and
+  `deploy-on-vm.sh` pulls that version's migrations image by digest and tags it
+  `daatan-migrations:latest` before Phase 5 (`infra/gcp/deploy-on-vm.sh`), so there is no
+  manual re-tag. For staging, `rollback.yml` refuses; dispatch `deploy-gcp.yml --ref vX.Y.Z`
+  instead (`docs/ROLLBACK.md`, Option A).
+- **AWS box only** (`PROD_PLATFORM` not `gce`): **first re-point the local migrations tag at
+  that version** — the AWS Rollback path does not pull a migrations image, so its Phase 5 would
+  run the newer `daatan-migrations:latest` and re-apply the very migrations you just rolled back
+  (the dump's `_prisma_migrations` doesn't list them):
 
 ```bash
 ECR=272007598366.dkr.ecr.eu-central-1.amazonaws.com
@@ -434,11 +481,11 @@ docker pull $ECR/daatan-app:release-X.Y.Z-migrations     # the version you are r
 docker tag  $ECR/daatan-app:release-X.Y.Z-migrations daatan-migrations:latest
 ```
 
-(Staging: pull `X.Y.Z-migrations` — `release-` tags exist only for prod releases — and tag
-it `daatan-migrations:staging-latest`.)
+(AWS-era staging: pull `X.Y.Z-migrations` — `release-` tags exist only for prod releases — and
+tag it `daatan-migrations:staging-latest`.)
 
-then run the **Rollback** workflow for `X.Y.Z` (`docs/ROLLBACK.md`); its Phase 4b/5 find
-the schema up to date. If a collation-sensitive index looks wrong afterwards, see
+then run the **Rollback** workflow for `X.Y.Z` (`docs/ROLLBACK.md`). On either path, Phase 4b/5
+then find the schema up to date. If a collation-sensitive index looks wrong afterwards, see
 `docs/DATABASE_COLLATION.md`.
 
 ---
@@ -449,6 +496,12 @@ the schema up to date. If a collation-sensitive index looks wrong afterwards, se
 
 - Registry: `272007598366.dkr.ecr.eu-central-1.amazonaws.com`
 - Repository: `daatan-app`
+
+`deploy.yml` pushes every `main` build to Artifact Registry as well, in the same push
+(`docs/GCP_MIGRATION.md`, "AWS dependencies"): `europe-west3-docker.pkg.dev/daatan/daatan`
+(`AR_REPO` in `deploy.yml`), repositories `daatan-app` and `daatan-migrations`. The GCE VMs pull
+from there; the migrations image is `daatan-migrations:X.Y.Z` / `sha-<commit>` rather than an
+`-migrations` suffix. The table below gives the ECR names.
 
 ### Image Tags
 
@@ -504,19 +557,23 @@ build — the standalone runner is the only place this bites.
 
 ## Infrastructure
 
-> Moving to Google Cloud (Daatan/platform#71): staging deploys to a GCE VM on every merge, and
-> how that works and the full list of AWS dependencies are in [GCP_MIGRATION.md](./GCP_MIGRATION.md).
-> Everything below describes the AWS setup, which production still runs on.
+> On Google Cloud (Daatan/platform#71, #74): staging has been the GCE VM `daatan-staging` since
+> 2026-12-04 and production the GCE VM `daatan-prod` since 2026-12-07, both reached over IAP +
+> OS Login. How they deploy and the full list of AWS dependencies are in
+> [GCP_MIGRATION.md](./GCP_MIGRATION.md). The EC2 table below is the AWS era: both boxes are
+> stopped, and the prod box is kept for an EC2 rollback.
 
 ### EC2 Instances
 
 | Role        | Instance ID             | IP               | Tag                   | IAM Role                    |
 |-------------|-------------------------|------------------|-----------------------|-----------------------------|
-| Production  | `i-04ea44d4243d35624`   | `3.126.238.216`  | `Environment=prod`    | `daatan-ec2-role-prod`      |
+| Production (stopped since 2026-12-08, kept for rollback) | `i-04ea44d4243d35624`   | `3.126.238.216`  | `Environment=prod`    | `daatan-ec2-role-prod`      |
 | Staging (retired, no deploys) | `i-0406d237ca5d92cdf` | — | `Environment=staging` | `daatan-ec2-role-staging` |
 
 - **Access**: AWS SSM only — port 22 is closed on both instances
-- **SSL**: Each instance has its own Let's Encrypt certificate via `certbot/dns-route53`
+- **SSL**: Each instance has its own Let's Encrypt certificate via `certbot/dns-route53`. The GCE
+  VMs renew over HTTP-01 through nginx's `/.well-known/acme-challenge/` instead
+  (`docker-compose.prod.gcp.yml`).
 
 ### Staging is normally off
 
@@ -559,13 +616,21 @@ latest `main`, because every merge deploys there.
 
 ### DB backups (S3)
 
+> **Production backs up on the GCE VM since the 2026-12-07 cutover.** The systemd timers
+> `daatan-backup.timer` (04:00 UTC, backup + restore check) and `daatan-backup-dump.timer`
+> (16:00 UTC, dump only) write to `gs://daatan-prod-backups-654644841675` ("On the GCE VM"
+> below, and `docs/GCP_MIGRATION.md`, "Scheduled host jobs"); `backup.yml` only checks their
+> freshness. The S3 bucket, the EventBridge schedule (now `DISABLED` in
+> `terraform/backup_schedule.tf`) and the SSM paths described first are the AWS era, kept for an
+> EC2 rollback.
+
 The prod database is dumped twice a day, at **04:00 and 16:00 UTC** (RPO ≤ 12 h), to
 `s3://daatan-db-backups-272007598366/backups/<UTC timestamp>.sql.gz`; the newest 60 are
 kept, and every backup is restore-verified in a throwaway, memory-capped container. On the GCE
 VM (below) only the 04:00 backup is (daatan#2495).
 
-- **Primary trigger: EventBridge Scheduler → SSM Run Command** (`terraform/backup_schedule.tf`,
-  schedule `daatan-prod-db-backup`, #1957). It runs `scripts/backup-db.sh` and then
+- **AWS-era trigger: EventBridge Scheduler → SSM Run Command** (`terraform/backup_schedule.tf`,
+  schedule `daatan-prod-db-backup`, #1957; `DISABLED` since the cutover). It runs `scripts/backup-db.sh` and then
   `scripts/verify-backup.sh` from `~/app/scripts` on the prod box. Those copies are shipped
   by `deploy-production` (`DEPLOY_FILES` in `deploy.yml`), so a change to either script
   reaches the scheduled run only with the next `v*` release. GitHub's cron fired 4–5 h late
@@ -622,14 +687,18 @@ VM (below) only the 04:00 backup is (daatan#2495).
   Object Lock on a bucket is permanent; the retention rule itself can be changed or removed.
   Staging's bucket is not locked. No cross-region copy (B2/B3 not chosen).
 - **The lock has one more user.** The daily snapshot-pool strip at 10:00 UTC
-  (`terraform/snapshot_strip_schedule.tf`, daatan#2434) takes the same lock, and so do its
+  (`terraform/snapshot_strip_schedule.tf`, daatan#2434; on the GCE VM the
+  `daatan-snapshot-strip.timer`, enabled only once the S3 archive is synced to GCS,
+  `docs/GCP_MIGRATION.md`) takes the same lock, and so do its
   manual runs. A backup that fires during one skips its slot, so start manual runs well clear of
   04:00 and 16:00. The strip writes to `archive/context-snapshot-sources/` in this bucket. The
   lifecycle rule doesn't touch that prefix; only `backups/` objects expire. Runbook: `docs/DATABASE.md`
   "Stripping superseded snapshot pools".
-- **Run one now:** on EC2, `gh workflow run backup.yml -R Daatan/daatan`. On GCE that only checks; take one on the VM with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'`.
-- **Checking the schedule:** the 04:00/16:00 objects in S3 and the SSM command history for
-  comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's
+- **Run one now:** on EC2, `gh workflow run backup.yml -R Daatan/daatan`. On GCE that only checks; take one on the VM with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'` (the dump alone; `daatan-backup.service` adds the restore check, which daatan#2495 keeps out of the daytime). Either is a production action.
+- **Checking the schedule:** on the GCE VM, `systemctl list-timers 'daatan-*'` and
+  `journalctl -u daatan-backup.service` (or `daatan-backup-dump.service`), and the newest
+  `backups/` objects in GCS. AWS era: the 04:00/16:00 objects in S3 and the SSM command history
+  for comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's
   14 h freshness alert (`scripts/check-backup-freshness.sh`: S3, and also GCS once
   `PROD_PLATFORM=gce`).
 - **On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74).** Both scripts, and the snapshot
@@ -651,17 +720,24 @@ VM (below) only the 04:00 backup is (daatan#2495).
     backup alone at 16:00 (daatan#2495: a daytime restore check starved the site), through
     `infra/gcp/host-job.sh` with the same environment and time limit as the SSM command, and a
     failed run alerts from its `OnFailure=` unit. Both run with a low CPU weight and quota, the
-    verify container with its own CPU cap (`VERIFY_CPUS`, default 0.5). The timers are off until the cutover window
-    turns them on (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
+    verify container with its own CPU cap (`VERIFY_CPUS`, default 0.5). The timers are installed
+    off and are turned on by hand in the cutover window (`docs/GCP_MIGRATION.md`, "Scheduled host
+    jobs"); production's backup timers have run since the 2026-12-07 cutover.
 
 ---
 
 ## Secrets Bootstrap (`fetch-secrets.sh`)
 
-Runtime environment variables are stored in AWS Secrets Manager as two
-bundles — `daatan-env-prod` and `daatan-env-staging`, each holding a full
-`.env` blob. They are pulled onto the instance at deploy time by
-`scripts/fetch-secrets.sh` (called from `scripts/blue-green-deploy.sh`).
+Runtime environment variables are stored as two bundles — `daatan-env-prod` and
+`daatan-env-staging`, each holding a full `.env` blob. They are pulled onto the instance at
+deploy time by `scripts/fetch-secrets.sh` (called from `scripts/blue-green-deploy.sh`).
+
+> **On the GCE VMs (both environments today) the bundles come from Google Secret Manager**,
+> project `daatan`: with `DEPLOY_PLATFORM=gcp`, `fetch-secrets.sh` writes the latest version to
+> `.env` byte for byte, reads `daatan-env-prod` only on the VM holding `/etc/daatan/gce-live`, and
+> **fails the deploy** if the read fails — the silent fall-back below is the AWS path only. The
+> AWS Secrets Manager copies were what the EC2 boxes read; the update flow is in
+> [docs/SECRETS.md](./SECRETS.md), "Updating a Secret".
 
 **Deploy-env → Secrets Manager name mapping (load-bearing alias):**
 
@@ -691,10 +767,10 @@ SECRET_NAME="daatan-env-${SECRET_SUFFIX}"
 ```
 
 See [SECRETS.md](../SECRETS.md) for the full list of variables carried
-in the bundles, the update flow, and rotation runbooks. A few secrets are
+in the bundles, the update flow, and rotation runbooks. On the AWS boxes a few secrets were
 instead read at runtime from SSM SecureStrings (`OPENROUTER_API_KEY` per env,
-`ORACLE_API_KEY` shared), with the bundle value as fallback — see
-[docs/SECRETS.md](./SECRETS.md).
+`ORACLE_API_KEY` shared), with the bundle value as fallback; the GCE VMs cannot read SSM and
+use the bundle value — see [docs/SECRETS.md](./SECRETS.md).
 
 ---
 
@@ -706,10 +782,14 @@ Go to **Actions → CI/CD Pipeline → Run workflow**, select `staging`.
 
 ### Manual production deploy (workflow dispatch)
 
-Go to **Actions → CI/CD Pipeline → Run workflow**, select `production`, enter the
-version tag (e.g. `v1.30.9`). `target` stays `ec2` (the AWS box). The `gce-*` targets deploy to
-the GCE VM `daatan-prod` and run only on the version's own tag (`--ref vX.Y.Z`); after the
-cutover (repository variable `PROD_PLATFORM=gce`) the AWS box takes a dispatch only with
+Production is the GCE VM `daatan-prod` (`PROD_PLATFORM=gce`): dispatch on the version's own
+tag with `target: gce-active`:
+
+```bash
+gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-active
+```
+
+The AWS box (`target: ec2`, the input's default) takes a dispatch only with
 `confirm: EC2-ROLLBACK`. See `docs/GCP_MIGRATION.md`, "Which workflow run deploys what".
 
 ### Rollback production
@@ -717,9 +797,12 @@ cutover (repository variable `PROD_PLATFORM=gce`) the AWS box takes a dispatch o
 Preferred: the GitHub Actions **Rollback** workflow (Actions → Rollback → Run workflow),
 which redeploys an existing versioned image. See `docs/ROLLBACK.md`.
 
-Tagging an older commit (`git tag vX.Y.Z <commit-sha> && git push origin vX.Y.Z`) also
-works, with two caveats: the tag name must not already exist, and a tag push rebuilds from
-that commit and runs `deploy-staging` first — so staging is rolled back to it too.
+Tagging an older commit is **not** a rollback path. A tag push never rebuilds: it deploys the
+image already built on `main` for that commit, and only if the tag equals `package.json`'s
+version at that commit. It refuses a version lower than the live one
+(`scripts/refuse-downgrade.sh`; an equal version passes, so re-running the live tag restores
+it), and it never deploys staging. Deliberate downgrades go through the Rollback workflow or a
+manual production dispatch, which are not checked for a downgrade.
 
 ### Restarting the app on prod — do NOT force-recreate
 
@@ -736,10 +819,18 @@ It recreates the container in-place under live load and can spike CPU/memory —
 
 ### View live logs
 
-Over SSM (the `/ssm` skill in Claude Code, or `aws ssm send-command`):
-`docker logs daatan-app --tail 100`. For a quick health check, `curl -s https://daatan.com/api/health`.
+On the VM over IAP:
+`gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo docker logs daatan-app --tail 100'`
+(`docker logs` keeps working beside the `gcplogs` driver: Docker's dual logging). The stopped AWS
+box was reached over SSM. For a quick health check, `curl -s https://daatan.com/api/health`.
 
 ### Logs that survive a deploy (CloudWatch)
+
+> **On the GCE VMs the containers log to Google Cloud Logging** through the `gcplogs` driver, as
+> the VM's service account (`scripts/blue-green-deploy.sh`, `docker-compose.prod.gcp.yml`; app
+> lines carry the container's first name, `…-new`: `docs/GCP_MIGRATION.md`). CloudWatch
+> `/daatan/prod/containers` stopped receiving at the 2026-12-07 cutover; what follows is the
+> AWS era.
 
 `docker logs` belongs to the container, and blue-green removes the old container, so its
 logs go with it (daatan#1788). The app, nginx and postgres containers therefore also ship to
