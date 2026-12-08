@@ -31,7 +31,7 @@ echo "{\"jdkPath\":\"$JAVA_HOME\",\"androidSdkPath\":\"$ANDROID_HOME\"}" > ~/.bu
 ln -sf "$ANDROID_HOME/cmdline-tools/latest/bin" "$ANDROID_HOME/bin"
 
 cd android
-export BUBBLEWRAP_KEYSTORE_PASSWORD=...   # from SSM Parameter Store, see below
+export BUBBLEWRAP_KEYSTORE_PASSWORD=...   # from Google Secret Manager, see below
 export BUBBLEWRAP_KEY_PASSWORD=...
 npx @bubblewrap/cli build
 ```
@@ -55,22 +55,27 @@ keystore (`android.keystore`, alias `upload`); Google holds the actual **app
 signing key** used on end-user devices. If the upload key is ever lost,
 Google can help reset it — a fully self-managed key would brick the app.
 
-The keystore and both passwords live in SSM Parameter Store (canonical —
-migrated off Secrets Manager per docs#122, since nothing here reads them at
-app runtime, only this manual setup step) and are mirrored to GitHub Actions
-repo secrets (what CI actually reads — `gh secret set`, no Terraform/OIDC
-changes needed):
+The keystore and both passwords live in Google Secret Manager, project
+`daatan` (canonical since 2026-12-08, Daatan/platform#103; nothing reads them at
+app runtime, only this manual setup step), and are mirrored to GitHub Actions
+repo secrets (what CI actually reads). The GitHub copies are write-only, so the
+Secret Manager copy is the only readable one: losing it means a Play Console
+upload-key reset.
 
-| Secret | SSM parameter name | GitHub Actions secret |
+| Secret | Secret Manager name | GitHub Actions secret |
 |---|---|---|
-| Keystore (base64) | `/daatan/shared/secrets/ANDROID_UPLOAD_KEYSTORE_BASE64` | `ANDROID_KEYSTORE_BASE64` |
-| Keystore password | `/daatan/shared/secrets/ANDROID_UPLOAD_KEYSTORE_PASSWORD` | `ANDROID_KEYSTORE_PASSWORD` |
-| Key password | `/daatan/shared/secrets/ANDROID_UPLOAD_KEY_PASSWORD` | `ANDROID_KEY_PASSWORD` |
+| Keystore (base64, PKCS12) | `android-upload-keystore-base64` | `ANDROID_KEYSTORE_BASE64` |
+| Keystore password | `android-upload-keystore-password` | `ANDROID_KEYSTORE_PASSWORD` |
+| Key password | `android-upload-key-password` | `ANDROID_KEY_PASSWORD` |
 
-Read one with `aws ssm get-parameter --name <name> --with-decryption --query
-Parameter.Value --output text`; re-mirror to GitHub with `gh secret set
-<GitHub name> --body "$(aws ssm get-parameter --name <name> --with-decryption
---query Parameter.Value --output text)"`.
+Read one with `gcloud secrets versions access latest --secret=<name> --project
+daatan`; re-mirror to GitHub with `gcloud secrets versions access latest
+--secret=<name> --project daatan | gh secret set <GitHub name> -R Daatan/daatan`
+(stdin, so the value never lands on a command line). The values were stored
+without a trailing newline; keep it that way when adding a version.
+
+The old SSM copies (`/daatan/shared/secrets/ANDROID_UPLOAD_*`, AWS
+`eu-central-1`) remain only until the AWS exit drains SSM (Daatan/platform#76).
 
 The key alias (`upload`) isn't a secret — it's hardcoded in
 `twa-manifest.json` and the CI workflow.
@@ -123,8 +128,9 @@ Without it the job still builds and keeps the AAB as an artifact (you upload by 
    Developer API** on that project.
 2. Play Console → Users and permissions → invite the service account's email with permission to **release to
    testing tracks** only — production promotion stays a manual step in the console.
-3. `gh secret set PLAY_SERVICE_ACCOUNT_JSON < key.json -R Daatan/daatan`, store the same JSON in SSM (e.g.
-   `/daatan/shared/secrets/PLAY_SERVICE_ACCOUNT_JSON`) as the canonical copy, then delete the local file.
+3. `gh secret set PLAY_SERVICE_ACCOUNT_JSON < key.json -R Daatan/daatan`, store the same JSON in Google Secret
+   Manager (`gcloud secrets versions add play-service-account-json --project daatan --data-file=key.json`) as the
+   canonical copy, then delete the local file.
 
 Notes: the first upload through the API to a brand-new service account can take a few hours to be recognised. If the
 app is on managed publishing, an uploaded release still needs publishing in the console.
