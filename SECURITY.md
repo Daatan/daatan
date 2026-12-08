@@ -54,8 +54,8 @@ Out of scope:
 
 Operators running their own fork should review:
 
-- [docs/SECRETS.md](./docs/SECRETS.md) — how secrets are stored: per-item SSM SecureStrings, the AWS Secrets Manager bundles pulled at deploy time, and who can read what.
+- [docs/SECRETS.md](./docs/SECRETS.md) — how secrets are stored: the `daatan-env-*` bundles in Google Secret Manager pulled at deploy time (on the AWS boxes, AWS Secrets Manager and per-item SSM SecureStrings), and who can read what.
 - [docs/SELF_HOSTING.md](./docs/SELF_HOSTING.md) — the self-hosted edition (`DAATAN_EDITION=self_hosted`), for running your own install.
-- [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) — EC2 access is SSM-only; port 22 is closed.
+- [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) — pointer to the infrastructure doc. The GCE VMs are reached over IAP + OS Login; the old EC2 boxes were SSM-only.
 - [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) — GitHub OIDC role assumption, no long-lived AWS keys in CI.
 - [docs/ROLLBACK.md](./docs/ROLLBACK.md) — rollback workflow for incident response.

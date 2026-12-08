@@ -28,7 +28,7 @@ Run the production release checklist for the daatan project. Follow every step i
 
 ## Monitor CI/CD
 
-7. Run `gh run list --workflow=deploy.yml --limit=3` every 30 seconds until the production deploy job shows `completed`. Report status after each check.
+7. Run `gh run list --workflow=deploy.yml --limit=3` every 30 seconds until the production deploy job (`Deploy to Production (GCE)` while `PROD_PLATFORM=gce`) shows `completed`. Report status after each check.
 8. If the run fails, run `gh run view <RUN_ID> --log-failed` and report the error.
 
 ## Verify production

@@ -204,9 +204,9 @@ Prediction {
 **Author-language editing.** A non-English author edits the forecast in their *own* language; the English canonical text is derived/normalized behind the scenes rather than typed by the author (see `src/lib/services/forecast.ts`, `src/lib/services/translation.ts`, and `EditForecastClient.tsx`). The forecast URL stays stable across edits — editing does not mint a new slug/id. Likewise, the express-create flow shows its preview in the author's original language.
 
 ### Feed Filtering
-The feed (`src/app/FeedClient.tsx`) supports status filters, tag filters and sorting, all persisted in URL query params:
+The feed (`src/components/feed/ForecastFeed.tsx`, one component on `/`, `/forecasts` and their locale paths, #2418) supports status filters, tag filters and sorting, all persisted in URL query params:
 1. **Status** — Open, Closing Soon, Awaiting Resolution, Resolved, All, plus Needs Review (bot-forecast approval queue; admins/approvers only, not on self-host)
-2. **Tags** — multi-select topic chips (e.g. `?tags=AI,Crypto`), always visible on both feeds, `/` and `/forecasts` (`src/app/forecasts/PredictionsClient.tsx`), through the shared `TopicFilter` (`src/components/feed/`, #2330)
+2. **Tags** — multi-select topic chips (e.g. `?tags=AI,Crypto`), always visible on both feeds, `/` and `/forecasts`, through the shared `TopicFilter` (`src/components/feed/`, #2330)
    - Tags filter uses OR logic: predictions matching *any* selected tag are shown
    - Order (`orderTopics` in `src/lib/topics.ts`): the picked topics first, then the rest by open forecasts, most first; a topic with no open forecasts is hidden unless picked
    - Topic names are translated (`topics.names` in `messages/*.json`, keyed by slug); other tags show as stored. `GET /api/forecasts?tags=` matches by slug, so case and spacing don't matter

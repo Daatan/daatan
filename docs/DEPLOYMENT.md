@@ -338,7 +338,7 @@ swapfile on first boot — a shock absorber, not a leak fix, so `prod-ec2-swap-h
 (≥25% for 15 min, `terraform/monitoring.tf`) gets a chance to fire as an early warning
 instead of the box going straight from healthy to OOM-killed. `ignore_changes = [ami,
 user_data]` on that resource means this never touches the already-running prod
-instance — to add swap there now, run this once over SSM (`aws ssm send-command`,
+instance — to add swap on that (AWS-era, now stopped) box, run this once over SSM (`aws ssm send-command`,
 document root or the `/ssm` skill):
 
 ```bash

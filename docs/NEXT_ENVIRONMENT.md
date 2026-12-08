@@ -1,5 +1,9 @@
 # NEXT Environment (Client Testbed)
 
+> **Retired.** Nothing runs NEXT any more: there is no deploy workflow for it (below), and on the
+> GCE staging VM `next.daatan.com` answers 502 because nothing runs behind its nginx block
+> (`docs/GCP_MIGRATION.md`). This page is kept as a record of what the testbed was.
+
 The **NEXT** environment ([https://next.daatan.com](https://next.daatan.com)) is a dedicated testbed for approving new UI/UX changes before they are merged into the stable staging/production environments.
 
 ## Core Features

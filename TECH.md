@@ -37,10 +37,10 @@
 | Containerization | Docker | Latest |
 | Reverse Proxy | Nginx | Alpine |
 | SSL | Let's Encrypt (Certbot) | Latest |
-| Cloud | AWS (EC2, Route 53, S3) | - |
+| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07; AWS (Route 53 DNS, S3, ECR) | - |
 | IaC | Terraform | 1.x |
 | CI/CD | GitHub Actions | - |
-| AI Integration | Gemini `gemini-2.5-flash` via Vertex AI (primary; Developer-API key leg for self-host) → Oracul `/llm` (AWS Bedrock / Amazon Nova) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the five AI-panel members run four on Bedrock and one on Vertex (daatan#2283) | - |
+| AI Integration | Gemini `gemini-2.5-flash` via Vertex AI (primary; Developer-API key leg for self-host) → Oracul `/llm` (AWS Bedrock / Amazon Nova) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) | - |
 | Forecast Oracul | TruthMachine Oracul API (`oracle.daatan.com`) — calibrated multi-source probability estimates | 1.x (app accepts API major `1` only — `EXPECTED_API_MAJOR_VERSIONS` in `src/lib/services/oracle.ts`) |
 | Prompts | In-code registry `PROMPTS` in `src/lib/llm/bedrock-prompts.ts`, mirrored in `prompts/*.txt` and pinned by `prompts/prompt_versions.lock.json` (#1658) | - |
 | Email | Resend | - |
@@ -57,9 +57,9 @@
 
 ### High-Level Architecture
 
-Production and staging run on **two independent boxes**. Production is an EC2 instance in `eu-central-1`. **Staging has been the GCE VM `daatan-staging` in `europe-west3-a` (Google Cloud, Frankfurt) since 2026-12-04** (Daatan/platform#71); production moves next (Daatan/platform#74). Each box is a self-contained Docker Compose stack (nginx + Next.js app + Postgres + certbot). See [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md) for the production instance.
+Production and staging run on **two independent boxes**, both GCE VMs in `europe-west3-a` (Google Cloud, Frankfurt): **production `daatan-prod` since 2026-12-07** (Daatan/platform#74) and **staging `daatan-staging` since 2026-12-04** (Daatan/platform#71). Until the cutover production was the EC2 instance `i-04ea44d4243d35624` in `eu-central-1`, now stopped and kept for rollback. Each box is a self-contained Docker Compose stack (nginx + Next.js app + Postgres + certbot). See [INFRASTRUCTURE_SPLIT.md](./INFRASTRUCTURE_SPLIT.md).
 
-> **Staging on Google Cloud:** images from Artifact Registry, `.env` from Google Secret Manager, access over IAP + OS Login instead of SSM, a nightly 03:00 UTC self-stop. All of it is in [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md). Where this file still describes staging as EC2/SSM/ECR, GCP_MIGRATION.md is current.
+> **Production and staging on Google Cloud:** images from Artifact Registry, `.env` from Google Secret Manager, access over IAP + OS Login instead of SSM, container logs in Cloud Logging, scheduled host jobs as systemd timers on the VM (staging also self-stops nightly at 03:00 UTC). All of it is in [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md). Where this file still describes either environment as EC2/SSM/ECR/EventBridge, GCP_MIGRATION.md is current.
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
@@ -68,14 +68,14 @@ Production and staging run on **two independent boxes**. Production is an EC2 in
                             ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │                       AWS Route 53 (DNS)                        │
-│  daatan.com          (A)  → 3.126.238.216  (prod EIP)           │
-│  api.daatan.com      (A)  → 3.126.238.216  (prod EIP)           │
+│  daatan.com          (A)  → 35.198.68.225  (GCE prod VM)        │
+│  api.daatan.com      (A)  → 35.198.68.225  (GCE prod VM)        │
 │  staging.daatan.com  (A)  → 34.89.144.157  (GCE staging VM)     │
 └───────────────┬───────────────────────────────┬─────────────────┘
                 ▼                               ▼
 ┌─────────────────────────────────┐ ┌─────────────────────────────────┐
-│  EC2 i-04ea44d4243d35624 (prod) │ │ GCE VM daatan-staging (staging)  │
-│  t3.medium · eu-central-1       │ │ e2-small · europe-west3-a        │
+│  GCE VM daatan-prod (prod)      │ │ GCE VM daatan-staging (staging)  │
+│  e2-medium · europe-west3-a     │ │ e2-small · europe-west3-a        │
 │  ┌───────────────────────────┐  │ │  ┌───────────────────────────┐   │
 │  │  daatan-nginx (80/443)    │  │ │  │  daatan-nginx (80/443)    │   │
 │  │           │               │  │ │  │           │               │   │
@@ -90,13 +90,13 @@ Production and staging run on **two independent boxes**. Production is an EC2 in
 │  └───────────────────────────┘  │ │  └───────────────────────────┘   │
 └────────────────┬────────────────┘ └────────────────┬────────────────┘
                  ▼                                   ▼
-      s3://daatan-db-backups-...       s3://daatan-db-backups-staging-...
+      gs://daatan-prod-backups-...     s3://daatan-db-backups-staging-...
       s3://daatan-uploads-prod-...     s3://daatan-uploads-staging-...
 
                  ▼ (HTTPS, x-api-key)
       ┌──────────────────────────────────────┐
       │  oracle.daatan.com                   │
-      │  (FastAPI — retro repo, separate EC2)│
+      │  (FastAPI — retro repo, GCE VM)      │
       │  calibrated probability estimates    │
       └──────────────────────────────────────┘
 ```
@@ -106,7 +106,7 @@ Production and staging run on **two independent boxes**. Production is an EC2 in
 ### Request Flow
 
 1. User requests `https://daatan.com` (or `https://staging.daatan.com`).
-2. Route 53 resolves to the corresponding EC2 Elastic IP.
+2. Route 53 resolves to the corresponding GCE VM's static address.
 3. Nginx on that instance terminates TLS (Let's Encrypt) and routes to the app container.
 4. Next.js processes the request; Prisma talks to the local Postgres container.
 5. When a route needs a calibrated probability (e.g. `POST /api/forecasts/[id]/context`), the app calls `${ORACLE_URL}/forecast` with the shared `x-api-key`, and falls back to the LLM chain on any failure or `placeholder` response.
@@ -344,7 +344,7 @@ terraform/
 | `GLOSSARY.md` | Terminology definitions |
 | `FORECASTS_FLOW.md` | Forecast system implementation flow |
 | `TECH.md` | Technical architecture (this file) |
-| `INFRASTRUCTURE_SPLIT.md` | Prod / staging EC2 split details |
+| `INFRASTRUCTURE_SPLIT.md` | Pointer: the infrastructure doc moved to Daatan/docs |
 | `docs/DEPLOYMENT.md` | Canonical deployment pipeline |
 | `docs/ROLLBACK.md` | Rollback procedures |
 | `docs/SECRETS.md` | Secrets management guide |
@@ -373,6 +373,13 @@ tests/
 
 ## Infrastructure
 
+> **Production runs on the GCE VM `daatan-prod` since 2026-12-07** (Daatan/platform#74), staging
+> on `daatan-staging` since 2026-12-04. The prod EC2 instance below is stopped and kept for
+> rollback; the EventBridge backup, strip and market-sync schedules are `DISABLED` in Terraform
+> since the cutover, replaced by systemd timers on the VM (`infra/gcp/systemd/`,
+> [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md)). This AWS section is not yet rewritten
+> (daatan#2503).
+
 ### AWS Resources
 
 | Resource | Type | Details |
@@ -398,7 +405,7 @@ tests/
 
 | Component | Value |
 |-----------|-------|
-| Region | `eu-central-1` (Frankfurt) |
+| Region | `europe-west3-a` (Google Cloud, Frankfurt) since 2026-12-07; `eu-central-1` (AWS) before |
 | SSL Certificate | Let's Encrypt, auto-renewed by certbot (90-day cycle) |
 
 ### Network & DNS
@@ -494,10 +501,10 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 
 | Workflow | Schedule | Purpose |
 |----------|----------|---------|
-| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the prod EC2 host. **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
+| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the prod EC2 host (skipped once `PROD_PLATFORM=gce`; the VM's `daatan-disk-check` / `daatan-health-check` timers do it, `docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
 | `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
-| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger is EventBridge Scheduler → SSM (`terraform/market_sync_schedule.tf`, #2325); this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
+| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger is the VM's `daatan-market-sync.timer` (:47) since the 2026-12-07 cutover; the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) is `DISABLED`; this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `oracle-jev-watchdog.yml` | hourly :12 (GitHub runs it every 3–7 h) | Telegram alert when the Oracul's Jev calls start failing (#1792) |
 | `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |
@@ -520,7 +527,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `evidence-second-opinion.yml` | Mon/Thu 09:00 | `/api/cron/evidence-second-opinion` |
 | `cost-report-monthly.yml` | 1st of month 12:00 | Monthly cost report; OpenRouter over the last ~30 days, span stated |
 
-The Schedule column is the cron GitHub is asked for, not when the job runs: GitHub starts scheduled runs late. In Nov 2026 the daily jobs measured (heartbeat, requote, backfill-embeddings, evidence-health, relation-typer) began 5–12 h after their cron time, and the `*/15` and hourly crons ran 2–5 times a day. Jobs that need a real clock run on EventBridge Scheduler → SSM instead (`backup.yml`, `external-market-sync.yml` above).
+The Schedule column is the cron GitHub is asked for, not when the job runs: GitHub starts scheduled runs late. In Nov 2026 the daily jobs measured (heartbeat, requote, backfill-embeddings, evidence-health, relation-typer) began 5–12 h after their cron time, and the `*/15` and hourly crons ran 2–5 times a day. Jobs that need a real clock run as systemd timers on the production VM instead (EventBridge Scheduler → SSM on the AWS box; `backup.yml`, `external-market-sync.yml` above).
 
 Two cron routes have no scheduled caller at all — no workflow, no EventBridge schedule, no crontab on the box: `/api/cron/cleanup` (notification retention) and `/api/cron/oracle-health` (Oracul-down alert).
 
@@ -540,7 +547,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 ```
 ┌─────────────┐     ┌─────────────┐     ┌─────────────┐
 │   Build &   │────▶│   Deploy    │────▶│   Verify    │
-│    Test     │     │   (SSM)     │     │   (Health)  │
+│    Test     │     │   (IAP)     │     │   (Health)  │
 └─────────────┘     └─────────────┘     └─────────────┘
 ```
 
@@ -549,7 +556,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 - `Unit tests` — on PRs, only tests related to changed files (`scripts/run-related-tests.sh`); on `main` pushes, the full suite sharded 4 ways (`Unit tests (full suite)`)
 - `Integration Tests` (`npm run test:integration`) — required (#1985)
 - `Build & Test` — the required status check: a gate that fails (never skips) if any test job failed, plus `next build` (PRs only), `npm audit --audit-level=critical` and the env-var parity check
-- On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to ECR, started in parallel with the tests (#1992); AWS access is via the OIDC role in `AWS_ROLE_ARN`
+- On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to ECR and Artifact Registry, started in parallel with the tests (#1992); AWS access is via the OIDC role in `AWS_ROLE_ARN`
 - On `v*` tags the test jobs are skipped — the tagged commit already passed them on `main` (#1990)
 
 **Deploy Stage (Staging)** — the GCE VM since 2026-12-04; details in [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md):
@@ -560,7 +567,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 
 **Deploy Stage (Production):**
 - Triggered by a version tag (`v*`); nothing is rebuilt
-- `resolve-release` waits for this commit's `main` run to finish `Deploy to Staging`, then `deploy-production` checks ECR's `X.Y.Z` is the image built from the tagged commit and ships that exact digest (#1961)
+- `resolve-release` waits for this commit's `main` run to finish `Deploy to Staging`, then `deploy-production-gce` checks Artifact Registry's `X.Y.Z` is the image built from the tagged commit and ships that exact digest to the VM `daatan-prod` over IAP (`PROD_PLATFORM=gce`). On the AWS box `deploy-production` did the same from ECR (#1961)
 - Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)
 
 ### Required Secrets
@@ -637,12 +644,12 @@ Full table map (including `AiEstimate*`, `CalibrationRecord`, `OracleCallLog`, `
 
 ### Database Operations
 
-> **All server commands go via AWS SSM** — SSH port 22 is blocked. See `/ssm` skill or [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
+> **Server commands go over IAP + OS Login** to the GCE VMs (no SSM there). See [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md).
 
 ```bash
-# Connect to production DB (via SSM)
-aws ssm send-command --instance-ids <ID> --document-name AWS-RunShellScript \
-  --parameters '{"commands":["docker exec -i daatan-postgres psql -U daatan -d daatan -c \"\\dt\""]}'
+# Connect to production DB (over IAP)
+gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+  --command 'sudo docker exec -i daatan-postgres psql -U daatan -d daatan -c "\dt"'
 
 # Migrations run via the dedicated migrations container (daatan-migrations),
 # NOT via `docker exec` on the app container — the slim app image has no
@@ -661,7 +668,7 @@ gh workflow run backup.yml -R Daatan/daatan
 
 ### Prod/Staging DB Separation
 
-Each database runs on its **own box** (prod EC2 instance; staging GCE VM since 2026-12-04), in separate containers:
+Each database runs on its **own box** (prod GCE VM `daatan-prod` since 2026-12-07; staging GCE VM `daatan-staging` since 2026-12-04), in separate containers:
 
 | | Production | Staging |
 |---|---|---|
@@ -675,8 +682,14 @@ The staging and production databases are **fully independent**. They share no da
 
 ### Automated Backups
 
+> **On the GCE VM since the 2026-12-07 cutover:** systemd timers `daatan-backup.timer` (04:00
+> UTC, backup + restore check) and `daatan-backup-dump.timer` (16:00 UTC, dump only) write to
+> `gs://daatan-prod-backups-654644841675`; `backup.yml` only checks their freshness. The S3 and
+> EventBridge details below are the AWS era. Current detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)
+> "DB backups (S3)".
+
 - **Schedule:** **04:00 and 16:00 UTC** daily (RPO ≤ 12h)
-- **Primary trigger:** EventBridge Scheduler → SSM Run Command (`terraform/backup_schedule.tf`, #1957) runs `scripts/backup-db.sh` then `scripts/verify-backup.sh` from `~/app/scripts` on the prod box (shipped there by `deploy-production`)
+- **AWS-era trigger** (`DISABLED` since the cutover): EventBridge Scheduler → SSM Run Command (`terraform/backup_schedule.tf`, #1957) runs `scripts/backup-db.sh` then `scripts/verify-backup.sh` from `~/app/scripts` on the prod box (shipped there by `deploy-production`)
 - **Manual trigger:** `.github/workflows/backup.yml` (`workflow_dispatch` only; its cron fallback was retired 2026-10-27), which ships the script inline over SSM. With production on GCE (`PROD_PLATFORM=gce`) it takes no backup and only checks GCS (daatan#2466). Both paths take the same box-side `flock`, so a run during a scheduled one is a no-op. Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "DB backups (S3)"
 - **Backs up:** prod only (`daatan-postgres` → `daatan`) → `s3://daatan-db-backups-272007598366/backups/`
 - **S3 filename format:** `<UTC timestamp>.sql.gz` (e.g. `20260703T172550Z.sql.gz`)
@@ -749,12 +762,12 @@ Auth pages are rendered without the sidebar: `Sidebar` returns `null` on `/auth/
 ### SSL/TLS
 
 - **Provider:** Let's Encrypt
-- **Certificates:** Per-hostname (`daatan.com`, `elections.daatan.com` on prod; `staging.daatan.com`, `next.daatan.com` on staging — see the `ssl_certificate` paths in `infra/nginx/`). Prod renews via DNS-01 (`certbot/dns-route53`, using the EC2 role's Route 53 permissions)
+- **Certificates:** Per-hostname (`daatan.com`, `elections.daatan.com` on prod; `staging.daatan.com`, `next.daatan.com` on staging — see the `ssl_certificate` paths in `infra/nginx/`). On the GCE VMs they renew over HTTP-01 through nginx's `/.well-known/acme-challenge/` (`docker-compose.prod.gcp.yml`); the AWS prod box renewed via DNS-01 (`certbot/dns-route53`, using the EC2 role's Route 53 permissions)
 - **Renewal:** Automatic via Certbot (every 12 hours check) — no fixed expiry date to track here, since it auto-renews. `.github/workflows/cert-expiry.yml` watches the served leaf cert daily and alerts Telegram if renewal has actually failed; when TLS breaks, check the *authenticator* (e.g. DNS-01 IAM permissions), not a cached expiry.
 
 To manually renew:
 ```bash
-# Run inside the certbot container, which has the right plugin (dns-route53 on prod)
+# Run inside the certbot container, which has the right plugin (webroot on the GCE VMs; dns-route53 on the AWS box)
 docker exec daatan-certbot certbot renew
 docker compose -f ~/app/docker-compose.prod.yml restart nginx
 ```
@@ -798,14 +811,14 @@ docker compose -f ~/app/docker-compose.prod.yml restart nginx
 
 ### Network Security
 
-- Port 22 closed at the security group — all shell access is via AWS SSM
+- No direct SSH: shell access to the GCE VMs is over IAP + OS Login (the AWS boxes were SSM-only)
 - Database not exposed publicly (internal Docker network)
 - All traffic forced to HTTPS
 - API routes have cache disabled
 
 ### Secrets Management
 
-- Runtime secrets live in AWS Secrets Manager bundles (`daatan-env-prod`, `daatan-env-staging`) and are pulled into `~/app/.env` on each deploy by `scripts/fetch-secrets.sh`
+- Runtime secrets live in Google Secret Manager bundles (`daatan-env-prod`, `daatan-env-staging`, project `daatan`) and are pulled into `~/app/.env` on each deploy by `scripts/fetch-secrets.sh` (the AWS Secrets Manager copies served the EC2 boxes)
 - GitHub Secrets are used only for build-time / workflow values (`AWS_ROLE_ARN`, `NEXT_PUBLIC_VAPID_PUBLIC_KEY`, Telegram notifications)
 - `.env` is gitignored; no secrets are baked into Docker images
 - See [docs/SECRETS.md](./docs/SECRETS.md) for the full list, rotation runbook, and update flow
@@ -841,7 +854,7 @@ docker logs daatan-nginx --tail 100 -f
 docker logs daatan-postgres --tail 100 -f
 ```
 
-Logs from earlier deploys are in CloudWatch Logs, group `/daatan/<prod|staging>/containers` (30-day retention, `terraform/logging.tf`, #1788) — see [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "Logs that survive a deploy".
+Logs from earlier deploys are in Google Cloud Logging on the GCE VMs (`gcplogs` driver). CloudWatch Logs, group `/daatan/<prod|staging>/containers` (30-day retention, `terraform/logging.tf`, #1788), holds the AWS era; prod stopped receiving at the 2026-12-07 cutover — see [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "Logs that survive a deploy".
 
 ### Database Health
 
