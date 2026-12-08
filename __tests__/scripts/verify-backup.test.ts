@@ -110,6 +110,9 @@ function run(
     awsLog: read('aws.log'),
     gcloudLog: read('gcloud.log'),
     curlLog: read('curl.log'),
+    runLine: read('docker.log')
+      .split('\n')
+      .find((l) => l.startsWith('run ')) ?? '',
   }
 }
 
@@ -126,6 +129,21 @@ describe('verify-backup.sh on GCS (DEPLOY_PLATFORM=gcp)', () => {
     expect(r.out).toContain('Backup verified: 42 users in restored DB (20261206T160000Z.sql.gz)')
     expect(r.status).toBe(0)
     expect(r.awsLog).toBe('')
+  })
+
+  // daatan#2495: on the GCE VM the restore shares one sustained vCPU with the live site.
+  it('caps the verify container at half a vCPU, with a low CPU weight and lz4 TOAST', () => {
+    const r = run({ 'backups/20261206T040000Z.sql.gz': '-- dump\n' })
+    expect(r.status).toBe(0)
+    expect(r.runLine).toContain('--memory 768m --memory-swap 768m --cpus 0.5 --cpu-shares 64 ')
+    expect(r.runLine).toContain('-c default_toast_compression=lz4 ')
+    expect(r.out).toContain('memory 768m, cpus 0.5)')
+  })
+
+  it('VERIFY_CPUS sets the cap', () => {
+    const r = run({ 'backups/20261206T040000Z.sql.gz': '-- dump\n' }, { VERIFY_CPUS: '1' })
+    expect(r.status).toBe(0)
+    expect(r.runLine).toContain('--cpus 1 ')
   })
 
   it('alerts when backups/ holds no checked backup', () => {

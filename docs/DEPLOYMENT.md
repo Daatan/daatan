@@ -552,7 +552,8 @@ latest `main`, because every merge deploys there.
 
 The prod database is dumped twice a day, at **04:00 and 16:00 UTC** (RPO ≤ 12 h), to
 `s3://daatan-db-backups-272007598366/backups/<UTC timestamp>.sql.gz`; the newest 60 are
-kept, and every backup is restore-verified in a throwaway, memory-capped container.
+kept, and every backup is restore-verified in a throwaway, memory-capped container. On the GCE
+VM (below) only the 04:00 backup is (daatan#2495).
 
 - **Primary trigger: EventBridge Scheduler → SSM Run Command** (`terraform/backup_schedule.tf`,
   schedule `daatan-prod-db-backup`, #1957). It runs `scripts/backup-db.sh` and then
@@ -628,9 +629,11 @@ kept, and every backup is restore-verified in a throwaway, memory-capped contain
     so `verify-backup.sh` never restores a dump still in `incoming/`.
   - The failure alert points to the VM's journal instead of SSM.
   - `gce-deploy` ships all three scripts to `~/app/scripts` on the VM. There the systemd timer
-    `daatan-backup.timer` runs backup and verify at 04:00 and 16:00 UTC, through
+    `daatan-backup.timer` runs backup and verify at 04:00 UTC and `daatan-backup-dump.timer` the
+    backup alone at 16:00 (daatan#2495: a daytime restore check starved the site), through
     `infra/gcp/host-job.sh` with the same environment and time limit as the SSM command, and a
-    failed run alerts from its `OnFailure=` unit. The timers are off until the cutover window
+    failed run alerts from its `OnFailure=` unit. Both run with a low CPU weight and quota, the
+    verify container with its own CPU cap (`VERIFY_CPUS`, default 0.5). The timers are off until the cutover window
     turns them on (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
 
 ---

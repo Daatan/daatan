@@ -1,0 +1,19 @@
+# Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
+# The 16:00 UTC run of terraform/backup_schedule.tf, without the restore check: backup-db.sh
+# alone, on GCS. The restore check runs once a day, at 04:00 in daatan-backup.service; in the
+# day it starved the live site (daatan#2495). backup-db.sh still checks that every dump
+# decompresses to a complete pg_dump before it becomes the newest backup.
+[Unit]
+Description=daatan DB backup to GCS, without the restore check
+OnFailure=daatan-job-failed@%n.service
+
+[Service]
+Type=oneshot
+# HOME: the script reads the Telegram credentials from ~/app/.env. PATH: gcloud is a snap.
+Environment=HOME=/home/ubuntu
+Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/snap/bin
+TimeoutStartSec=3600
+# As in daatan-backup.service.
+CPUWeight=10
+CPUQuota=50%
+ExecStart=/usr/bin/bash /home/ubuntu/app/infra/gcp/host-job.sh backup-dump

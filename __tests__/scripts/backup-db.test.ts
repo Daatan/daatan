@@ -86,8 +86,11 @@ function run(env: Record<string, string>) {
       ...env,
     },
   })
-  return { ...r, out: r.stdout + r.stderr, stored: readdirSync(join(dir, 's3')) }
+  return { ...r, out: r.stdout + r.stderr, stored: readdirSync(join(dir, 's3')), dir }
 }
+
+// The gzip header's XFL byte (offset 8) is 4 when gzip compressed at its fastest level, -1.
+const gzipLevelByte = (file: string) => readFileSync(file)[8]
 
 describe('backup-db.sh completeness check (daatan#2434)', () => {
   it('keeps a complete dump far under half the previous backup', () => {
@@ -96,6 +99,8 @@ describe('backup-db.sh completeness check (daatan#2434)', () => {
     expect(r.out).toContain('Backup completed successfully')
     expect(r.status).toBe(0)
     expect(r.stored).toHaveLength(1)
+    // daatan#2495: the fastest level, to spare the CPU the live site shares.
+    expect(gzipLevelByte(join(r.dir, 's3', r.stored[0]))).toBe(4)
   })
 
   it('rejects a dump without pg_dump’s closing comment and removes it', () => {
@@ -178,6 +183,7 @@ function runGcp(env: Record<string, string>) {
     gcloudLog: log('gcloud'),
     awsLog: log('aws'),
     curlLog: log('curl'),
+    dir,
   }
 }
 
@@ -189,6 +195,7 @@ describe('backup-db.sh on GCS (DEPLOY_PLATFORM=gcp)', () => {
     expect(r.status).toBe(0)
     expect(r.backups).toHaveLength(1)
     expect(r.incoming).toEqual(r.backups)
+    expect(gzipLevelByte(join(r.dir, 'gcs', 'backups', r.backups[0]))).toBe(4)
     expect(r.awsLog).toBe('')
     expect(r.gcloudLog).not.toMatch(/(^|\n)storage rm /)
   })

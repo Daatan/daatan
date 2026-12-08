@@ -18,6 +18,13 @@
 # keeps the container itself out of swap. The dump is streamed, never written
 # to the host disk.
 #
+# CPU (daatan#2495): on the GCE VM (e2-medium: 2 vCPUs, one sustained) the 21-min restore
+# took a whole core next to the live site, and elections timed out. The container gets a
+# hard cap (VERIFY_CPUS, default half a vCPU) and a CPU weight far below the live
+# containers' default, so they win whenever both want the CPU. lz4 TOAST compression in
+# the throwaway database cuts the restore's work: on that VM the cutover restore took 456 s
+# with lz4, the rehearsal's 710 s with the default pglz. Nothing reads the copy afterwards.
+#
 
 set -euo pipefail
 
@@ -39,6 +46,7 @@ DB_USER="${DB_USER:-daatan}"
 VERIFY_CONTAINER="daatan-backup-verify"
 VERIFY_DB="daatan_verify"
 VERIFY_MEMORY="${VERIFY_MEMORY:-768m}"
+VERIFY_CPUS="${VERIFY_CPUS:-0.5}"
 
 ENV_FILE=""
 if [ -f ~/app/.env ]; then
@@ -119,9 +127,10 @@ echo "Latest backup: $LATEST ($SIZE_MIB MiB)"
 # A container left over from a killed run would make `docker run` fail.
 cleanup
 
-echo "Starting $VERIFY_CONTAINER ($IMAGE, memory $VERIFY_MEMORY)..."
+echo "Starting $VERIFY_CONTAINER ($IMAGE, memory $VERIFY_MEMORY, cpus $VERIFY_CPUS)..."
 if ! docker run -d --name "$VERIFY_CONTAINER" \
     --memory "$VERIFY_MEMORY" --memory-swap "$VERIFY_MEMORY" \
+    --cpus "$VERIFY_CPUS" --cpu-shares 64 \
     --network none \
     -e POSTGRES_USER="$DB_USER" \
     -e POSTGRES_DB="$VERIFY_DB" \
@@ -130,6 +139,7 @@ if ! docker run -d --name "$VERIFY_CONTAINER" \
     -c shared_buffers=128MB \
     -c maintenance_work_mem=128MB \
     -c max_parallel_maintenance_workers=0 \
+    -c default_toast_compression=lz4 \
     -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null; then
     send_alert "could not start verify container from $IMAGE"
     exit 1

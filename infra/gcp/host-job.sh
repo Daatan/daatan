@@ -3,7 +3,8 @@
 # in infra/gcp/systemd/. Each job runs the same commands the AWS box gets from EventBridge over
 # SSM, with DEPLOY_PLATFORM=gcp so the scripts use the GCS bucket:
 #
-#   host-job.sh backup        DB backup, then restore verification   terraform/backup_schedule.tf
+#   host-job.sh backup        DB backup, then restore verification   terraform/backup_schedule.tf (04:00)
+#   host-job.sh backup-dump   DB backup only (daatan#2495)            terraform/backup_schedule.tf (16:00)
 #   host-job.sh strip         snapshot strip with APPLY=1            terraform/snapshot_strip_schedule.tf
 #   host-job.sh market-sync   linked Polymarket/Kalshi price sync    terraform/market_sync_schedule.tf
 #   host-job.sh disk-check    disk space alert                       watchdog.yml disk-watchdog (SSM)
@@ -44,6 +45,11 @@ backup() {
   bash "$RUN_DIR/verify-backup.sh"
 }
 
+backup_dump() {
+  private_copies backup-db.sh
+  BACKUP_ALERT_ON_FAILURE=1 bash "$RUN_DIR/backup-db.sh"
+}
+
 snapshot_strip() {
   private_copies strip-snapshot-sources.sh
   # STATE_ROOT: the same small id lists the AWS runs keep.
@@ -75,11 +81,12 @@ main() {
   cd "${HOME:?}/app" || die "no $HOME/app"
   case "${1:-}" in
     backup) backup ;;
+    backup-dump) backup_dump ;;
     strip) snapshot_strip ;;
     market-sync) market_sync ;;
     disk-check) check check-disk-space.sh ;;
     health-check) check check-system-health.sh ;;
-    *) die "usage: host-job.sh backup|strip|market-sync|disk-check|health-check (got '${1:-}')" ;;
+    *) die "usage: host-job.sh backup|backup-dump|strip|market-sync|disk-check|health-check (got '${1:-}')" ;;
   esac
 }
 

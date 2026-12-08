@@ -23,6 +23,7 @@ const GCP = resolve(__dirname, '../../infra/gcp')
 const UNIT_DIR = join(GCP, 'systemd')
 const TIMERS = [
   'daatan-backup.timer',
+  'daatan-backup-dump.timer',
   'daatan-snapshot-strip.timer',
   'daatan-market-sync.timer',
   'daatan-disk-check.timer',
@@ -122,6 +123,23 @@ exit \${FAKE_CHECK_RC:-0}
     expect(r.read('verify.log')).toBe('')
   })
 
+  it('backup-dump: runs the backup alone from a private copy, on GCS, with its alert, never verify', () => {
+    const dir = setup(ENV)
+    const r = exec(dir, 'host-job.sh', ['backup-dump'], {})
+    expect(r.status).toBe(0)
+    const backup = r.read('backup.log')
+    expect(backup).toContain('DEPLOY_PLATFORM=gcp ALERT=1 ')
+    expect(r.read('verify.log')).toBe('')
+    const self = /SELF=(\S+)/.exec(backup)![1]
+    expect(self).not.toContain('/app/scripts/')
+    expect(existsSync(self)).toBe(false)
+  })
+
+  it('backup-dump: a failed backup fails the job', () => {
+    const dir = setup(ENV)
+    expect(exec(dir, 'host-job.sh', ['backup-dump'], { FAKE_BACKUP_RC: '1' }).status).toBe(1)
+  })
+
   it('backup: refuses to run without JOB_TIMEOUT', () => {
     const dir = setup(ENV)
     const r = exec(dir, 'host-job.sh', ['backup'], {})
@@ -198,7 +216,7 @@ exit \${FAKE_CHECK_RC:-0}
     const r = exec(dir, 'host-job.sh', ['restore'], {})
     expect(r.status).toBe(1)
     expect(r.out).toContain(
-      "usage: host-job.sh backup|strip|market-sync|disk-check|health-check (got 'restore')",
+      "usage: host-job.sh backup|backup-dump|strip|market-sync|disk-check|health-check (got 'restore')",
     )
   })
 })
@@ -380,6 +398,7 @@ describe('infra/gcp/systemd unit files', () => {
   const value = (u: string, key: string) => new RegExp(`^${key}=(.*)$`, 'm').exec(read(u))?.[1]
   const services = [
     'daatan-backup.service',
+    'daatan-backup-dump.service',
     'daatan-snapshot-strip.service',
     'daatan-market-sync.service',
     'daatan-disk-check.service',
@@ -400,14 +419,25 @@ describe('infra/gcp/systemd unit files', () => {
     }
     expect(value('daatan-backup.service', 'TimeoutStartSec')).toBe('7200')
     expect(value('daatan-backup.service', 'Environment=JOB_TIMEOUT')).toBe('7200')
+    expect(value('daatan-backup-dump.service', 'TimeoutStartSec')).toBe('3600')
     expect(value('daatan-snapshot-strip.service', 'TimeoutStartSec')).toBe('10800')
     for (const t of TIMERS) expect(read(t)).not.toMatch(/^Persistent=/m)
   })
 
-  it('the schedules are the AWS ones', () => {
-    expect(value('daatan-backup.timer', 'OnCalendar')).toBe('*-*-* 04,16:00:00 UTC')
+  it('the schedules are the AWS ones; the restore check only at 04:00 (daatan#2495)', () => {
+    expect(value('daatan-backup.timer', 'OnCalendar')).toBe('*-*-* 04:00:00 UTC')
+    expect(value('daatan-backup-dump.timer', 'OnCalendar')).toBe('*-*-* 16:00:00 UTC')
+    expect(value('daatan-backup.service', 'ExecStart')).toMatch(/host-job\.sh backup$/)
+    expect(value('daatan-backup-dump.service', 'ExecStart')).toMatch(/host-job\.sh backup-dump$/)
     expect(value('daatan-snapshot-strip.timer', 'OnCalendar')).toBe('*-*-* 10:00:00 UTC')
     expect(value('daatan-market-sync.timer', 'OnCalendar')).toBe('*-*-* *:47:00 UTC')
+  })
+
+  it('both backup units yield the CPU to the site: low weight, capped (daatan#2495)', () => {
+    for (const s of ['daatan-backup.service', 'daatan-backup-dump.service']) {
+      expect(value(s, 'CPUWeight')).toBe('10')
+      expect(value(s, 'CPUQuota')).toBe('50%')
+    }
   })
 
   it('the checks run every 15 and 5 minutes, each through its host-job mode', () => {
