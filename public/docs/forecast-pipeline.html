@@ -107,6 +107,13 @@
   .card p{margin:0;color:var(--mut);font-size:13px;line-height:1.55}
   .card .em{color:#fff;font-weight:600}
 
+  a{color:#9fb6e6;text-underline-offset:2px}
+  a:hover{color:#fff}
+  .lane.update{--accent:var(--ext)}
+  .sect{font-size:11px;color:var(--faint);letter-spacing:.1em;text-transform:uppercase;margin:22px 2px 10px;
+    border-top:1px solid var(--line);padding-top:14px}
+  .stack{display:flex;flex-direction:column;gap:10px}
+
   footer{max-width:1240px;margin:34px auto 0;color:var(--faint);font-size:12px;
     border-top:1px solid var(--line);padding-top:16px;display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px}
 </style>
@@ -115,11 +122,11 @@
 <header class="page">
   <div class="kicker">Daatan · architecture</div>
   <h1>The Forecast Pipeline</h1>
-  <p class="sub">Two distinct flows. <b style="color:#fff">Create</b> drafts and persists a forecast; <b style="color:#fff">Analyze</b> is a separate, repeatable step that fetches fresh context and produces the calibrated Oracle estimate. Hover any node for the exact function &amp; file.</p>
+  <p class="sub"><b style="color:#fff">Create</b> drafts, checks and publishes a forecast, then asks the Oracul for its first real estimate. <b style="color:#fff">Update</b> is everything that moves that estimate afterwards: six writers, one of them the Update Context button. Hover any node for the exact function &amp; file. How the estimate itself is built, in plain words: <a href="/docs/ai-estimate.html">the AI estimate deck</a>.</p>
   <div class="legend">
     <span class="chip"><i class="dot mod"></i> moderation / gate</span>
-    <span class="chip"><i class="dot llm"></i> LLM &nbsp;<span style="color:var(--faint)">(Gemini → Ollama)</span></span>
-    <span class="chip"><i class="dot ext"></i> external Oracle <span style="color:var(--faint)">(retro repo)</span></span>
+    <span class="chip"><i class="dot llm"></i> LLM &nbsp;<span style="color:var(--faint)">(Gemini → Oracul → OpenRouter → Ollama)</span></span>
+    <span class="chip"><i class="dot ext"></i> external Oracul <span style="color:var(--faint)">(retro repo)</span></span>
     <span class="chip"><i class="dot db"></i> DB write</span>
     <span class="chip"><i class="dot bg"></i> background (not awaited)</span>
     <span class="chip"><i class="dot api"></i> API / route</span>
@@ -131,78 +138,79 @@
   <!-- ============ CREATE ============ -->
   <section class="lane create">
     <h2><span class="num">1</span> Create — make a forecast</h2>
-    <div class="tag">Express/link → 5-step draft → <b>review</b> (edit · regenerate · re-estimate) → publish &nbsp;·&nbsp; AI off → wizard → publish</div>
+    <div class="tag">Express (text · link · market link) → 5-step draft → <b>review</b> (edit · regenerate · re-estimate · clarify) → publish → first Oracul estimate &nbsp;·&nbsp; AI off → wizard → publish</div>
     <div class="flow">
 
-      <div class="node api" title="ExpressForecastClient → POST /api/forecasts/express/generate (SSE)">
-        <div class="row"><span class="kind">entry</span><span class="ttl">💬 Express · 🔗 Link</span></div>
-        <div class="desc">Express &amp; link drafts run through <code>/express/generate</code> (SSE). With AI off (self-host), drafting is skipped → straight to the wizard.</div>
+      <div class="node api" title="ExpressForecastClient → POST /api/forecasts/express/generate (streamed) · src/app/api/forecasts/express/generate/route.ts">
+        <div class="row"><span class="kind">entry</span><span class="ttl">💬 Express · 🔗 Link · 📈 Market</span></div>
+        <div class="desc">Every AI draft runs through <code>/express/generate</code>, which streams its progress. With AI off (self-host), drafting is skipped → straight to the wizard.</div>
       </div>
 
-      <div class="conn arrow"><span class="lab">express draft · 5 user-visible steps</span></div>
+      <div class="conn arrow"><span class="lab">express draft · 5 progress rows</span></div>
 
-      <div class="node mod" title="checkContent() · src/lib/services/moderation.ts">
+      <div class="node mod" title="checkContent() · src/lib/services/moderation.ts — called from generateExpressPrediction() in src/lib/llm/expressPrediction.ts">
         <div class="row"><span class="snum">1</span><span class="kind">censor</span><span class="ttl">Checking content</span></div>
-        <div class="desc">LLM moderation; offensive input is rejected up front.</div>
+        <div class="desc">LLM moderation of the input. It runs <em>beside</em> the search and is awaited before anything is drafted (daatan#1890). Skipped for a bare URL; the claim is moderated again on save.</div>
         <div class="ref mono">checkContent()</div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node llm" title="buildSearchQuery() → oracleSearch() · src/lib/llm/searchQuery.ts">
-        <div class="row"><span class="snum">2</span><span class="kind">llm + oracle</span><span class="ttl">Searching articles</span></div>
-        <div class="desc">Keyword query (2 s timeout → cleaned claim) → Oracle <code>/search</code> (dataforseo → gdelt → ddg).</div>
+      <div class="node llm" title="buildSearchQuery() · src/lib/llm/searchQuery.ts → oracleSearch() · src/lib/services/oracleSearch.ts → Oracul /search (retro pipeline/src/tm/web_search.py)">
+        <div class="row"><span class="snum">2</span><span class="kind">llm + oracul</span><span class="ttl">Searching articles</span></div>
+        <div class="desc">LLM keyword query (5 s timeout → the claim itself) → Oracul <code>/search</code>: news-indexer's own index first. Only if it returns nothing, the keyed search providers in a fixed order, then free DuckDuckGo and a trusted-sites search, GDELT last. First non-empty answer wins.</div>
         <div class="ref mono">buildSearchQuery() · oracleSearch()</div>
       </div>
 
       <div class="branch">
         <div class="spur"></div>
-        <div class="node llm" style="flex:1;border-style:dashed" title="link path only — fetchUrlContent + topic-extraction">
-          <div class="row"><span class="kind">link path only</span><span class="ttl">Scrape + extract topic</span></div>
-          <div class="desc">For a pasted URL: fetch the page, LLM extracts the topic, then search related — the original article becomes the anchor.</div>
-          <div class="ref mono">fetchUrlContent() · topic-extraction</div>
+        <div class="node llm" style="flex:1;border-style:dashed" title="link path — fetchUrlContent() + the topic-extraction prompt; market path — resolveMarketByUrl() + getLatestMarketPrice()">
+          <div class="row"><span class="kind">link paths</span><span class="ttl">Pasted link → anchor</span></div>
+          <div class="desc">A URL anywhere in the input is the anchor: fetch the page, LLM extracts the topic, search for related coverage. A <b>Polymarket/Kalshi</b> URL: the market is the anchor, and its live price goes into the prompt as a prior, next to the news.</div>
+          <div class="ref mono">fetchUrlContent() · resolveMarketByUrl()</div>
         </div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node ext" title="found_articles stage — sourceSummary built from results">
-        <div class="row"><span class="snum">3</span><span class="kind">oracle</span><span class="ttl">Found sources</span></div>
+      <div class="node ext" title="found_articles stage — the sources summary built from the results">
+        <div class="row"><span class="snum">3</span><span class="kind">oracul</span><span class="ttl">Found sources</span></div>
         <div class="desc">Confirms hits — e.g. “8 sources (CNN×2, BBC…)”. <span class="em">Skipped on the source-free path.</span></div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node llm" title="generateExpressPrediction() → llmService 'express-prediction' + relevance gate">
+      <div class="node llm" title="generateExpressPrediction() · src/lib/llm/expressPrediction.ts — express-prediction prompt + relevance gate">
         <div class="row"><span class="snum">4</span><span class="kind">llm</span><span class="ttl">Analyzing &amp; drafting</span></div>
-        <div class="desc">Drafts claim, resolve-by, tags, outcome, a probability <em>suggestion</em>; relevance gate picks the news anchor.</div>
+        <div class="desc">Drafts claim, resolve-by, resolution rules, tags, outcome and a probability <em>suggestion</em>; a relevance gate drops off-topic articles and picks the news anchor.</div>
         <div class="ref mono">generateExpressPrediction()</div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node" style="--nb:var(--bg2);--nbg:var(--bg2-bg)" title="finalizing stage — assemble draft + sources">
-        <div class="row"><span class="snum">5</span><span class="kind">finalize</span><span class="ttl">Finalizing for review</span></div>
-        <div class="desc">Assembles the draft and its sources, then streams the result back.</div>
+      <div class="node" style="--nb:var(--bg2);--nbg:var(--bg2-bg)" title="checkRulesAndLocalize() · src/lib/llm/expressPrediction.ts — rules direction, rules strength, claim definedness, localization, in parallel">
+        <div class="row"><span class="snum">5</span><span class="kind">finalize</span><span class="ttl">Checks, then review</span></div>
+        <div class="desc">In parallel: do the rules point the same way as the claim, are they strict enough, is the claim clear enough to resolve (definedness), and the draft in the author's language. Then the result streams back.</div>
+        <div class="ref mono">checkRulesAndLocalize()</div>
       </div>
 
       <div class="conn arrow"><span class="lab">draft ready</span></div>
 
       <div class="node api" title="ExpressForecastClient review step — edit / regenerate / publish, all inline (no wizard)">
         <div class="row"><span class="kind">review</span><span class="ttl">🔍 Review &amp; edit <span style="font-weight:600;color:var(--mut)">· express</span></span></div>
-        <div class="desc">The draft is shown for review. You can tweak it three ways before publishing — it does <em>not</em> go through the wizard.</div>
+        <div class="desc">The draft is shown for review. You can change it before publishing; it does <em>not</em> go through the wizard.</div>
       </div>
 
       <div class="forklabel">— review actions (loop until happy) —</div>
       <div class="fork3">
-        <div class="node llm" title="handleRegenerateFromEdit() / handleGenerate() — re-runs the whole draft pipeline">
+        <div class="node llm" title="handleRegenerateFromEdit() · ExpressForecastClient.tsx — re-runs the whole draft pipeline">
           <div class="row"><span class="kind">↺ regenerate</span><span class="ttl">Edit &amp; regenerate</span></div>
           <div class="desc">Edit the claim, hit <b>Regenerate</b> → <b>re-runs steps 1–5</b> from the edited claim (fresh search + fresh draft).</div>
           <div class="ref mono">handleRegenerateFromEdit()</div>
         </div>
-        <div class="node ext" title="POST /api/forecasts/express/guess → getOracleProbability(), else guessChances()">
+        <div class="node ext" title="POST /api/forecasts/express/guess → getOraculProbability() (19 s), else guessChances()">
           <div class="row"><span class="kind">re-estimate</span><span class="ttl">Guess chances</span></div>
-          <div class="desc">Re-estimates the <em>probability only</em> on the existing articles. <code>/express/guess</code> tries the <b>Oracle</b> first, falls back to LLM. No new search.</div>
+          <div class="desc">Re-estimates the <em>probability only</em> on the articles already found. <code>/express/guess</code> asks the <b>Oracul</b> first, falls back to an LLM guess. No new search.</div>
           <div class="ref mono">/express/guess</div>
         </div>
         <div class="node" style="--nb:var(--bg2);--nbg:var(--bg2-bg)" title="handleTryAgain() — full reset">
@@ -211,11 +219,19 @@
         </div>
       </div>
 
+      <div class="conn arrow"></div>
+
+      <div class="node mod" title="publishDisabled() · src/app/forecasts/express/expressFlow.ts · POST /api/forecasts/express/definedness">
+        <div class="row"><span class="kind">gate</span><span class="ttl">Clear enough to resolve?</span></div>
+        <div class="desc">If the definedness judge finds the claim unclear and enforcement is on, <b>Publish</b> stays off until the author picks one of the suggested readings, or edits the claim or rules and a re-check no longer finds it unclear.</div>
+        <div class="ref mono">publishDisabled() · /express/definedness</div>
+      </div>
+
       <div class="conn arrow"><span class="lab">Publish (express) / Submit (wizard) →</span></div>
 
       <div class="node api" title="POST /api/forecasts · src/app/api/forecasts/route.ts — shared by express publish and the wizard">
         <div class="row"><span class="kind">persist</span><span class="ttl">POST /api/forecasts</span></div>
-        <div class="desc">The only DB-writing step — the convergence point for <b>both</b> express-publish and the wizard.</div>
+        <div class="desc">The convergence point for <b>both</b> express publish and the wizard.</div>
       </div>
 
       <div class="branch">
@@ -229,111 +245,155 @@
 
       <div class="conn arrow"></div>
 
-      <div class="node mod" title="checkContent() — runs again on save (and is the only moderation for the AI-off wizard path)">
+      <div class="node mod" title="checkContent() + normalizeForecastToEnglish() in parallel · src/app/api/forecasts/route.ts">
         <div class="row"><span class="kind">censor</span><span class="ttl">Moderation — again</span></div>
-        <div class="desc">Re-checks on persist (also the <em>only</em> moderation for the AI-off wizard path).</div>
+        <div class="desc">Re-checks on save, beside the English canonical copy of the claim (also the <em>only</em> moderation for the AI-off wizard path).</div>
+        <div class="ref mono">checkContent() · normalizeForecastToEnglish()</div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node db" title="createForecast() · src/lib/services/forecast.ts">
+      <div class="node db" title="createForecast() · src/lib/services/forecast.ts → recordEstimate({ origin: 'creation' })">
         <div class="row"><span class="kind">db</span><span class="ttl">createForecast → DRAFT</span></div>
-        <div class="desc">Writes the prediction row (status DRAFT) + connect/create tags.</div>
+        <div class="desc">Writes the prediction row (status DRAFT) + tags. If the draft carried a probability suggestion, it becomes the first estimate snapshot, <code>origin: creation</code>.</div>
+        <div class="ref mono">createForecast() · recordEstimate()</div>
       </div>
 
       <div class="branch">
         <div class="spur"></div>
-        <div class="node bgn" style="flex:1" title="embedAndStoreForecast() + translatePredictionToAllLocales() — fire-and-forget">
-          <div class="row"><span class="kind">background</span><span class="ttl">Embed + Translate</span></div>
-          <div class="desc"><span class="em">Fire-and-forget</span> — kicked off after the row is created, <em>not awaited</em>. Embedding (pgvector, Gemini) for similar-forecasts; translation to every locale.</div>
-          <div class="ref mono">embedAndStoreForecast() · translatePredictionToAllLocales()</div>
+        <div class="node bgn" style="flex:1" title="embedAndStoreForecast() · generateAndStoreHeadline() · classifyAndStoreTemporal() · translatePredictionToAllLocales() — fire-and-forget">
+          <div class="row"><span class="kind">background</span><span class="ttl">Embed · headline · classify · translate</span></div>
+          <div class="desc"><span class="em">Fire-and-forget</span>, <em>not awaited</em>: embedding (pgvector, Gemini) for similar forecasts, a short headline, the claim's deadline, direction and type for the clock, and translation to every locale.</div>
+          <div class="ref mono">embedAndStoreForecast() · classifyAndStoreTemporal() · translatePredictionToAllLocales()</div>
         </div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node db" title="POST /api/forecasts/[id]/publish → publishForecast()">
+      <div class="node db" title="POST /api/forecasts/[id]/publish → publishForecast() · src/lib/services/forecast.ts">
         <div class="row"><span class="kind">db</span><span class="ttl">Publish → ACTIVE</span></div>
         <div class="desc">DRAFT → ACTIVE, then a Telegram notification.</div>
         <div class="ref mono">publishForecast() · notifyForecastPublished()</div>
       </div>
 
+      <div class="conn arrow"><span class="lab">ACTIVE + classified → whichever lands second fires it</span></div>
+
+      <div class="node ext" title="scheduleCreationEstimate() → runCreationEstimate() · src/lib/services/creation-estimate.ts (daatan#1777); the page polls with useFirstEstimatePoll() (daatan#2347)">
+        <div class="row"><span class="kind">oracul · background</span><span class="ttl">First real estimate</span></div>
+        <div class="desc">For a public BINARY forecast: search → Oracul → evidence pool, through the background writer (snapshot <code>origin: backfill</code>). It replaces the LLM suggestion. The forecast page polls for it for up to 3 min; on prod it landed a median 34 s after publish, 44 s at most (Nov 2026).</div>
+        <div class="ref mono">runCreationEstimate() · useFirstEstimatePoll()</div>
+      </div>
+
     </div>
   </section>
 
-  <!-- ============ ANALYZE ============ -->
-  <section class="lane analyze">
-    <h2><span class="num">2</span> Analyze — context &amp; Oracle estimate</h2>
-    <div class="tag">On-demand on an ACTIVE forecast — repeatable. This is where the real probability <em>math</em> lives.</div>
+  <!-- ============ UPDATE ============ -->
+  <section class="lane update">
+    <h2><span class="num">2</span> Update — what moves the estimate</h2>
+    <div class="tag">Six writers. Each one stores a snapshot tagged with its <code>origin</code> and updates the published probability. The <b>Update Context</b> button is one of them.</div>
     <div class="flow">
 
-      <div class="node api" title="POST /api/forecasts/[id]/context (SSE) · src/app/api/forecasts/[id]/context/route.ts">
-        <div class="row"><span class="kind">entry</span><span class="ttl">🔄 Update Context</span></div>
-        <div class="desc">Triggered by the user on an ACTIVE forecast; streams results back over SSE.</div>
+      <div class="node api" title="POST /api/forecasts/[id]/context (streamed) · src/app/api/forecasts/[id]/context/route.ts · called from ContextTimeline.tsx">
+        <div class="row"><span class="kind">origin: analyze</span><span class="ttl">🔄 Update Context</span></div>
+        <div class="desc">A user presses it on an ACTIVE forecast; results stream back.</div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node mod" title="cooldown + daily cap">
+      <div class="node mod" title="CONTEXT_UPDATE_COOLDOWN_HOURS + per-user daily cap">
         <div class="row"><span class="kind">gate</span><span class="ttl">Rate limit</span></div>
         <div class="desc">1 h cooldown per forecast · max 10 updates per user per day.</div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node llm" title="buildSearchQuery(claimText)">
-        <div class="row"><span class="kind">llm</span><span class="ttl">Build search query</span></div>
-        <div class="desc">From the forecast's own claim (not the news anchor title).</div>
-        <div class="ref mono">buildSearchQuery()</div>
+      <div class="node ext" title="buildSearchQuery(claimText) → oracleSearch(…, { minResults: CONTEXT_SEARCH_MIN_RESULTS })">
+        <div class="row"><span class="kind">llm + oracul</span><span class="ttl">Search, with a top-up</span></div>
+        <div class="desc">Query from the forecast's own claim. Here the search asks for at least 15 articles, so a thin news-indexer answer is topped up from the paid providers (retro#822), and a short one is retried over a wider date window.</div>
+        <div class="ref mono">buildSearchQuery() · oracleSearch()</div>
       </div>
 
       <div class="conn arrow"></div>
 
-      <div class="node ext" title="oracleSearch() → Oracle /search">
-        <div class="row"><span class="kind">oracle</span><span class="ttl">Web search</span></div>
-        <div class="desc">Fresh articles for the topic; same Oracle <code>/search</code> + provider chain.</div>
-        <div class="ref mono">oracleSearch()</div>
+      <div class="node db" title="addArticlesToPool() · claimArticlesForExtraction() · resolvePooledEstimate()">
+        <div class="row"><span class="kind">pool</span><span class="ttl">Evidence pool</span></div>
+        <div class="desc">Articles join the forecast's pool. Ones already read, with unchanged text, are not read again; if nothing is new, the pool's current number is used as it stands.</div>
+        <div class="ref mono">addArticlesToPool() · claimArticlesForExtraction()</div>
       </div>
 
-      <div class="forklabel">— run concurrently (15 s race) —</div>
+      <div class="forklabel">— run concurrently (23 s budget) —</div>
       <div class="fork">
-        <div class="node llm" title="llmService 'update-context' — streamed first">
+        <div class="node llm" title="update-context prompt · forStage('context_summary')">
           <div class="row"><span class="kind">llm</span><span class="ttl">Summary</span></div>
-          <div class="desc">LLM <code>update-context</code> — what has changed. Streamed to the client first.</div>
+          <div class="desc">LLM <code>update-context</code> — what has changed.</div>
         </div>
-        <div class="node ext" title="getOracleForecast() → Oracle /forecast">
-          <div class="row"><span class="kind">math</span><span class="ttl">Oracle /forecast</span></div>
-          <div class="desc">Per-source <em>stance · certainty · credibility</em> → <code>mean/std/CI</code>. Prob = (mean+1)/2.</div>
-          <div class="ref mono">getOracleForecast()</div>
+        <div class="node ext" title="getOraculForecast() (19 s) · src/lib/services/oracle.ts → resolvePooledEstimate()">
+          <div class="row"><span class="kind">oracul</span><span class="ttl">Read + aggregate</span></div>
+          <div class="desc">The Oracul reads the new articles (stance, certainty, credibility); the estimate is the aggregate of the <em>whole</em> pool, not of this run alone.</div>
+          <div class="ref mono">getOraculForecast() · resolvePooledEstimate()</div>
         </div>
       </div>
 
-      <div class="conn arrow"><span class="lab">if Oracle returns null → guessChances() (LLM)</span></div>
+      <div class="conn arrow"></div>
 
       <div class="node db" title="saveContextUpdate() · src/lib/services/context.ts">
         <div class="row"><span class="kind">db</span><span class="ttl">Save snapshot + prob/CI</span></div>
-        <div class="desc">Writes a <code>contextSnapshot</code> and updates the prediction's summary, confidence &amp; CI. Logs <code>ContextTiming</code>.</div>
+        <div class="desc">Writes a context snapshot and updates the summary, probability &amp; CI. If the Oracul abstains, no number is stored; if it fails, an LLM guess is used only when the forecast has no estimate yet (daatan#2151).</div>
         <div class="ref mono">saveContextUpdate()</div>
       </div>
 
+      <div class="sect">The other five writers</div>
+      <div class="stack">
+
+        <div class="node llm" title="recordEstimate({ origin: 'creation' }) in createForecast() · src/lib/services/forecast.ts">
+          <div class="row"><span class="kind">origin: creation</span><span class="ttl">At creation</span></div>
+          <div class="desc">Only the draft's LLM suggestion, recorded when the forecast is saved. The first real Oracul estimate that follows it is written by the background runs below.</div>
+          <div class="ref mono">createForecast() · recordEstimate()</div>
+        </div>
+
+        <div class="node ext" title="POST /api/news-indexer/context · src/app/api/news-indexer/context/route.ts → saveNewsIndexerMatch() · src/lib/services/context.ts">
+          <div class="row"><span class="kind">origin: news-indexer</span><span class="ttl">News-indexer push</span></div>
+          <div class="desc">news-indexer matches a fresh article to an open forecast and pushes it; the Oracul reads it into the pool and the pool's aggregate is stored. No user action.</div>
+          <div class="ref mono">/api/news-indexer/context · saveNewsIndexerMatch()</div>
+        </div>
+
+        <div class="node ext" title="refreshOracleSnapshot() · src/lib/services/oracle-backfill.ts → saveOracleSnapshotOnly() · callers: runCreationEstimate(), scheduleOraculReask(), retryPoolExtractions() (retry-pool-extractions.yml), backfill-oracle-sources.yml, degraded-fetch and pool-remediate sweeps">
+          <div class="row"><span class="kind">origin: backfill</span><span class="ttl">Background Oracul runs</span></div>
+          <div class="desc">An Oracul run into the pool with no user waiting: the first estimate after publish; a re-ask when a news-indexer push's Oracul call was abandoned (daatan#1262); the weekly retry of stuck pool rows (Mondays 06:30 UTC); and maintenance sweeps, such as the manual backfill or re-reading badly fetched pages (daatan#1446). Never touches the summary text.</div>
+          <div class="ref mono">refreshOracleSnapshot() · saveOracleSnapshotOnly()</div>
+        </div>
+
+        <div class="node db" title="republishForecasts() · src/lib/services/forecast-republish.ts — admin route /api/admin/forecasts/republish, pool remediation">
+          <div class="row"><span class="kind">origin: republish</span><span class="ttl">Republish</span></div>
+          <div class="desc">Re-reads the aggregate of the pool a forecast already has and publishes it: no search, no reading, no LLM (daatan#1508). An admin run, dry-run by default; pool remediation uses it too.</div>
+          <div class="ref mono">republishForecasts()</div>
+        </div>
+
+        <div class="node bgn" title="POST /api/cron/requote · .github/workflows/requote.yml (daily 05:31 UTC) → saveClockSnapshot() · src/lib/services/context.ts">
+          <div class="row"><span class="kind">origin: clock</span><span class="ttl">Clock (daily)</span></div>
+          <div class="desc">Pure arithmetic, no Oracul, search or LLM: the estimate glides as time runs toward the deadline with nothing new reported, and is pinned once the outcome can no longer happen.</div>
+          <div class="ref mono">/api/cron/requote · saveClockSnapshot()</div>
+        </div>
+
+      </div>
     </div>
   </section>
 </div>
 
 <div class="handoff">
-  <span class="pill">⟶ <b>Create</b> ends at an ACTIVE forecast &nbsp;·&nbsp; <b>Analyze</b> runs later, on demand, as many times as you like</span>
+  <span class="pill">⟶ <b>Create</b> ends at an ACTIVE forecast with a first Oracul estimate on its way &nbsp;·&nbsp; <b>Update</b> keeps moving it: news pushes, the daily clock, maintenance runs, and the button</span>
 </div>
 
 <div class="insights">
-  <div class="card"><h3>🟥 Moderation runs twice</h3><p>Once when the express draft is generated, and <span class="em">again</span> on persist. The AI-off wizard path skips the draft, so its only moderation is on <code>POST /api/forecasts</code>.</p></div>
-  <div class="card"><h3>🟪 The "math" is in Analyze</h3><p>The draft's first probability is just an <span class="em">LLM suggestion</span>. "Guess chances" in review re-estimates via the Oracle, but the full calibrated, credibility-weighted estimate (mean/std/CI + per-source) comes from the Oracle's <code>/forecast</code> — the Analyze flow.</p></div>
+  <div class="card"><h3>🟥 Moderation runs twice</h3><p>Once beside the express draft's search (not for a bare URL), and <span class="em">again</span> on save. The AI-off wizard path skips the draft, so its only moderation is on <code>POST /api/forecasts</code>.</p></div>
+  <div class="card"><h3>🟪 The draft's number is a placeholder</h3><p>The draft's probability is an <span class="em">LLM suggestion</span>. Within about a minute of publishing, the first Oracul estimate replaces it, and every later Oracul number is the aggregate of the forecast's whole evidence pool. An LLM guess never overwrites an existing estimate. More in <a href="/docs/ai-estimate.html">the AI estimate deck</a>.</p></div>
   <div class="card"><h3>↺ Two kinds of "redo" in review</h3><p><span class="em">Regenerate</span> re-runs the whole 5-step draft (new search + new LLM draft) from your edited claim. <span class="em">Guess chances</span> only re-scores the probability on the articles already found — much cheaper, no new search.</p></div>
-  <div class="card"><h3>▦ Translate &amp; embed are background</h3><p>They're <span class="em">fire-and-forget</span> jobs fired after the row is saved — the response returns before they finish. They are not an inline stage between censorship and search.</p></div>
+  <div class="card"><h3>▦ Background work after save</h3><p>Embedding, headline, classification, translation and the first Oracul estimate are <span class="em">fire-and-forget</span> — the response returns before they finish. The forecast page polls for the first estimate.</p></div>
 </div>
 
 <footer>
-  <span>Generated from source · <span class="mono">oracle.ts · oracleSearch.ts · searchQuery.ts · expressPrediction.ts · context/route.ts · forecast.ts</span></span>
-  <span>Oracle = external TruthMachine (retro repo) · LLM = Gemini → Ollama</span>
+  <span>Checked against source at daatan <span class="mono">3fa1790b</span> (2026-12-08) · <span class="mono">expressPrediction.ts · searchQuery.ts · oracleSearch.ts · forecasts/route.ts · forecast.ts · creation-estimate.ts · oracle-backfill.ts · context/route.ts · context.ts</span></span>
+  <span>Oracul = external TruthMachine (retro repo) · LLM chain = <span class="mono">src/lib/llm/registry.ts</span></span>
 </footer>
 </body>
 </html>
