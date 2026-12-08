@@ -162,9 +162,48 @@ docker compose "${COMPOSE_ARGS[@]}" up -d certbot || echo "⚠️  Could not sta
 # --no-deps: nginx `depends_on: app`, and the app is started by `docker run` below, so
 # without it compose would try to create its own `app` container next to ours.
 # Non-fatal: a failure leaves the existing nginx serving.
+#
+# The config file itself is a single-file bind mount, which holds the inode it found when the
+# container started. Until #2491 the GCE deploy unpacked it with `tar -x`, which replaces the file
+# (new inode): nginx kept reading the old copy, reloads never applied a change, and an in-place
+# edit on the host (the maintenance page) never reached it. The deploy now copies it in place, as
+# AWS's `curl -o` always did, but a container started before that, or any other replacement,
+# leaves nginx detached. Then recreate it, on a config that passes `nginx -t` inside the running
+# container (same certs, same networks): the reload skips a failing config and the old one keeps
+# serving, and a recreate must not turn that into an nginx that cannot start.
+NGINX_CONF_SRC=""
+nginx_conf_stale() {
+    local seen want
+    docker ps --format '{{.Names}}' | grep -qx daatan-nginx || return 1
+    NGINX_CONF_SRC=$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/etc/nginx/nginx.conf"}}{{.Source}}{{end}}{{end}}' daatan-nginx) || return 1
+    [ -n "$NGINX_CONF_SRC" ] && [ -f "$NGINX_CONF_SRC" ] || return 1
+    seen=$(docker exec daatan-nginx stat -c %i /etc/nginx/nginx.conf 2>/dev/null) || return 1
+    [ "$seen" != "$(stat -c %i "$NGINX_CONF_SRC")" ] && return 0
+    seen=$(docker exec daatan-nginx sha256sum /etc/nginx/nginx.conf 2>/dev/null | cut -d' ' -f1) || return 1
+    want=$(sha256sum "$NGINX_CONF_SRC" | cut -d' ' -f1)
+    [ -n "$seen" ] && [ "$seen" != "$want" ]
+}
+nginx_conf_tests_ok() {
+    docker cp "$NGINX_CONF_SRC" daatan-nginx:/etc/nginx/nginx.conf.next >/dev/null &&
+        docker exec daatan-nginx nginx -t -q -c /etc/nginx/nginx.conf.next
+}
 echo ""
 echo "[+${SECONDS}s] 🌐 Phase 1c: Converging nginx with $COMPOSE_FILE..."
-docker compose "${COMPOSE_ARGS[@]}" up -d --no-deps nginx || echo "⚠️  Could not converge nginx (continuing deploy)"
+NGINX_UP_ARGS=(up -d --no-deps)
+NGINX_RECREATE=0
+if nginx_conf_stale; then
+    if nginx_conf_tests_ok; then
+        echo "   nginx does not see its config file (the file was replaced, not rewritten): recreating it"
+        NGINX_UP_ARGS+=(--force-recreate)
+        NGINX_RECREATE=1
+    else
+        echo "⚠️  The new nginx config fails nginx -t: nginx keeps its old config (continuing deploy)"
+    fi
+fi
+docker compose "${COMPOSE_ARGS[@]}" "${NGINX_UP_ARGS[@]}" nginx || echo "⚠️  Could not converge nginx (continuing deploy)"
+if [ "$NGINX_RECREATE" = 1 ] && nginx_conf_stale; then
+    echo "⚠️  nginx still does not see $NGINX_CONF_SRC after the recreate (continuing deploy)"
+fi
 # Phase 6 routes traffic over the edge network, so nginx must be on it even if the
 # converge above failed.
 if ! docker inspect daatan-nginx --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}}{{"\n"}}{{end}}' | grep -qx "$EDGE_NETWORK"; then
