@@ -11,6 +11,5 @@
 
 infra/mail-forwarder/index.mjs    # the SES mail-forwarder Lambda: AWS by nature, goes with the AWS exit
 infra/telegram-alerts/index.mjs   # the Telegram alerts Lambda: phase 6, one notifier
-src/lib/aws/secrets.ts            # SSM reads: phase 2, secrets from env
 src/lib/llm/panel/client.ts       # Bedrock Converse outside LLMProvider: phase 1 (Daatan/platform#60)
 src/lib/services/storage.ts       # StorageDriver's S3 driver: phase 4 moves it into an adapters/ module

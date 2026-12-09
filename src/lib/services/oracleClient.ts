@@ -1,7 +1,6 @@
 import { env } from '@/env'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
-import { getAwsSecret } from '@/lib/aws/secrets'
 import type { OracleCallType, OracleCallStatus } from '@prisma/client'
 
 const log = createLogger('oracle-log')
@@ -146,12 +145,11 @@ export function getOracleBaseUrl(): string | null {
 }
 
 /**
- * The Oracul's `x-api-key`, shared with retro's `oracle-api.service` off one SSM
- * parameter (`/daatan/shared/secrets/ORACLE_API_KEY`) so the two sides can't drift —
- * see docs/SECRETS.md. `env.ORACLE_API_KEY` stays as the local-dev/self-host fallback.
+ * The Oracul's `x-api-key`. It must equal the Oracul's own key: one value in daatan's
+ * bundles and the Oracul's, kept in step by hand (docs/SECRETS.md).
  */
 export function getOracleApiKey(): string {
-  return getAwsSecret('ORACLE_API_KEY') || env.ORACLE_API_KEY || ''
+  return env.ORACLE_API_KEY || ''
 }
 
 /**

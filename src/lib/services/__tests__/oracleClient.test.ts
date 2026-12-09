@@ -11,8 +11,6 @@ const { mockEnv } = vi.hoisted(() => ({
 }))
 vi.mock('@/env', () => ({ env: mockEnv }))
 
-const { mockGetAwsSecret } = vi.hoisted(() => ({ mockGetAwsSecret: vi.fn(() => '') }))
-vi.mock('@/lib/aws/secrets', () => ({ getAwsSecret: mockGetAwsSecret }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -40,20 +38,16 @@ beforeEach(() => {
   vi.clearAllMocks()
   mockEnv.ORACLE_URL = undefined
   mockEnv.ORACLE_API_KEY = undefined
-  mockGetAwsSecret.mockReturnValue('')
 })
 
 describe('getOracleApiKey', () => {
-  it('prefers the shared SSM secret over the env fallback', () => {
-    mockEnv.ORACLE_API_KEY = 'env-key'
-    mockGetAwsSecret.mockReturnValue('ssm-key')
-    expect(getOracleApiKey()).toBe('ssm-key')
-    expect(mockGetAwsSecret).toHaveBeenCalledWith('ORACLE_API_KEY')
-  })
-
-  it('falls back to the env var when SSM has no value', () => {
+  it('reads the env var', () => {
     mockEnv.ORACLE_API_KEY = 'env-key'
     expect(getOracleApiKey()).toBe('env-key')
+  })
+
+  it('is empty when the env var is unset', () => {
+    expect(getOracleApiKey()).toBe('')
   })
 })
 
