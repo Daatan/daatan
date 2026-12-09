@@ -119,7 +119,7 @@ describe('cloud SDK guard', () => {
 
   it('walks the code, infra/ included, and skips tests', () => {
     const names = sources()
-    expect(names).toContain('src/lib/aws/secrets.ts')
+    expect(names).toContain('src/lib/services/storage.ts')
     expect(names).toContain('infra/telegram-alerts/index.mjs')
     expect(names.some((n) => n.includes('__tests__/') || TEST_FILE.test(n))).toBe(false)
     expect(inAdapters('src/lib/adapters/s3.ts')).toBe(true)

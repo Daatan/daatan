@@ -1,115 +1,44 @@
 # Secret management
 
-One AWS account (`272007598366`, `eu-central-1`), one Secrets Manager, one Parameter
-Store — shared by `daatan`, `retro`, `news-indexer` and `elections`. **Isolation comes
-from IAM, not from separate stores.** That is the right call: four stores would buy
-isolation you already have, and would make the genuinely-shared values worse.
+**The app reads every secret from its environment, and only from there** (Daatan/platform#108,
+2026-12-10). Each environment has one Google Secret Manager bundle in project `daatan`:
+`daatan-env-prod` and `daatan-env-staging`. `scripts/fetch-secrets.sh` writes it to `~/app/.env`
+on every deploy ([Env bundle](#env-bundle-daatan-env-env-operations-and-runbooks) below). To
+change a secret, change it in the bundle and redeploy. A container restart does not pick it up
+([Updating a Secret](#updating-a-secret)).
 
-> **Google Cloud (staging since 2026-12-04, production since 2026-12-07).** Both environments
-> now run on GCE VMs with no AWS credentials. There the app's SSM read fails and it falls back
-> to the env value (`docs/GCP_MIGRATION.md`, "AWS dependencies"), so **an SSM-only change
-> reaches neither environment.** Until the app reads per-secret values from Google Secret
-> Manager, change `OPENROUTER_API_KEY` and `ORACLE_API_KEY` in the `daatan-env-<env>` bundle in
-> Google Secret Manager and redeploy ([Updating a Secret](#updating-a-secret)). The SSM model
-> below is how the AWS boxes read them.
-
-## The model
-
-| Kind | Where | Why |
-|---|---|---|
-| App secrets, rotated independently | **SSM SecureString** `/daatan/<env>/secrets/<NAME>` | free, KMS-encrypted, IAM-scopable per path, rotates without a redeploy |
-| Bootstrap secrets (DB password, GitHub token for the clone) | Secrets Manager `daatan-env-<env>`, `daatan-github-token` | needed before the app runs, injected at container start |
-| Shared across services | **SSM SecureString** `/daatan/shared/secrets/<NAME>`, one parameter, **referenced** — never copied | one rotation, one place |
-
-## Rotating an app secret
-
-> **AWS boxes only.** On the GCE VMs (staging and production) this does not take effect: see
-> the note at the top.
-
-No redeploy. The app caches for 5 minutes (warmed at boot in `src/instrumentation.ts`), and
-the AI-panel sweep re-warms the cache before it runs if that TTL has expired.
-
-```bash
-# Put the raw value in a file so it never appears in argv, `ps`, or shell history.
-umask 077
-printf '%s' "$(cat ~/.openrouter-key)" > /dev/shm/v
-python3 - <<'PY' > /dev/shm/put.json
-import json, pathlib
-json.dump({
-  "Name": "/daatan/staging/secrets/OPENROUTER_API_KEY",
-  "Value": pathlib.Path("/dev/shm/v").read_text().strip(),
-  "Type": "SecureString",
-  "Overwrite": True,
-}, open("/dev/stdout", "w"))
-PY
-aws ssm put-parameter --region eu-central-1 --cli-input-json file:///dev/shm/put.json
-shred -u /dev/shm/v /dev/shm/put.json
-```
-
-CloudTrail records the `PutParameter` call but not a `SecureString`'s value.
-
-Verify without printing it:
-
-```bash
-aws ssm get-parameter --name /daatan/staging/secrets/OPENROUTER_API_KEY \
-  --with-decryption --region eu-central-1 --query 'length(Parameter.Value)'
-```
-
-## Why not keep everything in `daatan-env-<env>`
-
-That blob is a single plaintext Secrets Manager value holding **every** credential the app
-has, including the database password. So:
-
-- rotating one key is a read-modify-write of all of them — you must materialise the DB
-  password to change an API key;
-- anything needing one value gets `GetSecretValue` on everything;
-- values shared with other services get **copied** into two or three blobs, and a
-  rotation that misses a copy fails silently.
-
-On **2026-07-10** all three bit at once: a stale `OPENROUTER_API_KEY` inside the blob made
-every AI-panel call return `401 "User not found."`, and the cron reported success while
-doing so. See `docs/LASSO.md`.
-
-New app secrets go in SSM. Existing ones migrate out of the blob one at a time; the code
-falls back to the env var, so a parameter that does not exist yet changes nothing.
-
-## Adding a secret
-
-Per-env secrets (`/daatan/<env>/secrets/<NAME>`, today only `OPENROUTER_API_KEY`) follow the
-steps below. A **shared** secret (`/daatan/shared/secrets/<NAME>`, today only
-`ORACLE_API_KEY`) is instead added to `SHARED_SECRET_NAMES` in `src/lib/aws/secrets.ts`, and
-its parameter is created by hand with `aws ssm put-parameter` — not by Terraform, since both
-envs' states would otherwise try to own it (`terraform/secrets_ssm.tf` already grants both
-roles read on `/daatan/shared/secrets/*`).
-
-1. Add the name to `local.app_secret_names` in `terraform/secrets_ssm.tf`.
-2. Add it to `AWS_SECRET_NAMES` in `src/lib/aws/secrets.ts`.
-3. Apply, **staging first**, targeted — never a blanket apply:
-   ```bash
-   cd terraform
-   terraform init -reconfigure -backend-config=backend-staging.hcl
-   terraform plan  -var environment=staging -target='aws_ssm_parameter.app_secrets["NAME"]'
-   terraform apply -var environment=staging -target='aws_ssm_parameter.app_secrets["NAME"]'
-   ```
-   `var.environment` defaults to `"prod"` and no tfvars are committed (`*.tfvars` is
-   gitignored; a local `terraform.tfvars`, if present, is auto-loaded and outranks the
-   default) — **omitting `-var environment=staging` writes prod resources from the staging
-   state file.** Use `init -reconfigure` whenever you switch between the two backends.
-4. Set the value with the rotation recipe above. Terraform creates it at `PLACEHOLDER`,
-   which the app reads as "not configured" (`ignore_changes = [value]` means an apply will
-   never overwrite a live credential).
+Until 2026-12-10 the app also read `OPENROUTER_API_KEY` and the shared `ORACLE_API_KEY` from SSM
+SecureStrings, cached for 5 minutes, so a key could rotate without a redeploy. The GCE VMs have no
+AWS credentials, so that read failed on every call after the cutovers (staging 2026-12-04,
+production 2026-12-07), and the env value was already the one in use. Daatan/platform#106
+(decision 2) made env-only the rule: of 30 SSM parameters only 4 had ever changed, 6 times in all.
 
 ## Precedence
 
-`getOpenRouterKey()` resolves: **admin setting (DB) → SSM SecureString → env var**.
-`getOracleApiKey()` (`src/lib/services/oracleClient.ts`) resolves: **SSM shared parameter →
-env var**.
+- `getOpenRouterKey()` (`src/lib/services/settings.ts`): **admin setting (DB) → env var**. The DB
+  setting stays first so a self-host operator's admin panel works.
+- `getOracleApiKey()` (`src/lib/services/oracleClient.ts`): **env var**.
 
-The DB setting stays first so a self-host operator's admin panel works. `env` stays last
-for local dev, CI and self-host. An unwarmed or unreachable SSM reads as `''` and falls
-through — SSM being down must never take the app down. On the GCE VMs (no AWS credentials)
-the SSM read fails every time, so the env var is what resolves there (`docs/GCP_MIGRATION.md`,
-"AWS dependencies").
+## The shared `ORACLE_API_KEY`
+
+The Oracul and daatan must hold the same value. It sits in `daatan-env-prod`, in
+`daatan-env-staging` and in the Oracul's own bundle, and a rotation changes all of them. Compare
+the copies by a hash of the value, never by printing it.
+
+## The lesson that made SSM look right
+
+The bundle is one value that holds every credential, the database password included. So
+rotating one key is a read-modify-write of all of them. On **2026-07-10**, a stale
+`OPENROUTER_API_KEY` inside the AWS blob made every AI-panel call return
+`401 "User not found."`, while the cron reported success (`docs/LASSO.md`). The fix now belongs
+on the host, not in the app: one Secret Manager secret per key, assembled into `.env` at deploy
+(Daatan/platform#106, phase 7).
+
+## AWS (for the record)
+
+The SSM parameters `/daatan/<env>/secrets/*` and `/daatan/shared/secrets/*`
+(`terraform/secrets_ssm.tf`) still exist. Nothing in daatan reads them any more. They go with the
+AWS teardown. The IAM notes below describe the AWS account as it was.
 
 ## Who can read what
 
@@ -131,8 +60,8 @@ the one deliberate exception — both envs read the same value there). (Until
   group 3, fixed): it was "shared between oracle-api.service and the daatan app", but
   daatan's role couldn't read `openclaw/*`, so daatan held a copy that could drift from
   retro's. Now one parameter, `/daatan/shared/secrets/ORACLE_API_KEY`, read by both
-  retro (`pipeline/src/tm/duel_report.py`) and daatan (`src/lib/aws/secrets.ts` via
-  `getOracleApiKey()`) — see the IAM read grant in `terraform/secrets_ssm.tf`. Still
+  retro (`pipeline/src/tm/duel_report.py`) and daatan (`getOracleApiKey()`), until
+  Daatan/platform#108 moved both to env. Still
   copied, not fixed by this pass: `daatan/news-indexer-secret`'s own description says
   to set the same value in `daatan-env-prod`, `daatan-env-staging` *and*
   `news-indexer-env`; and `openclaw/telegram-bot-token-daatan`'s human-facing copy now
@@ -184,12 +113,12 @@ Full, currently-active list. Vars marked "GitHub secret" are **also** needed at 
 | `GOOGLE_VERTEX_LOCATION` | ✅ | — | Vertex location; omit to default to `global` |
 | `GOOGLE_VERTEX_CLIENT_EMAIL` | ✅ | — | Vertex service-account email (needs the `Vertex AI User` role) |
 | `GOOGLE_VERTEX_PRIVATE_KEY` | ✅ | — | Vertex service-account private key (PEM; `\n`-escaped newlines are un-escaped at load) |
-| `OPENROUTER_API_KEY` | ✅ | — | OpenRouter: the main chain's last-resort leg and bots. No AI-panel member uses it since daatan#2283; the panel still resolves it, for any future OpenRouter member. The panel and main chain resolve it as admin setting (DB) → SSM `/daatan/<env>/secrets/OPENROUTER_API_KEY` → this env var (`getOpenRouterKey()`); bots read only this env var. The GCE VMs cannot read SSM, so there this env var is the key in use |
+| `OPENROUTER_API_KEY` | ✅ | — | OpenRouter: the main chain's last-resort leg and bots. No AI-panel member uses it since daatan#2283; the panel still resolves it, for any future OpenRouter member. The panel and main chain resolve it as admin setting (DB) → this env var (`getOpenRouterKey()`); bots read only this env var |
 | `SERPER_API_KEY` | ✅ | — | Serper.dev — read only by the `/api/health/search` credit check; web search itself goes through the Oracul |
 | `NIMBLEWAY_API_KEY` | ✅ | — | Nimble web scraping — passed to the container, but no `src/` code reads it |
 | `SERPAPI_API_KEY` | ✅ | — | SerpAPI — read only by the `/api/health/search` credit check |
 | `ORACLE_URL` | ✅ | — | TruthMachine Oracul base URL (typically `https://oracle.daatan.com`) |
-| `ORACLE_API_KEY` | ✅ | — | Shared `x-api-key` for the Oracul. On AWS the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` (#1578) was read first by `getOracleApiKey()`, with this env var as the fallback. The GCE VMs cannot read SSM, so there this env var is the key in use |
+| `ORACLE_API_KEY` | ✅ | — | Shared `x-api-key` for the Oracul, read by `getOracleApiKey()`. Must equal the Oracul's own key ("The shared `ORACLE_API_KEY`" above) |
 | `NEWS_INDEXER_SECRET` | ✅ | — | Inbound: shared secret validating the news-indexer → Daatan freshness push (`x-news-indexer-secret`) |
 | `NEWS_INDEXER_URL` | ✅ | — | Outbound: news-indexer base URL (e.g. `https://scrapper.daatan.com`) for the admin **Sources** panel + article matching |
 | `NEWS_INDEXER_API_KEY` | ✅ | — | Outbound: `x-api-key` Daatan sends to the news-indexer service |
@@ -320,9 +249,9 @@ Then redeploy so the container is recreated:
   ```
 - **Staging:** the next merge to `main`, or `gh workflow run deploy-gcp.yml -R Daatan/daatan --ref main`.
 
-**A `docker restart` alone does not apply the new value:** `blue-green-deploy.sh` starts the app with `docker run -e KEY=value …` (no `env_file`), and a restart keeps the container's original environment — running `./scripts/fetch-secrets.sh` first only refreshes `~/app/.env` on disk. Only a redeploy (which recreates the container) picks it up. On the GCE VMs this includes `OPENROUTER_API_KEY` and `ORACLE_API_KEY`: the SSM parameters that rotated live on AWS are not read there (see the note at the top).
+**A `docker restart` alone does not apply the new value:** `blue-green-deploy.sh` starts the app with `docker run -e KEY=value …` (no `env_file`), and a restart keeps the container's original environment — running `./scripts/fetch-secrets.sh` first only refreshes `~/app/.env` on disk. Only a redeploy (which recreates the container) picks it up. This holds for every secret, `OPENROUTER_API_KEY` and `ORACLE_API_KEY` included.
 
-For the shared `ORACLE_API_KEY` specifically, every copy must hold the same value: `daatan-env-prod` and `daatan-env-staging` (what daatan reads on GCE), the Oracul's own env (on the live Oracul, the GCE VM `oracul`), and the SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY`, which retro's `duel_report.py` and daatan on AWS read (#1578).
+For the shared `ORACLE_API_KEY` specifically, every copy must hold the same value: `daatan-env-prod` and `daatan-env-staging` (what daatan reads), and the Oracul's own env (on the live Oracul, the GCE VM `oracul`). The SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` is no longer read by anything (Daatan/platform#108).
 
 ---
 
@@ -559,7 +488,7 @@ A: Annually as preventative measure. Emergency rotation only if private key is l
 
 ### Remaining gaps
 
-- Bundle-held values are read from the in-container process environment (set by `docker run -e` at deploy), not directly from Secret Manager at runtime. Rotating them requires a redeploy. On AWS the SSM-held secrets (`OPENROUTER_API_KEY`, `ORACLE_API_KEY` — [the SSM model above](#the-model)) rotated live; the GCE VMs cannot read SSM, so there every secret, these two included, needs a redeploy.
+- Bundle-held values are read from the in-container process environment (set by `docker run -e` at deploy), not directly from Secret Manager at runtime. Rotating any of them requires a redeploy (by design since Daatan/platform#108).
 - No automated rotation (e.g. Lambda-driven password rotation for Postgres). Done manually on the schedule above.
 - The `production` → `daatan-env-prod` alias inside `fetch-secrets.sh` is load-bearing — if you ever add a new deploy env, extend the `case` statement in that script.
 
@@ -579,7 +508,7 @@ A: Annually as preventative measure. Emergency rotation only if private key is l
 1. Conduct security audit
 2. Update all documentation
 3. Review and improve security practices
-4. Consider moving the affected secrets out of the bundle into per-item SSM parameters ([the SSM model above](#the-model))
+4. Consider splitting the affected secrets out of the bundle into one Secret Manager secret per key, assembled into `.env` at deploy ([the lesson above](#the-lesson-that-made-ssm-look-right))
 
 #### If Server Is Compromised
 
@@ -596,7 +525,7 @@ A: Annually as preventative measure. Emergency rotation only if private key is l
 
 #### Adding a new secret
 
-On AWS, new **app** secrets that should rotate independently went in SSM instead — "Adding a secret" in [the SSM model above](#the-model). The GCE VMs cannot read SSM, so there every value goes in the `daatan-env-*` bundle, as below.
+Every value goes in the `daatan-env-*` bundle, as below. The app reads secrets only from env (Daatan/platform#108).
 
 1. Add to `.env.example` with a placeholder value and a short comment.
 2. Document it in the "What We Use" table above.
@@ -609,7 +538,7 @@ On AWS, new **app** secrets that should rotate independently went in SSM instead
 
 1. Generate the new value at its source of truth (provider dashboard, `openssl rand -hex 32`, etc.).
 2. Update both `daatan-env-prod` and `daatan-env-staging` bundles.
-3. Deploy (a `docker restart` alone does not pick up a bundle change). On AWS, SSM-held secrets took `aws ssm put-parameter --overwrite` instead and were live within 5 minutes; the GCE VMs do not read SSM.
+3. Deploy (a `docker restart` alone does not pick up a bundle change).
 4. Verify `/api/health` returns `200`; spot-check the affected feature.
 5. Record the rotation date in your password manager.
 

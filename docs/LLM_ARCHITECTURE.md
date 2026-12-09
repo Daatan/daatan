@@ -323,6 +323,6 @@ In both routes, Oracul is tried first; if it returns `null`, the express guess e
 | Env var | Required? | Notes |
 |---------|-----------|-------|
 | `ORACLE_URL` | Optional | Defaults to unconfigured (falls back to LLM). Set to `https://oracle.daatan.com` to enable. |
-| `ORACLE_API_KEY` | Optional | Must match the Oracul's own `ORACLE_API_KEY` (the live Oracul is the GCE VM `oracul`, with its own env). `getOracleApiKey()` (`src/lib/services/oracleClient.ts`) reads the shared SSM SecureString `/daatan/shared/secrets/ORACLE_API_KEY` first (docs#122 group 3), falling back to this env var for local dev / self-host. The GCE VMs cannot read SSM, so there this env var is the key in use (`docs/SECRETS.md`). |
+| `ORACLE_API_KEY` | Optional | Must match the Oracul's own `ORACLE_API_KEY` (the live Oracul is the GCE VM `oracul`, with its own env). `getOracleApiKey()` (`src/lib/services/oracleClient.ts`) reads this env var only (Daatan/platform#108, `docs/SECRETS.md`). |
 
 `ORACLE_URL` is validated in `src/env.ts` and delivered to production/staging via the `daatan-env-prod` / `daatan-env-staging` bundles (Google Secret Manager on the GCE VMs), which are pulled to `~/app/.env` on each deploy by `scripts/fetch-secrets.sh`. `ORACLE_API_KEY` is validated the same way but is no longer the primary source in SaaS — see above.
