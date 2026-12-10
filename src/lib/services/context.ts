@@ -419,6 +419,37 @@ function abstentionClearsEstimate(reason: string | null | undefined): boolean {
   return reason != null && CLEARING_ABSTAIN_REASONS.has(reason)
 }
 
+/** Why the published number is what it is after a write (`ContextSnapshot.publishCause`). */
+export type PublishCause = 'evidence' | 'clock' | 'pin' | 'held'
+
+/**
+ * What the page shows after an estimate write, and why (daatan#2525 step 1).
+ *
+ * - The write published its number: that number. Cause is 'pin' for a backed settlement
+ *   pin, 'clock' for the daily requote, 'evidence' otherwise.
+ * - The write was held (daatan#2047): the number already on the prediction row. Not the
+ *   latest clock row's value, which can differ after a pinned non-material write.
+ * - The write produced no number (an abstention, a run with no probability): nothing new
+ *   was published, so both fields are null and readers skip the row as they always did.
+ */
+async function publishedAfterWrite(args: {
+  predictionId: string
+  wroteNumber: number | null
+  glideHeld: boolean
+  kind: string
+  pin: boolean
+  prev: PreviousConfidence | null
+}): Promise<{ probability: number | null; cause: PublishCause | null }> {
+  if (args.wroteNumber !== null) {
+    return { probability: args.wroteNumber, cause: args.pin ? 'pin' : args.kind === 'clock' ? 'clock' : 'evidence' }
+  }
+  if (args.glideHeld) {
+    const standing = (args.prev ?? (await readPreviousConfidence(args.predictionId)))?.confidence ?? null
+    return { probability: standing, cause: standing === null ? null : 'held' }
+  }
+  return { probability: null, cause: null }
+}
+
 /**
  * Persist one AI-estimate write — any origin — as a ContextSnapshot plus a
  * consistent Prediction update, in a single transaction.
@@ -533,6 +564,18 @@ export async function recordEstimate(input: RecordEstimateInput) {
           }
         })()
       : {}
+  // daatan#2525 step 1: record what the page shows once this transaction commits, and why.
+  // The row's own `externalProbability` is what the write computed, which on a held write
+  // is not what stays published — scoring that value scored a number no reader saw.
+  const published = await publishedAfterWrite({
+    predictionId: input.predictionId,
+    wroteNumber: typeof estimateFields.confidence === 'number' ? estimateFields.confidence : null,
+    glideHeld,
+    kind: policy.kind,
+    pin: latchWrite,
+    prev,
+  })
+
   const predictionData: Prisma.PredictionUpdateInput = {
     ...estimateFields,
     ...(latchWrite ? { settled: true, settledAt: now } : {}),
@@ -571,6 +614,8 @@ export async function recordEstimate(input: RecordEstimateInput) {
         articlesUsed: articlesUsedOf(input.oracleSnapshot),
         materialChange,
         evidenceAt,
+        publishedProbability: published.probability,
+        publishCause: published.cause,
         // `?? undefined`, not `?? null`: an omitted `engine` must leave the column's
         // DB default ('v1') in force rather than overwriting it with an explicit NULL
         // (daatan#1617) — same convention `oracleSnapshot` above already uses.
@@ -728,6 +773,8 @@ const LIGHT_SNAPSHOT_SELECT = {
   createdAt: true,
   oracleSettled: true,
   oracleMean: true,
+  publishedProbability: true,
+  publishCause: true,
 } satisfies Prisma.ContextSnapshotSelect
 
 /**

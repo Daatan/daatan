@@ -24,6 +24,8 @@ const HORIZON_DAYS = { p7d: 7, p30d: 30 } as const
 
 type SnapshotRow = {
   externalProbability: number | null
+  /** What the page showed after this write (daatan#2525); absent or null on older rows. */
+  publishedProbability?: number | null
   createdAt: Date
   kind: string
   origin: string | null
@@ -53,7 +55,21 @@ function oracleFields(snapshot: Prisma.JsonValue) {
  * actually displayed, and scoring the system means scoring what it said, not
  * what its last piece of evidence said. `pFinalKind`/`pFinalOrigin` are stored
  * precisely so a later fit can separate the two.
+ *
+ * Row selection is by `externalProbability` and unchanged by daatan#2525: only the value
+ * read from the selected row changed (`shownProbability`). On a held write the selected
+ * row is an evidence row, so `pFinalKind` says 'evidence' while `pFinal` is the glide value
+ * that row left standing; the row's `publishCause` ('held') tells the two apart.
  */
+/**
+ * The number a snapshot row left on the page. `publishedProbability` where the row has it;
+ * `externalProbability` on rows older than that column. The two differ on a held write
+ * (daatan#2047): the row carries the raw pool value, the page kept the glide.
+ */
+function shownProbability(s: SnapshotRow | null): number | null {
+  return s ? (s.publishedProbability ?? s.externalProbability) : null
+}
+
 function lastPublishedAtOrBefore(snapshots: SnapshotRow[], at: Date): SnapshotRow | null {
   for (let i = snapshots.length - 1; i >= 0; i--) {
     const s = snapshots[i]
@@ -88,14 +104,14 @@ export function buildCalibrationRecord(input: CalibrationInputs) {
     predictionId: input.predictionId,
     outcome: input.outcome,
     resolvedAt,
-    pFinal: final?.externalProbability ?? null,
+    pFinal: shownProbability(final),
     pFinalAt: final?.createdAt ?? null,
     pFinalKind: final?.kind ?? null,
     pFinalOrigin: final?.origin ?? null,
     ...oracleFields(final?.oracleSnapshot ?? null),
-    p7d: horizons.p7d?.externalProbability ?? null,
+    p7d: shownProbability(horizons.p7d),
     p7dAt: horizons.p7d?.createdAt ?? null,
-    p30d: horizons.p30d?.externalProbability ?? null,
+    p30d: shownProbability(horizons.p30d),
     p30dAt: horizons.p30d?.createdAt ?? null,
     clockSnapshots: ordered.filter((s) => s.kind === 'clock').length,
     evidenceSnapshots: ordered.filter((s) => s.kind !== 'clock').length,
@@ -129,7 +145,7 @@ export async function recordCalibration(
       where: { predictionId: input.predictionId, insufficientData: false },
       orderBy: { createdAt: 'asc' },
       select: {
-        externalProbability: true, createdAt: true, kind: true, origin: true, oracleSnapshot: true,
+        externalProbability: true, publishedProbability: true, createdAt: true, kind: true, origin: true, oracleSnapshot: true,
       },
     })
     const data = buildCalibrationRecord({ ...input, snapshots })

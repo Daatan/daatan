@@ -739,6 +739,19 @@ model ContextSnapshot {
   // to createdAt.
   evidenceAt DateTime? @map("evidence_at")
 
+  // daatan#2525 step 1: what the page showed after this write — `Prediction.confidence` as
+  // it stood when the write's transaction committed. Equal to `externalProbability` on a
+  // write that published its number; the standing glide value on a held write (daatan#2047),
+  // whose `externalProbability` is the raw pool value nobody saw. Scoring reads this, falling
+  // back to `externalProbability` where it is null: a write that produced no number, and
+  // every row older than the column.
+  publishedProbability Int?    @map("published_probability")
+  // Why the published number is what it is after this write: 'evidence' (the pool value was
+  // published) | 'clock' (the daily requote) | 'pin' (a backed settlement pin) | 'held' (the
+  // write changed nothing; the glide stands). Null wherever `publishedProbability` is null.
+  // A move of the published number between two rows is explained by the later row's cause.
+  publishCause         String? @map("publish_cause") @db.VarChar(16)
+
   createdAt DateTime @default(now())
 
   @@index([predictionId, createdAt])
