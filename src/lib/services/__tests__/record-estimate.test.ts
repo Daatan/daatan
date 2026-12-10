@@ -523,6 +523,34 @@ describe('non-material writes hold the clock glide (daatan#2047)', () => {
     expect(notify).not.toHaveBeenCalled()
   })
 
+  it('a held write records the number the page kept, not the pool value it computed (daatan#2525)', async () => {
+    mockSnapshots(CLOCK)
+    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, oracleSnapshot: { sources: [] } })
+    expect(snapshotData()).toMatchObject({ externalProbability: 53, publishedProbability: 23, publishCause: 'held' })
+  })
+
+  it('a published evidence write records its own number with cause "evidence" (daatan#2525)', async () => {
+    mockSnapshots(null)
+    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, oracleSnapshot: { sources: [] } })
+    expect(snapshotData()).toMatchObject({ externalProbability: 53, publishedProbability: 53, publishCause: 'evidence' })
+  })
+
+  it('a clock requote records cause "clock"; a backed pin records "pin" (daatan#2525)', async () => {
+    mockSnapshots(CLOCK)
+    await recordEstimate({ predictionId: 'pred-1', origin: 'clock', probability: 21 })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 21, publishCause: 'clock' })
+
+    snapshotCreate.mockClear()
+    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 97, settled: true, oracleSnapshot: settledPool() })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 97, publishCause: 'pin' })
+  })
+
+  it('a write that produced no number records nothing as published (daatan#2525)', async () => {
+    mockSnapshots(CLOCK)
+    await recordEstimate({ predictionId: 'pred-1', origin: 'analyze', probability: null, insufficientData: true, insufficientReason: 'too_thin' })
+    expect(snapshotData()).toMatchObject({ publishedProbability: null, publishCause: null })
+  })
+
   it('still publishes a non-material write when no clock row follows the anchor', async () => {
     mockSnapshots(null)
     await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, ciLow: 51, ciHigh: 55, oracleSnapshot: { sources: [] } })

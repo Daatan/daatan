@@ -49,7 +49,7 @@ async function main() {
       where: { predictionId: p.id, insufficientData: false },
       orderBy: { createdAt: 'asc' },
       select: {
-        externalProbability: true, createdAt: true, kind: true, origin: true, oracleSnapshot: true,
+        externalProbability: true, publishedProbability: true, createdAt: true, kind: true, origin: true, oracleSnapshot: true,
       },
     })
     const data = buildCalibrationRecord({

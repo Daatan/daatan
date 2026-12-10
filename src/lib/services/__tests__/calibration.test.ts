@@ -47,6 +47,28 @@ describe('buildCalibrationRecord', () => {
     expect(r.pFinalOrigin).toBe('clock')
   })
 
+  it('scores what the page showed on a held write, not the pool value the row computed (daatan#2525)', () => {
+    // The clock glided to 23; a non-material evidence write then computed 53 and was held.
+    const r = build([
+      snap({ createdAt: day(40), externalProbability: 53, publishedProbability: 53 }),
+      snap({ createdAt: day(9), externalProbability: 23, publishedProbability: 23, kind: 'clock', origin: 'clock' }),
+      snap({ createdAt: day(8), externalProbability: 53, publishedProbability: 23 }),
+    ])
+    expect(r.p7d).toBe(23)
+    expect(r.pFinal).toBe(23)
+    // The selected row is still the held evidence row.
+    expect(r.pFinalAt).toEqual(day(8))
+    expect(r.pFinalKind).toBe('evidence')
+  })
+
+  it('falls back to the row value on rows older than the published column (daatan#2525)', () => {
+    const r = build([
+      snap({ createdAt: day(3), externalProbability: 70 }),
+      snap({ createdAt: day(2), externalProbability: 80, publishedProbability: null }),
+    ])
+    expect(r.pFinal).toBe(80)
+  })
+
   it('reads the horizons as of 7 and 30 days before resolution, not the nearest snapshot', () => {
     const r = build([
       snap({ createdAt: day(40), externalProbability: 10 }),
