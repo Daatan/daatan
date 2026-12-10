@@ -60,8 +60,8 @@ describe('getArticleDotRows (daatan#2300)', () => {
     await snap(p.id, T(3), {
       mean: 45,
       sources: [
-        { url: 'https://a.com/x', stance: -0.6, certainty: 0.9, title: 'A2', outletName: 'A Outlet', claimsDetail: [{ big: 'blob' }] },
-        { url: UTM, stance: 0.1, certainty: 0.3, title: null, sourceName: 'A News' },
+        { url: 'https://a.com/x', stance: -0.6, certainty: 0.9, title: 'A2', outletName: 'A Outlet', evidenceClass: 'reported_fact', settled: true, claimsDetail: [{ big: 'blob' }] },
+        { url: UTM, stance: 0.1, certainty: 0.3, title: null, sourceName: 'A News', settled: 'yes' },
         { url: 'https://b.com/y', stance: null, certainty: 0.5, title: 'B' },
         { url: 'https://c.com/z', stance: '0.3', certainty: 0.2 },
         { url: 'https://d.com/w', stance: 0.2, certainty: 0.2 },
@@ -82,9 +82,9 @@ describe('getArticleDotRows (daatan#2300)', () => {
     const rows = await getArticleDotRows(p.id)
     // gone.com left the pool, b.com has no stance and c.com's stance isn't a number: no vote.
     expect(rows).toEqual([
-      { readAt: T(3), firstSeenAt: T(2), url: 'https://a.com/x', stance: -0.6, certainty: 0.9, title: 'A2', sourceName: null, outletName: 'A Outlet', poolSize: 3 },
-      { readAt: T(3), firstSeenAt: T(1), url: UTM, stance: 0.1, certainty: 0.3, title: null, sourceName: 'A News', outletName: null, poolSize: 3 },
-      { readAt: T(3), firstSeenAt: T(3), url: 'https://d.com/w', stance: 0.2, certainty: 0.2, title: null, sourceName: null, outletName: null, poolSize: 3 },
+      { readAt: T(3), firstSeenAt: T(2), url: 'https://a.com/x', stance: -0.6, certainty: 0.9, title: 'A2', sourceName: null, outletName: 'A Outlet', evidenceClass: 'reported_fact', settled: true, poolSize: 3 },
+      { readAt: T(3), firstSeenAt: T(1), url: UTM, stance: 0.1, certainty: 0.3, title: null, sourceName: 'A News', outletName: null, evidenceClass: null, settled: null, poolSize: 3 },
+      { readAt: T(3), firstSeenAt: T(3), url: 'https://d.com/w', stance: 0.2, certainty: 0.2, title: null, sourceName: null, outletName: null, evidenceClass: null, settled: null, poolSize: 3 },
     ])
 
     // The two a.com URLs are one canonical article: first seen T(1), read as the later entry.
