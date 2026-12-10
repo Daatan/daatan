@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom'
 import Link from 'next/link'
 import { Maximize2, X } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import type { ArticleDot } from '@/lib/article-dots'
+import { DOT_KINDS, type ArticleDot, type DotKind } from '@/lib/article-dots'
 import { DAY_MS, ZOOM_PRESET_DAYS, presetApplies, presetDomain, tickTimestamps, zoomTo } from '@/lib/chart-zoom'
 import type { Side } from '@/lib/source-vote'
 import { articleHost } from '@/lib/utils/source-page'
@@ -20,6 +20,25 @@ const SIDE_BADGE: Record<Side, string> = {
   neutral: 'bg-gray-500/20 text-gray-400',
 }
 const SIDE_VOTE_KEY = { yes: 'voteYes', no: 'voteNo', neutral: 'voteNeutral' } as const
+/**
+ * Colour by kind of evidence (#2526). A dot's height already says which way the article leans,
+ * so colour is free to say what the article is. None of these is the amber of the estimate line.
+ */
+const KIND_COLOR: Record<DotKind, string> = {
+  fact: '#38BDF8',
+  reporting: '#A78BFA',
+  opinion: '#F472B6',
+  cited: '#2DD4BF',
+  other: '#6B7280',
+}
+const KIND_KEY = {
+  fact: 'kindFact',
+  reporting: 'kindReporting',
+  opinion: 'kindOpinion',
+  cited: 'kindCited',
+  other: 'kindOther',
+} as const
+type ColorMode = 'kind' | 'side'
 /** Same amber, same dash as the compact chart's "AI (Oracul)" line. */
 const LINE_COLOR = '#FBBF24'
 
@@ -38,6 +57,19 @@ const POINT_DOMAIN_PAD_MS = DAY_MS / 2
  *  notices first. A missing certainty draws the smallest dot rather than a guessed middle one. */
 export function dotRadius(certainty: number | null): number {
   return 3 + 6 * (certainty ?? 0)
+}
+
+/** Above this many dots in view they start to overlap into a solid band. */
+const DENSE_FROM = 200
+/**
+ * Fill opacity and radius scale for `count` dots in view. Up to `DENSE_FROM` dots draw as before;
+ * past it both fall with the square root of the count, so a band of 2,000 dots still shows
+ * where its mass is instead of one flat colour.
+ */
+export function dotDensity(count: number): { opacity: number; scale: number } {
+  if (count <= DENSE_FROM) return { opacity: 0.5, scale: 1 }
+  const k = Math.sqrt(DENSE_FROM / count)
+  return { opacity: Math.max(0.18, 0.5 * k), scale: Math.max(0.6, Math.sqrt(k)) }
 }
 
 /** The header control that opens the expanded view. Its own component so the compact chart
@@ -179,6 +211,19 @@ export function ArticleDotsView({
   const [brush, setBrush] = useState<{ x0: number; x1: number } | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
 
+  const [colorMode, setColorMode] = useState<ColorMode>('kind')
+  const [hiddenKinds, setHiddenKinds] = useState<ReadonlySet<DotKind>>(new Set())
+  const toggleKind = (kind: DotKind) =>
+    setHiddenKinds((prev) => {
+      const next = new Set(prev)
+      if (next.has(kind)) next.delete(kind)
+      else next.add(kind)
+      return next
+    })
+  // A response from an older server carries no `kind`; such a dot is "other".
+  const kindOf = (d: ArticleDot): DotKind => d.kind ?? 'other'
+  const presentKinds = DOT_KINDS.filter((k) => dots.some((d) => kindOf(d) === k))
+
   const [active, setActive] = useState<string | null>(null)
   const [pinned, setPinned] = useState(false)
   const hideTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -285,9 +330,10 @@ export function ArticleDotsView({
     if (line.length > 0 && full[1] > line[line.length - 1].t) path += `H${x(full[1])}`
 
     const visible = dots
-      .filter((d) => d.t >= tMin && d.t <= tMax)
+      .filter((d) => d.t >= tMin && d.t <= tMax && !hiddenKinds.has(kindOf(d)))
       .sort((a, b) => dotRadius(b.certainty) - dotRadius(a.certainty))
     const activeDot = active ? visible.find((d) => d.url === active) ?? null : null
+    const density = dotDensity(visible.length)
 
     const spanMs = tMax - tMin
     const fmt = new Intl.DateTimeFormat(
@@ -365,7 +411,7 @@ export function ArticleDotsView({
           <g clipPath={`url(#${clipId})`}>
             {visible.map((d) => {
               const isActive = d.url === active
-              const color = SIDE_COLOR[d.side]
+              const color = colorMode === 'kind' ? KIND_COLOR[kindOf(d)] : SIDE_COLOR[d.side]
               return (
                 <a
                   key={d.url}
@@ -400,11 +446,12 @@ export function ArticleDotsView({
                   <circle
                     cx={x(d.t)}
                     cy={y(d.probYes * 100)}
-                    r={dotRadius(d.certainty)}
+                    r={dotRadius(d.certainty) * (isActive ? 1 : density.scale)}
                     fill={color}
-                    fillOpacity={isActive ? 0.9 : 0.5}
-                    stroke={isActive ? '#FFFFFF' : color}
-                    strokeWidth={isActive ? 2 : 1}
+                    fillOpacity={isActive ? 0.9 : density.opacity}
+                    stroke={isActive || d.settling ? '#FFFFFF' : color}
+                    strokeOpacity={isActive || d.settling ? 1 : Math.min(1, density.opacity * 2)}
+                    strokeWidth={isActive ? 2 : d.settling ? 1.5 : 1}
                   />
                 </a>
               )
@@ -471,6 +518,15 @@ export function ArticleDotsView({
               <span className={`px-1.5 py-0.5 rounded-sm text-[11px] font-medium ${SIDE_BADGE[activeDot.side]}`}>
                 {voteText(activeDot)}
               </span>
+              <span className="inline-flex items-center gap-1 text-[11px] text-gray-400">
+                <span
+                  className="inline-block w-2 h-2 rounded-full"
+                  style={{ background: KIND_COLOR[kindOf(activeDot)] }}
+                  aria-hidden="true"
+                />
+                {t(KIND_KEY[kindOf(activeDot)])}
+                {activeDot.settling ? ` · ${t('settling')}` : ''}
+              </span>
               <span className="text-[11px] text-gray-500">
                 {t('firstRead', { date: tooltipFmt.format(activeDot.t) })}
               </span>
@@ -530,13 +586,59 @@ export function ArticleDotsView({
             </svg>
             {t('legendLine')}
           </span>
-          {(['yes', 'no', 'neutral'] as const).map((side) => (
-            <span key={side} className="inline-flex items-center gap-1.5">
-              <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: SIDE_COLOR[side] }} aria-hidden="true" />
-              {tSources(SIDE_VOTE_KEY[side])}
+          {colorMode === 'side' &&
+            (['yes', 'no', 'neutral'] as const).map((side) => (
+              <span key={side} className="inline-flex items-center gap-1.5">
+                <span className="inline-block w-2.5 h-2.5 rounded-full" style={{ background: SIDE_COLOR[side] }} aria-hidden="true" />
+                {tSources(SIDE_VOTE_KEY[side])}
+              </span>
+            ))}
+          {/* Kind entries are switches: a reader can hide opinions and look at facts alone. */}
+          {presentKinds.map((kind) => {
+            const on = !hiddenKinds.has(kind)
+            return (
+              <button
+                key={kind}
+                type="button"
+                onClick={() => toggleKind(kind)}
+                aria-pressed={on}
+                title={t('kindToggleHint')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-1 py-0.5 transition-colors hover:text-gray-200 ${on ? '' : 'text-gray-600 line-through'}`}
+              >
+                <span
+                  className="inline-block w-2.5 h-2.5 rounded-full"
+                  style={{
+                    background: colorMode === 'kind' ? KIND_COLOR[kind] : 'transparent',
+                    border: colorMode === 'kind' ? undefined : '1px solid #6B7280',
+                    opacity: on ? 1 : 0.35,
+                  }}
+                  aria-hidden="true"
+                />
+                {t(KIND_KEY[kind])}
+              </button>
+            )
+          })}
+          {dots.some((d) => d.settling) && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="inline-block w-2.5 h-2.5 rounded-full border-[1.5px] border-white" aria-hidden="true" />
+              {t('settling')}
             </span>
-          ))}
+          )}
           <span className="text-gray-500">{t('legendSize')}</span>
+          <span className="ms-auto inline-flex items-center gap-1">
+            <span className="text-gray-500">{t('colorBy')}</span>
+            {(['kind', 'side'] as const).map((mode) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => setColorMode(mode)}
+                aria-pressed={colorMode === mode}
+                className={pill(colorMode === mode)}
+              >
+                {t(mode === 'kind' ? 'colorByKind' : 'colorBySide')}
+              </button>
+            ))}
+          </span>
         </div>
 
         <p data-testid="article-dots-caption" className="mt-3 text-xs leading-relaxed text-gray-400">

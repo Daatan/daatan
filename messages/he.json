@@ -2492,7 +2492,17 @@
     "untitled": "כתבה ללא כותרת",
     "vote": "{vote} · {pct}%",
     "dotLabel": "{title} — {outlet}: {vote}",
-    "truncated": "מוצגות {shown} הכתבות בעלות הוודאות הגבוהה ביותר מתוך {total}."
+    "truncated": "מוצגות {shown} הכתבות בעלות הוודאות הגבוהה ביותר מתוך {total}.",
+    "colorBy": "צבע:",
+    "colorByKind": "סוג הראיה",
+    "colorBySide": "כיוון",
+    "kindFact": "עובדה מדווחת",
+    "kindReporting": "דיווח",
+    "kindOpinion": "דעה",
+    "kindCited": "הערכה מצוטטת",
+    "kindOther": "ללא סיווג",
+    "settling": "מדווחת שהעניין הוכרע",
+    "kindToggleHint": "לחצו כדי להסתיר או להציג את הסוג הזה"
   },
   "topics": {
     "filterLabel": "נושאים",

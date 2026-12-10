@@ -98,6 +98,8 @@ describe('GET /api/forecasts/[id]/article-dots', () => {
         probYes: 0.3,
         certainty: 0.5,
         side: 'no',
+        kind: 'other',
+        settling: false,
       },
     ])
   })

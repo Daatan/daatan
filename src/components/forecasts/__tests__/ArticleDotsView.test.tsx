@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import ProbabilityChart, { EXPAND_CLICK_DELAY_MS } from '../ProbabilityChart'
-import { dotRadius } from '../ArticleDotsView'
+import { dotDensity, dotRadius } from '../ArticleDotsView'
 import type { ArticleDot } from '@/lib/article-dots'
 import enMessages from '../../../../messages/en.json'
 import heMessages from '../../../../messages/he.json'
@@ -40,6 +40,8 @@ const DOTS: ArticleDot[] = [
     probYes: 0.8,
     certainty: 0.9,
     side: 'yes',
+    kind: 'fact',
+    settling: true,
   },
   {
     url: 'https://other.example/no-story',
@@ -50,6 +52,8 @@ const DOTS: ArticleDot[] = [
     probYes: 0.25,
     certainty: null,
     side: 'no',
+    kind: 'opinion',
+    settling: false,
   },
 ]
 
@@ -120,13 +124,45 @@ describe('expanded "every article" chart (daatan#2300)', () => {
     expect(yesDot).toHaveAttribute('href', 'https://news.example/yes-story')
     expect(yesDot).toHaveAttribute('target', '_blank')
     expect(yesDot.querySelector('circle')).toHaveAttribute('r', String(dotRadius(0.9)))
-    expect(yesDot.querySelector('circle')).toHaveAttribute('fill', '#10B981')
+    // Colour says what kind of evidence the article is (#2526); a settling article gets a white ring.
+    expect(yesDot.querySelector('circle')).toHaveAttribute('fill', '#38BDF8')
+    expect(yesDot.querySelector('circle')).toHaveAttribute('stroke', '#FFFFFF')
 
     // A dot without a title or outlet still gets a name: the fallback title and the host.
     const noDot = within(dialog).getByRole('link', { name: /Untitled article — other\.example: Won't happen · 25%/ })
     expect(noDot.querySelector('circle')).toHaveAttribute('r', String(dotRadius(null)))
     expect(within(dialog).getByText('2 articles read by the Oracul')).toBeInTheDocument()
     expect(within(dialog).queryByTestId('article-dots-truncated')).toBeNull()
+  })
+
+  it('colours by direction on request, and a legend entry hides its kind (#2526)', async () => {
+    renderChart()
+    fireEvent.click(expandButton())
+    const dialog = screen.getByRole('dialog')
+    const yesDot = await within(dialog).findByRole('link', { name: /Coalition talks advance/ })
+
+    fireEvent.click(within(dialog).getByRole('button', { name: enMessages.articleDots.colorBySide }))
+    expect(yesDot.querySelector('circle')).toHaveAttribute('fill', '#10B981')
+
+    // Only kinds that are in the pool get a switch.
+    expect(within(dialog).queryByRole('button', { name: enMessages.articleDots.kindReporting })).toBeNull()
+    const opinions = within(dialog).getByRole('button', { name: enMessages.articleDots.kindOpinion })
+    expect(opinions).toHaveAttribute('aria-pressed', 'true')
+    fireEvent.click(opinions)
+    expect(opinions).toHaveAttribute('aria-pressed', 'false')
+    expect(within(dialog).queryByRole('link', { name: /Untitled article/ })).toBeNull()
+    expect(within(dialog).getByRole('link', { name: /Coalition talks advance/ })).toBeInTheDocument()
+    fireEvent.click(opinions)
+    expect(within(dialog).getByRole('link', { name: /Untitled article/ })).toBeInTheDocument()
+  })
+
+  it('thins a dense cloud: same look up to 200 dots, fainter and smaller past it, never invisible', () => {
+    expect(dotDensity(2)).toEqual({ opacity: 0.5, scale: 1 })
+    expect(dotDensity(200)).toEqual({ opacity: 0.5, scale: 1 })
+    const dense = dotDensity(800)
+    expect(dense.opacity).toBeCloseTo(0.25)
+    expect(dense.scale).toBeCloseTo(Math.SQRT1_2)
+    expect(dotDensity(100000)).toEqual({ opacity: 0.18, scale: 0.6 })
   })
 
   it('says how many articles the cap left out when the pool was bigger than the response', async () => {
