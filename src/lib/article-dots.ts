@@ -40,6 +40,10 @@ export type ArticleDotRow = {
   sourceName: string | null
   /** Resolved news-indexer outlet identity, when the capture-time lookup found one. */
   outletName: string | null
+  /** The Oracul's evidence class for the article (`reported_fact`, `reporting`, …); absent on old rows. */
+  evidenceClass?: string | null
+  /** True when the article votes for settlement (it reports the event itself as decided). */
+  settled?: boolean | null
   /**
    * How many voting articles the pool holds before the `MAX_ARTICLE_DOTS` cap — the same on
    * every row.
@@ -62,6 +66,34 @@ export type ArticleDot = {
   /** Certainty of the current reading, 0–1 — the dot's size; null when the Oracul gave none. */
   certainty: number | null
   side: Side
+  /** What kind of evidence the article is — the dot's colour in the chart's default mode (#2526). */
+  kind: DotKind
+  /** The article votes for settlement — drawn with a ring. */
+  settling: boolean
+}
+
+/**
+ * The chart's evidence kinds, in legend order. The Oracul's five evidence classes fold into
+ * four a reader can tell apart: the two "cited" classes (someone else's stated share or
+ * probability) are one kind. `other` is a row with no class — extracted before the field existed.
+ */
+export const DOT_KINDS = ['fact', 'reporting', 'opinion', 'cited', 'other'] as const
+export type DotKind = (typeof DOT_KINDS)[number]
+
+export function dotKind(evidenceClass: string | null | undefined): DotKind {
+  switch (evidenceClass) {
+    case 'reported_fact':
+      return 'fact'
+    case 'reporting':
+      return 'reporting'
+    case 'opinion':
+      return 'opinion'
+    case 'cited_share':
+    case 'cited_probability':
+      return 'cited'
+    default:
+      return 'other'
+  }
 }
 
 const finite = (v: number | null | undefined): v is number => typeof v === 'number' && Number.isFinite(v)
@@ -134,6 +166,8 @@ export function buildArticleDots(rows: ArticleDotRow[]): ArticleDot[] {
       probYes: stanceProbYes(stance),
       certainty,
       side: getSide(stance),
+      kind: dotKind(acc.latest.evidenceClass),
+      settling: acc.latest.settled === true,
     })
   }
   return dots.sort((a, b) => a.firstSeenAt.localeCompare(b.firstSeenAt))

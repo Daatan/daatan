@@ -2492,7 +2492,17 @@
     "untitled": "Artikolo sen titolo",
     "vote": "{vote} · {pct}%",
     "dotLabel": "{title} — {outlet}: {vote}",
-    "truncated": "Montriĝas la {shown} plej certaj el {total} artikoloj."
+    "truncated": "Montriĝas la {shown} plej certaj el {total} artikoloj.",
+    "colorBy": "Koloro:",
+    "colorByKind": "Speco de indico",
+    "colorBySide": "Direkto",
+    "kindFact": "Raportita fakto",
+    "kindReporting": "Raportado",
+    "kindOpinion": "Opinio",
+    "kindCited": "Citita takso",
+    "kindOther": "Sen klaso",
+    "settling": "Diras ke ĝi estas decidita",
+    "kindToggleHint": "Klaku por kaŝi aŭ montri ĉi tiun specon"
   },
   "topics": {
     "filterLabel": "Temoj",

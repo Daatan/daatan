@@ -1354,6 +1354,8 @@ export async function getArticleDotRows(predictionId: string, limit = MAX_ARTICL
            r.elem ->> 'title' AS "title",
            r.elem ->> 'sourceName' AS "sourceName",
            r.elem ->> 'outletName' AS "outletName",
+           r.elem ->> 'evidenceClass' AS "evidenceClass",
+           CASE WHEN jsonb_typeof(r.elem -> 'settled') = 'boolean' THEN (r.elem ->> 'settled')::boolean END AS "settled",
            r.pool_size::int AS "poolSize"
     FROM ranked r
     ORDER BY r.ord

@@ -2492,7 +2492,17 @@
     "untitled": "Статья без заголовка",
     "vote": "{vote} · {pct}%",
     "dotLabel": "{title} — {outlet}: {vote}",
-    "truncated": "Показаны {shown} статей с самой высокой уверенностью из {total}."
+    "truncated": "Показаны {shown} статей с самой высокой уверенностью из {total}.",
+    "colorBy": "Цвет:",
+    "colorByKind": "Тип свидетельства",
+    "colorBySide": "Направление",
+    "kindFact": "Сообщённый факт",
+    "kindReporting": "Репортаж",
+    "kindOpinion": "Мнение",
+    "kindCited": "Чужая оценка",
+    "kindOther": "Без типа",
+    "settling": "Сообщает, что исход решён",
+    "kindToggleHint": "Нажмите, чтобы скрыть или показать этот тип"
   },
   "topics": {
     "filterLabel": "Темы",

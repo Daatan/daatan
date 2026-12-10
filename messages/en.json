@@ -2492,7 +2492,17 @@
     "untitled": "Untitled article",
     "vote": "{vote} · {pct}%",
     "dotLabel": "{title} — {outlet}: {vote}",
-    "truncated": "Showing the {shown} most certain of {total} articles."
+    "truncated": "Showing the {shown} most certain of {total} articles.",
+    "colorBy": "Colour:",
+    "colorByKind": "Kind of evidence",
+    "colorBySide": "Direction",
+    "kindFact": "Reported fact",
+    "kindReporting": "Reporting",
+    "kindOpinion": "Opinion",
+    "kindCited": "Someone's cited estimate",
+    "kindOther": "Unclassified",
+    "settling": "Says it is decided",
+    "kindToggleHint": "Click to hide or show this kind"
   },
   "topics": {
     "filterLabel": "Topics",

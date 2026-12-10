@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { buildArticleDots, type ArticleDotRow } from '../article-dots'
+import { dotKind, buildArticleDots, type ArticleDotRow } from '../article-dots'
 
 const D1 = '2026-11-01T00:00:00.000Z'
 const D2 = '2026-11-02T00:00:00.000Z'
@@ -123,5 +123,26 @@ describe('buildArticleDots (daatan#2300)', () => {
       row({ firstSeenAt: new Date(D1), url: 'https://e.com/early' }),
     ])
     expect(dots.map((d) => d.url)).toEqual(['https://e.com/early', 'https://e.com/late'])
+  })
+
+  it('colour kind: the two cited classes are one kind, a missing or unknown class is "other" (#2526)', () => {
+    expect(dotKind('reported_fact')).toBe('fact')
+    expect(dotKind('reporting')).toBe('reporting')
+    expect(dotKind('opinion')).toBe('opinion')
+    expect(dotKind('cited_share')).toBe('cited')
+    expect(dotKind('cited_probability')).toBe('cited')
+    expect(dotKind(null)).toBe('other')
+    expect(dotKind('something_new')).toBe('other')
+  })
+
+  it('carries the kind and the settlement vote of the current reading', () => {
+    const [dot] = buildArticleDots([
+      row({ evidenceClass: 'reported_fact', settled: true }),
+    ])
+    expect(dot.kind).toBe('fact')
+    expect(dot.settling).toBe(true)
+    const [old] = buildArticleDots([row({})])
+    expect(old.kind).toBe('other')
+    expect(old.settling).toBe(false)
   })
 })
