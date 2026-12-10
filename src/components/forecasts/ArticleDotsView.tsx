@@ -363,7 +363,6 @@ export function ArticleDotsView({
           ))}
 
           <g clipPath={`url(#${clipId})`}>
-            {path && <path d={path} fill="none" stroke={LINE_COLOR} strokeWidth={2} strokeDasharray="4 2" />}
             {visible.map((d) => {
               const isActive = d.url === active
               const color = SIDE_COLOR[d.side]
@@ -410,6 +409,16 @@ export function ArticleDotsView({
                 </a>
               )
             })}
+            {/* The estimate line goes above the dots: on a dense pool the dots form a solid
+                band and a line under them cannot be seen (#2526). A dark outline keeps it
+                readable on any dot colour; neither path takes pointer events, so the dots
+                under the line stay clickable. */}
+            {path && (
+              <g pointerEvents="none" data-testid="article-dots-estimate-line">
+                <path d={path} fill="none" stroke="#0F172A" strokeOpacity={0.85} strokeWidth={5} strokeLinejoin="round" />
+                <path d={path} fill="none" stroke={LINE_COLOR} strokeWidth={2} strokeDasharray="4 2" />
+              </g>
+            )}
           </g>
 
           {brushing && brush && (
