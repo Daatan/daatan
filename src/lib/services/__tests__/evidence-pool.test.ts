@@ -648,6 +648,45 @@ describe('recomputeFromPool', () => {
     )
   })
 
+  describe('fields for the digest shadow (retro#1201)', () => {
+    const sentBody = () => JSON.parse(mockOraculFetch.mock.calls[0][2]!.body as string)
+    const findUnique = vi.mocked(prisma.prediction.findUnique)
+
+    beforeEach(() => {
+      findMany.mockResolvedValue([poolArticle()] as never)
+      mockOraculFetch.mockResolvedValue({ ok: true, json: async () => AGGREGATE } as never)
+    })
+
+    it('sends the forecast id and its resolution rules', async () => {
+      findUnique.mockResolvedValue({ resolutionRules: '  Resolves YES if sworn in.  ' } as never)
+
+      await recomputeFromPool('pred-1', null, null)
+
+      expect(sentBody()).toMatchObject({ prediction_id: 'pred-1', resolution_rules: 'Resolves YES if sworn in.' })
+    })
+
+    it('cuts rules at the 8000 characters the Oracul accepts', async () => {
+      findUnique.mockResolvedValue({ resolutionRules: 'x'.repeat(9000) } as never)
+
+      await recomputeFromPool('pred-1', null, null)
+
+      expect(sentBody().resolution_rules).toHaveLength(8000)
+    })
+
+    it('omits the rules when there are none, and when reading them fails', async () => {
+      findUnique.mockResolvedValue({ resolutionRules: null } as never)
+      await recomputeFromPool('pred-1', null, null)
+      expect(sentBody()).not.toHaveProperty('resolution_rules')
+
+      mockOraculFetch.mockClear()
+      findUnique.mockRejectedValue(new Error('db down'))
+      const out = await recomputeFromPool('pred-1', null, null)
+      expect(sentBody()).not.toHaveProperty('resolution_rules')
+      expect(sentBody().prediction_id).toBe('pred-1')
+      expect(out).not.toBeNull()
+    })
+  })
+
   it('surfaces evidence_mass/n_eff/age_adjusted_mass from the pool aggregate (daatan#1563)', async () => {
     findMany.mockResolvedValue([poolArticle(), poolArticle({ id: 'art-2' })] as never)
     mockOraculFetch.mockResolvedValue({
