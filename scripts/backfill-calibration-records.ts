@@ -24,7 +24,7 @@ import { PrismaClient } from '@prisma/client'
 import { PrismaPg } from '@prisma/adapter-pg'
 import { Pool } from 'pg'
 
-import { buildCalibrationRecord } from '../src/lib/services/calibration'
+import { buildCalibrationRecord, loadCalibrationSnapshots } from '../src/lib/services/calibration'
 
 async function main() {
   const dryRun = process.argv.includes('--dry-run')
@@ -45,13 +45,7 @@ async function main() {
   let scorable = 0
 
   for (const p of resolved) {
-    const snapshots = await prisma.contextSnapshot.findMany({
-      where: { predictionId: p.id, insufficientData: false },
-      orderBy: { createdAt: 'asc' },
-      select: {
-        externalProbability: true, publishedProbability: true, createdAt: true, kind: true, origin: true, oracleSnapshot: true,
-      },
-    })
+    const snapshots = await loadCalibrationSnapshots(p.id, p.resolvedAt!, prisma)
     const data = buildCalibrationRecord({
       predictionId: p.id,
       outcome: p.status === 'RESOLVED_CORRECT' ? 'correct' : 'wrong',
