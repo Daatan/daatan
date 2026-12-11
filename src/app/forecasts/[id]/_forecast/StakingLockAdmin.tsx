@@ -64,7 +64,7 @@ export function StakingLockAdmin({ prediction, onChanged }: Props) {
           <Icon className="w-4 h-4 mt-0.5 shrink-0" />
           <span>
             {closed
-              ? 'Staking is closed and the forecast is awaiting resolution. Reopening puts it back in the feeds and lets people stake again.'
+              ? 'Staking is closed and the forecast is awaiting resolution. Reopening lets people stake again.'
               : 'Close staking without resolving: no new or changed stakes, the forecast moves to Awaiting Resolution and keeps receiving evidence. Resolve it later as usual.'}
           </span>
         </div>

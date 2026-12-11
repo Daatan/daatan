@@ -43,8 +43,8 @@ const PAST = '2020-01-01T12:00:00.000Z'
 const mockFindUnique = vi.mocked(prisma.prediction.findUnique)
 const mockRetro = vi.mocked(prisma.retroSimulation.findUnique)
 
-function existing(status: string, originalLanguage = 'en') {
-  return { originalLanguage, claimText: 'X will happen', resolveByDatetime: new Date(PAST), status } as never
+function existing(status: string, originalLanguage = 'en', storedDeadline = PAST) {
+  return { originalLanguage, claimText: 'X will happen', resolveByDatetime: new Date(storedDeadline), status } as never
 }
 
 beforeEach(() => {
@@ -65,6 +65,17 @@ describe('updateForecast — extending the deadline of a PENDING forecast (daata
     })
     expect(calls).toEqual(['updateMany', 'update'])
     expect(tx.prediction.update.mock.calls[0][0].data.resolveByDatetime).toEqual(new Date(FUTURE))
+  })
+
+  // daatan#2534: PENDING before the deadline means an admin closed staking. The edit form
+  // sends the deadline with every save, so a typo fix would have reopened it.
+  it('leaves it PENDING when it was closed before its deadline', async () => {
+    mockFindUnique.mockResolvedValue(existing('PENDING', 'en', '2099-06-30T23:59:59.000Z'))
+
+    await updateForecast('p1', { resolveByDatetime: FUTURE })
+
+    expect(tx.prediction.updateMany).not.toHaveBeenCalled()
+    expect(mockRetro).not.toHaveBeenCalled()
   })
 
   it('leaves it PENDING when the new deadline has already ended', async () => {

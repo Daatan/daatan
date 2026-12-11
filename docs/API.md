@@ -64,7 +64,7 @@ Get single forecast by id or slug. Public; returns `userCommitment` if authentic
 ### `PATCH /api/forecasts/[id]` — Auth
 Update forecast (author or admin). Core fields editable only on DRAFT; `isPublic` editable on any status.
 
-Moving the `resolveByDatetime` of a `PENDING` forecast to a deadline that has not ended yet puts it back to `ACTIVE` (daatan#2262): staking reopens and it leaves Awaiting Resolution. This is the same rule the unresolve route uses. A retro simulation stays as it is.
+Moving the `resolveByDatetime` of a `PENDING` forecast whose deadline had ended to a deadline that has not ended yet puts it back to `ACTIVE` (daatan#2262; a forecast an admin closed for stakes before its deadline stays closed through edits, daatan#2534): staking reopens and it leaves Awaiting Resolution. This is the same rule the unresolve route uses. A retro simulation stays as it is.
 
 **Body** — `patchPredictionSchema` (claimText, detailsText, resolutionRules, resolveByDatetime, isPublic, options)
 
