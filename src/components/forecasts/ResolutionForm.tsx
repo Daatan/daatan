@@ -52,11 +52,34 @@ interface ResolutionFormProps {
   claimDeadline?: string | Date | null
   resolveByDatetime?: string | Date | null
   onResolved?: () => void
+  /** Waits before each "did it land?" check after a gateway error. Tests shorten it. */
+  recheckDelaysMs?: number[]
 }
 
 const RESOLVE_TIMEOUT_MS = 90_000
+const GATEWAY_STATUSES = [502, 503, 504]
+const RECHECK_DELAYS_MS = [2_000, 6_000, 12_000]
 
-export function ResolutionForm({ predictionId, outcomeType, options, settled, confidence, claimDeadline, resolveByDatetime, onResolved }: ResolutionFormProps) {
+/**
+ * A gateway error says the answer was lost, not that the write failed: the app can
+ * restart around a resolution (daatan#2530). Ask the server what it holds: the forecast's
+ * status, or `null` if it never answered.
+ */
+async function fetchStatus(predictionId: string, delaysMs: number[]): Promise<string | null> {
+  for (const delayMs of delaysMs) {
+    await new Promise((resolve) => setTimeout(resolve, delayMs))
+    try {
+      const response = await fetch(`/api/forecasts/${predictionId}`, { cache: 'no-store' })
+      if (!response.ok) continue
+      const { status } = await response.json()
+      if (typeof status !== 'string') continue
+      return status
+    } catch { /* still restarting — try again */ }
+  }
+  return null
+}
+
+export function ResolutionForm({ predictionId, outcomeType, options, settled, confidence, claimDeadline, resolveByDatetime, onResolved, recheckDelaysMs = RECHECK_DELAYS_MS }: ResolutionFormProps) {
   const { aiResearch } = useCapabilities()
   const [outcome, setOutcome] = useState<'correct' | 'wrong' | 'void' | 'unresolvable' | null>(null)
   const [correctOptionId, setCorrectOptionId] = useState<string>('')
@@ -74,6 +97,7 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
   const resolveTimers = useRef<ReturnType<typeof setTimeout>[]>([])
   const [error, setError] = useState<string | null>(null)
   const [resolved, setResolved] = useState(false)
+  const [resolvedAs, setResolvedAs] = useState<string | null>(null)
   const aiPrefill = useRef<{ outcome: typeof outcome; note: string } | null>(null)
 
   const selectOutcome = (next: typeof outcome) => {
@@ -215,6 +239,20 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
         }),
       })
 
+      if (GATEWAY_STATUSES.includes(response.status)) {
+        const status = await fetchStatus(predictionId, recheckDelaysMs)
+        if (status && status !== 'ACTIVE' && status !== 'PENDING') {
+          // Show what the server holds, which need not be this click's outcome.
+          setResolvedAs(status.replace('RESOLVED_', '').toLowerCase())
+          setResolved(true)
+          onResolved?.()
+          return
+        }
+        if (status === null) {
+          throw new Error(`The server returned an error (HTTP ${response.status}) and did not confirm the outcome. Reload the page to check whether the forecast was resolved before retrying.`)
+        }
+      }
+
       if (!response.ok) {
         // A proxy error page (502/504) is HTML, not JSON — don't surface a parse error.
         const data = await response.json().catch(() => ({}))
@@ -247,11 +285,11 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
 
   if (resolved) {
     return (
-      <div className="bg-teal/10 border border-green-200 rounded-lg p-6 flex items-center gap-3 text-green-800">
-        <CheckCircle className="w-6 h-6 text-green-600 shrink-0" />
+      <div className="bg-teal/10 border border-green-500/40 rounded-lg p-6 flex items-center gap-3 text-green-300">
+        <CheckCircle className="w-6 h-6 text-green-400 shrink-0" />
         <div>
-          <div className="font-semibold">Forecast resolved as: {outcome}</div>
-          <div className="text-sm text-green-600">Page will refresh shortly.</div>
+          <div className="font-semibold">Forecast resolved as: {resolvedAs ?? outcome}</div>
+          <div className="text-sm text-green-400">Page will refresh shortly.</div>
         </div>
       </div>
     )

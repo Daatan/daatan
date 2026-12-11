@@ -16,6 +16,8 @@ interface ModeratorResolutionSectionProps {
   confidence?: number | null
   claimDeadline?: string | Date | null
   resolveByDatetime?: string | Date | null
+  /** The page keeps the forecast in client state, which router.refresh() does not touch (daatan#2530). */
+  onResolved?: () => void
 }
 
 export function ModeratorResolutionSection({
@@ -27,6 +29,7 @@ export function ModeratorResolutionSection({
   confidence,
   claimDeadline,
   resolveByDatetime,
+  onResolved,
 }: ModeratorResolutionSectionProps) {
   const { data: session } = useSession()
   const router = useRouter()
@@ -66,7 +69,11 @@ export function ModeratorResolutionSection({
             confidence={confidence}
             claimDeadline={claimDeadline}
             resolveByDatetime={resolveByDatetime}
-            onResolved={() => router.refresh()}
+            onResolved={() => {
+              onResolved?.()
+              // Chart, timeline and contributing sources come from server props.
+              router.refresh()
+            }}
           />
         </div>
       )}
