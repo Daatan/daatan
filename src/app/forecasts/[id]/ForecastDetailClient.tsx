@@ -46,6 +46,8 @@ import { MarketDeadlineNote } from './_forecast/MarketDeadlineNote'
 import { EstimateLegend, type AiLegendState } from './_forecast/EstimateLegend'
 import { AwaitingResolutionAdmin } from './_forecast/AwaitingResolutionAdmin'
 import { SettledLatchAdmin } from './_forecast/SettledLatchAdmin'
+import { StakingLockAdmin } from './_forecast/StakingLockAdmin'
+import { PENDING_EVIDENCE_GRACE_DAYS } from '@/lib/services/evidence-eligibility'
 import { RevertResolutionAdmin } from './_forecast/RevertResolutionAdmin'
 import { EvidencePoolAdmin } from './_forecast/EvidencePoolAdmin'
 import { endsFirstEstimateWait, firstEstimateDeadline, useFirstEstimatePoll } from './_forecast/useFirstEstimatePoll'
@@ -559,7 +561,12 @@ export default function ForecastDetailClient({
         initialContext={showTranslated && translatedFields?.detailsText ? translatedFields.detailsText : prediction.detailsText}
         initialContextUpdatedAt={prediction.contextUpdatedAt}
         initialSnapshots={initialContextSnapshots}
-        canAnalyze={!!session?.user && prediction.status === 'ACTIVE'}
+        // Mirrors acceptsEvidence, which the route applies: a forecast closed for stakes
+        // still takes evidence for a bounded time past its deadline (daatan#2534).
+        canAnalyze={!!session?.user && (
+          prediction.status === 'ACTIVE' ||
+          (prediction.status === 'PENDING' && resolveByMs >= nowMs - PENDING_EVIDENCE_GRACE_DAYS * 86_400_000)
+        )}
         newsAnchor={prediction.newsAnchor}
         onAiEstimate={setAiEstimate}
         commitmentsOpen={prediction.status === 'ACTIVE' && !commitmentsLocked}
@@ -947,6 +954,12 @@ export default function ForecastDetailClient({
           const updated = await fetch(`/api/forecasts/${id}`).then(r => r.json())
           setPrediction(updated)
         }}
+      />
+
+      {/* Admin-only: close staking without resolving, or reopen it (daatan#2534) */}
+      <StakingLockAdmin
+        prediction={prediction}
+        onChanged={(status) => setPrediction(p => (p ? { ...p, status } : p))}
       />
 
       {/* Admin-only false-settlement override (renders nothing unless settled) */}

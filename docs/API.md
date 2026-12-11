@@ -64,7 +64,7 @@ Get single forecast by id or slug. Public; returns `userCommitment` if authentic
 ### `PATCH /api/forecasts/[id]` — Auth
 Update forecast (author or admin). Core fields editable only on DRAFT; `isPublic` editable on any status.
 
-Moving the `resolveByDatetime` of a `PENDING` forecast to a deadline that has not ended yet puts it back to `ACTIVE` (daatan#2262): staking reopens and it leaves Awaiting Resolution. This is the same rule the unresolve route uses. A retro simulation stays as it is.
+Moving the `resolveByDatetime` of a `PENDING` forecast whose deadline had ended to a deadline that has not ended yet puts it back to `ACTIVE` (daatan#2262; a forecast an admin closed for stakes before its deadline stays closed through edits, daatan#2534): staking reopens and it leaves Awaiting Resolution. This is the same rule the unresolve route uses. A retro simulation stays as it is.
 
 **Body** — `patchPredictionSchema` (claimText, detailsText, resolutionRules, resolveByDatetime, isPublic, options)
 
@@ -269,6 +269,8 @@ The app then dedupes by `canonicalKey`, so `www.` and tracking-param variants in
 
 ### `POST /api/forecasts/[id]/context` — Auth
 Refresh the AI context for a forecast: fetches web articles for the claim, asks an LLM to summarise them, computes an "AI %" probability, and appends a new snapshot to the context timeline. Author-only and rate-limited to once per 24h per forecast. Same visibility as `GET /api/forecasts/[id]`.
+
+Allowed for the forecasts the automatic evidence path takes (`acceptsEvidence`, `src/lib/services/evidence-eligibility.ts`): `ACTIVE`, and `PENDING` until 60 days past `resolveByDatetime`, so a forecast closed for stakes and awaiting resolution can still be updated (daatan#2534). Anything else is a `400`.
 
 **Article search** goes through the Oracul `POST /search` with the last `CONTEXT_SEARCH_WINDOW_DAYS` (2) days as `date_from` (daatan#1754) and `min_results = CONTEXT_SEARCH_MIN_RESULTS` (= the 15-article budget, daatan#1757): when the Oracul's news-indexer alone serves fewer hits than that, it tops the set up from the paid providers (dedup by URL) so the update also sees sources the index does not hold. If that pass returns fewer than `CONTEXT_SEARCH_WIDEN_BELOW` (3) hits, one more search runs over the last `CONTEXT_SEARCH_WIDE_WINDOW_DAYS` (30) days and its new URLs are appended after the narrow-window ones (daatan#2210), so rarely covered topics (a monthly index) don't come back empty; a failed wide search keeps the narrow hits, and the 503 fires only when both are empty. All four constants live in `src/app/api/forecasts/[id]/context/route.ts`.
 
@@ -562,6 +564,8 @@ List all forecasts regardless of status.
 
 ### `PATCH /api/admin/forecasts/[id]` — Admin / Resolver / Approver
 Set a forecast's status. **Body** `{ status }` (any `PredictionStatus`). An APPROVER may only move a `PENDING_APPROVAL` forecast to `ACTIVE` (403 otherwise). Setting `VOID`/`UNRESOLVABLE` also notifies search engines of the URL change.
+
+The forecast page's admin control "Close staking" / "Reopen staking" (daatan#2534) is this call with `PENDING` / `ACTIVE`: `PENDING` closes staking without resolving, and the forecast keeps receiving evidence. Reopening is offered only while `resolveByDatetime` has not ended, since the deadline sweep would close it again.
 
 ### `DELETE /api/admin/forecasts/[id]`
 Delete a forecast (any status). `404` if not found.

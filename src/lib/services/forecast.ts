@@ -800,14 +800,19 @@ const UPDATE_INCLUDE = {
  * transitionExpiredPredictions moves ACTIVE→PENDING, keyed off resolveByDatetime, so an
  * extended deadline used to leave staking closed and the forecast stuck in Awaiting
  * Resolution. Same rule as unresolvePrediction. A retro simulation never goes live (#2217).
+ *
+ * Only a forecast whose stored deadline had ended is reopened. One that is PENDING before
+ * its deadline was closed for stakes by an admin (daatan#2534), and the edit form sends the
+ * deadline with every save, so without this any edit would reopen staking.
  */
 async function reopensOnNewDeadline(
   id: string,
-  status: PredictionStatus | undefined,
+  existing: { status: PredictionStatus; resolveByDatetime: Date } | null,
   resolveByDatetime: string | undefined,
   now = new Date(),
 ): Promise<boolean> {
-  if (status !== 'PENDING' || !resolveByDatetime) return false
+  if (existing?.status !== 'PENDING' || !resolveByDatetime) return false
+  if (deadlineEndsAt(existing.resolveByDatetime) > now) return false
   if (deadlineEndsAt(new Date(resolveByDatetime)) <= now) return false
   const retro = await prisma.retroSimulation.findUnique({ where: { predictionId: id }, select: { predictionId: true } })
   return !retro
@@ -1032,7 +1037,7 @@ export async function updateForecast(id: string, data: UpdateForecastData) {
     },
   })
   if (data.resolveByDatetime) auditResolveByDatetime('update', new Date(data.resolveByDatetime), { predictionId: id })
-  const reopen = await reopensOnNewDeadline(id, existing?.status, data.resolveByDatetime)
+  const reopen = await reopensOnNewDeadline(id, existing, data.resolveByDatetime)
   if (reopen) log.info({ predictionId: id, resolveByDatetime: data.resolveByDatetime }, 'deadline extended: PENDING forecast reopened')
 
   // Either field can change independently in a PATCH — use the effective (post-edit)
