@@ -175,6 +175,36 @@ describe('POST /api/forecasts/[id]/context', () => {
     } as never)
   })
 
+  // daatan#2534: the automatic evidence path already takes a forecast that is closed for
+  // stakes and awaiting resolution (daatan#2122); the manual update refused it.
+  describe('which forecasts can be updated (daatan#2534)', () => {
+    const DAY = 86_400_000
+
+    it('updates a forecast that is closed for stakes and awaiting resolution', async () => {
+      vi.mocked(getForecastForContextUpdate).mockResolvedValue(
+        { ...BASE_PREDICTION, status: 'PENDING', resolveByDatetime: new Date(Date.now() + 20 * DAY) } as never,
+      )
+
+      const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) })
+
+      expect(res.status).toBe(200)
+      await collectDoneEvent(res)
+      expect(vi.mocked(saveContextUpdate)).toHaveBeenCalled()
+    })
+
+    it.each([
+      ['a resolved forecast', { status: 'RESOLVED_CORRECT', resolveByDatetime: new Date(Date.now() - DAY) }],
+      ['one awaiting resolution past the evidence grace period', { status: 'PENDING', resolveByDatetime: new Date(Date.now() - 61 * DAY) }],
+    ])('refuses %s', async (_label, overrides) => {
+      vi.mocked(getForecastForContextUpdate).mockResolvedValue({ ...BASE_PREDICTION, ...overrides } as never)
+
+      const res = await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) })
+
+      expect(res.status).toBe(400)
+      expect(vi.mocked(countUserContextUpdates)).not.toHaveBeenCalled()
+    })
+  })
+
   describe('extraction claim gate (daatan#1172)', () => {
     it('only sends newly-claimed articles to the Oracul — an unchanged article must not be re-extracted', async () => {
       vi.mocked(claimArticlesForExtraction).mockResolvedValue([

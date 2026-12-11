@@ -15,6 +15,7 @@ import { resolvePooledEstimate, type ResolvedPoolEstimate, type SingleRunEstimat
 import { createLogger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { aiResearchEnabled } from '@/lib/capabilities'
+import { acceptsEvidence } from '@/lib/services/evidence-eligibility'
 import {
   getContextTimeline,
   getForecastForContextUpdate,
@@ -104,8 +105,10 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
 
         // Any logged-in user can trigger a context analysis
 
-        if (prediction.status !== 'ACTIVE') {
-            return apiError('Context can only be updated for active predictions', 400)
+        // Same rule as the automatic evidence path: a forecast closed for stakes and
+        // awaiting resolution still takes evidence (daatan#2122, daatan#2534).
+        if (!acceptsEvidence(prediction)) {
+            return apiError('Context can only be updated for forecasts that are active or awaiting resolution', 400)
         }
 
         // Rate Limiting: per-forecast cooldown
