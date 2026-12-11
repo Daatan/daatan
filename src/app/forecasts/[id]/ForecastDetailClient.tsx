@@ -931,6 +931,13 @@ export default function ForecastDetailClient({
         confidence={prediction.confidence}
         claimDeadline={prediction.claimDeadline}
         resolveByDatetime={prediction.resolveByDatetime}
+        onResolved={() => {
+          // The new status hides the resolver panel and shows the resolution (daatan#2530).
+          fetch(`/api/forecasts/${id}`)
+            .then((r) => (r.ok ? r.json() : null))
+            .then((data) => { if (data) setPrediction(data) })
+            .catch(() => {})
+        }}
       />
 
       {/* Admin-only revert of a mistaken resolution (renders nothing unless resolved) */}

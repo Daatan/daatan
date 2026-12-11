@@ -106,20 +106,61 @@ describe('ResolutionForm', () => {
     })
   })
 
-  it('shows the HTTP status, not a parse error, when an error body is not JSON', async () => {
-    mockFetch.mockResolvedValueOnce({
-      ok: false,
-      status: 502,
-      json: async () => { throw new SyntaxError('Unexpected token <') },
-    })
-
-    render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
-
+  const gatewayError = { ok: false, status: 502, json: async () => { throw new SyntaxError('Unexpected token <') } }
+  const resolveAsCorrect = (onResolved?: () => void) => {
+    render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} recheckDelaysMs={[0]} />)
     fireEvent.click(screen.getByText('Correct'))
     fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
+  }
+
+  // daatan#2530: the app restarted right after the resolution committed; the form said
+  // "Failed to resolve" about a forecast that was already resolved.
+  it('reports success when a gateway error hides a resolution that landed', async () => {
+    mockFetch.mockResolvedValueOnce(gatewayError)
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'RESOLVED_CORRECT' }) })
+    const onResolved = vi.fn()
+
+    resolveAsCorrect(onResolved)
+
+    await waitFor(() => {
+      expect(screen.getByText('Forecast resolved as: correct')).toBeInTheDocument()
+    })
+    expect(mockFetch.mock.calls[1][0]).toBe('/api/forecasts/pred-1')
+    expect(onResolved).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the outcome the server holds, not the one just clicked', async () => {
+    mockFetch.mockResolvedValueOnce(gatewayError)
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'RESOLVED_WRONG' }) })
+
+    resolveAsCorrect()
+
+    await waitFor(() => {
+      expect(screen.getByText('Forecast resolved as: wrong')).toBeInTheDocument()
+    })
+  })
+
+  it('shows the plain error when a gateway error left the forecast open', async () => {
+    mockFetch.mockResolvedValueOnce(gatewayError)
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ACTIVE' }) })
+    const onResolved = vi.fn()
+
+    resolveAsCorrect(onResolved)
 
     await waitFor(() => {
       expect(screen.getByText('Failed to resolve prediction (HTTP 502)')).toBeInTheDocument()
+    })
+    expect(onResolved).not.toHaveBeenCalled()
+  })
+
+  it('asks for a reload when the server cannot confirm after a gateway error', async () => {
+    mockFetch.mockResolvedValueOnce(gatewayError)
+    mockFetch.mockResolvedValueOnce(gatewayError)
+
+    resolveAsCorrect()
+
+    await waitFor(() => {
+      expect(screen.getByText(/HTTP 502\) and did not confirm the outcome\. Reload the page/)).toBeInTheDocument()
     })
   })
 
