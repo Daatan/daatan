@@ -1209,6 +1209,28 @@ function auditAlreadyOccurredAtCreation(
   )
 }
 
+/** retro's `PoolAggregateRequest.prediction_id` / `.resolution_rules` length limits. */
+const POOL_PREDICTION_ID_MAX = 64
+const POOL_RESOLUTION_RULES_MAX = 8000
+
+/**
+ * The forecast's resolution rules for retro's digest shadow (retro#1201), or null.
+ * Never throws: the rules are an extra for a log-only lane, so a failed read must not
+ * cost the recompute. Longer rules are cut at retro's limit, not dropped.
+ */
+async function resolutionRulesForShadow(predictionId: string): Promise<string | null> {
+  try {
+    const row = await prisma.prediction.findUnique({
+      where: { id: predictionId },
+      select: { resolutionRules: true },
+    })
+    const rules = row?.resolutionRules?.trim()
+    return rules ? rules.slice(0, POOL_RESOLUTION_RULES_MAX) : null
+  } catch {
+    return null
+  }
+}
+
 /**
  * Aggregate a forecast's entire evidence pool into one estimate, via retro's
  * `/pool/aggregate` (retro docs/ORACLE_VARIABLES.md §6).
@@ -1242,6 +1264,8 @@ export async function recomputeFromPool(
   if (usable.length === 0) return null
 
   auditAlreadyOccurredAtCreation(predictionId, usable, claimCreatedAt)
+
+  const resolutionRules = await resolutionRulesForShadow(predictionId)
 
   let res: Response
   try {
@@ -1307,6 +1331,13 @@ export async function recomputeFromPool(
         // `question`. Log-only on retro's side (confusion-flag rule 2); omitted when
         // there is no question or no parse.
         ...withQuestionQuantity(claimText && claimText.trim().length >= 5 ? claimText.trim() : null, claimArchetype, predictionId),
+        // Read only by retro's digest shadow (retro#1201), which logs a model's reading
+        // of the pool beside the pooled mean: the id joins its ledger to this forecast,
+        // the rules complete the prompt it was backtested with. Neither reaches the
+        // estimator. Both are bounded to retro's field limits (64 / 8000), because a
+        // value over the limit would 422 the whole aggregate.
+        ...(predictionId.length <= POOL_PREDICTION_ID_MAX ? { prediction_id: predictionId } : {}),
+        ...(resolutionRules ? { resolution_rules: resolutionRules } : {}),
       }),
       // 30 s, was 10 s (daatan#2118). retro's /pool/aggregate cost grows faster than
       // linearly with the usable rows sent: at ~1,100 rows it no longer fit in 10 s
