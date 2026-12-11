@@ -70,7 +70,7 @@ function shownProbability(s: SnapshotRow | null): number | null {
   return s ? (s.publishedProbability ?? s.externalProbability) : null
 }
 
-function lastPublishedAtOrBefore(snapshots: SnapshotRow[], at: Date): SnapshotRow | null {
+function lastPublishedAtOrBefore<T extends SnapshotRow>(snapshots: T[], at: Date): T | null {
   for (let i = snapshots.length - 1; i >= 0; i--) {
     const s = snapshots[i]
     if (s.createdAt <= at && s.externalProbability !== null) return s
@@ -119,6 +119,34 @@ export function buildCalibrationRecord(input: CalibrationInputs) {
 }
 
 /**
+ * A forecast's snapshot history in the shape `buildCalibrationRecord` reads.
+ *
+ * `oracleSnapshot` holds the whole evidence pool and runs to megabytes a row, while the
+ * record reads three scalars from the final row only. Selecting it on every row killed
+ * the prod app on a forecast with a long history (daatan#2532): the load ran before the
+ * resolve response, so the resolver saw a 502 for a resolution that had committed. So:
+ * scalars for all rows, the JSON for the one row that needs it.
+ */
+export async function loadCalibrationSnapshots(
+  predictionId: string,
+  resolvedAt: Date,
+  client: PrismaClient | typeof prisma = prisma,
+): Promise<SnapshotRow[]> {
+  const rows = await client.contextSnapshot.findMany({
+    where: { predictionId, insufficientData: false },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, externalProbability: true, publishedProbability: true, createdAt: true, kind: true, origin: true },
+  })
+  const snapshots: (SnapshotRow & { id: string })[] = rows.map((r) => ({ ...r, oracleSnapshot: null }))
+  const final = lastPublishedAtOrBefore(snapshots, resolvedAt)
+  if (final) {
+    const full = await client.contextSnapshot.findUnique({ where: { id: final.id }, select: { oracleSnapshot: true } })
+    final.oracleSnapshot = full?.oracleSnapshot ?? null
+  }
+  return snapshots
+}
+
+/**
  * Write (or refresh) the calibration record for a resolved binary.
  *
  * Never throws: the caller runs this after the resolution transaction has
@@ -141,13 +169,7 @@ export async function recordCalibration(
   client: PrismaClient | typeof prisma = prisma,
 ): Promise<void> {
   try {
-    const snapshots = await client.contextSnapshot.findMany({
-      where: { predictionId: input.predictionId, insufficientData: false },
-      orderBy: { createdAt: 'asc' },
-      select: {
-        externalProbability: true, publishedProbability: true, createdAt: true, kind: true, origin: true, oracleSnapshot: true,
-      },
-    })
+    const snapshots = await loadCalibrationSnapshots(input.predictionId, input.resolvedAt, client)
     const data = buildCalibrationRecord({ ...input, snapshots })
     await client.calibrationRecord.upsert({
       where: { predictionId: input.predictionId },

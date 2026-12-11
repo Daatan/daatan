@@ -199,3 +199,57 @@ describe('recordCalibration — dispute flag', () => {
     expect(call.create.disputeNote).toBeUndefined()
   })
 })
+
+// daatan#2532: the pool JSON of every snapshot was loaded to read three scalars from one
+// row, and on a long history that load took the prod app past its memory limit.
+describe('recordCalibration — snapshot load', () => {
+  const at = (iso: string) => new Date(iso)
+  const row = (id: string, createdAt: string, externalProbability: number | null) => ({
+    id, createdAt: at(createdAt), externalProbability, publishedProbability: null, kind: 'evidence', origin: 'news',
+  })
+
+  it('reads the pool JSON of the final row only', async () => {
+    const { recordCalibration } = await import('../calibration')
+    const client = {
+      contextSnapshot: {
+        findMany: vi.fn().mockResolvedValue([
+          row('s1', '2026-07-01T00:00:00Z', 0.4),
+          row('s2', '2026-07-20T00:00:00Z', 0.7),
+          row('s3', '2026-08-02T00:00:00Z', 0.9), // after the resolution
+        ]),
+        findUnique: vi.fn().mockResolvedValue({ oracleSnapshot: { ciLow: 60, ciHigh: 80, settled: true } }),
+      },
+      calibrationRecord: { upsert: vi.fn().mockResolvedValue({}) },
+    }
+
+    await recordCalibration(
+      { predictionId: 'p1', outcome: 'correct', resolvedAt: at('2026-08-01T12:00:00Z') },
+      client as never,
+    )
+
+    expect(client.contextSnapshot.findMany.mock.calls[0][0].select).not.toHaveProperty('oracleSnapshot')
+    expect(client.contextSnapshot.findUnique).toHaveBeenCalledTimes(1)
+    expect(client.contextSnapshot.findUnique.mock.calls[0][0]).toEqual({ where: { id: 's2' }, select: { oracleSnapshot: true } })
+    const { create } = client.calibrationRecord.upsert.mock.calls[0][0]
+    expect(create).toMatchObject({ pFinal: 0.7, ciLow: 60, ciHigh: 80, settledAtFinal: true, evidenceSnapshots: 3 })
+  })
+
+  it('asks for no pool JSON when nothing was published', async () => {
+    const { recordCalibration } = await import('../calibration')
+    const client = {
+      contextSnapshot: {
+        findMany: vi.fn().mockResolvedValue([row('s1', '2026-07-01T00:00:00Z', null)]),
+        findUnique: vi.fn(),
+      },
+      calibrationRecord: { upsert: vi.fn().mockResolvedValue({}) },
+    }
+
+    await recordCalibration(
+      { predictionId: 'p1', outcome: 'wrong', resolvedAt: at('2026-08-01T12:00:00Z') },
+      client as never,
+    )
+
+    expect(client.contextSnapshot.findUnique).not.toHaveBeenCalled()
+    expect(client.calibrationRecord.upsert.mock.calls[0][0].create.pFinal).toBeNull()
+  })
+})
