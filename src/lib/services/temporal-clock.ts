@@ -361,6 +361,7 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
       tEff: result.tEff.toISOString(),
       c: result.c,
       direction: c.claimDirection,
+      at: now.toISOString(),
     },
   })
 

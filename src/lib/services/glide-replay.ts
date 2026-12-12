@@ -14,7 +14,8 @@ const DAY_MS = 86_400_000
 export interface ReplayRow {
   id: string
   slug?: string | null
-  /** When the number was published: the snapshot's write time. */
+  /** The instant the number was computed at (the row's `at`; its insert time on rows that
+   *  predate that key, which can be a moment later and move a rounding by a point). */
   at: string
   direction: GlideDirection
   claimDeadline: string

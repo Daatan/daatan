@@ -566,7 +566,7 @@ describe('evidence writes publish the glided pool (daatan#2525)', () => {
       externalProbability: 50,
       publishedProbability: 23,
       publishCause: 'held',
-      meta: { glide: { cause: 'held', pool: 50, evidenceAgeDays: null, direction: 'ARRIVAL' } },
+      meta: { glide: { cause: 'held', pool: 50, evidenceAgeDays: null, direction: 'ARRIVAL', at: expect.any(String) } },
     })
   })
 
