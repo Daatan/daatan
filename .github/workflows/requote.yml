@@ -1,9 +1,10 @@
 name: Temporal Requote
 
 # Daily trigger for /api/cron/requote, the temporal-model daily driver (retro
-# docs/TEMPORAL_MODEL_PLAN.md #4 Stage 0): pure arithmetic per open forecast
-# (the zero-parameter constant-hazard glide + impossibility pin), no
-# Oracul/search/LLM call except a bounded self-heal classification pass.
+# docs/TEMPORAL_MODEL_PLAN.md #4 Stage 0): per open forecast, one compute-only
+# Oracul pool recompute (no search, no LLM) and the zero-parameter
+# constant-hazard glide + impossibility pin on its result (daatan#2525). The
+# only model calls are a bounded self-heal classification pass.
 #
 # WHERE THIS RUNS:
 #   A GitHub Actions runner makes the HTTP request; the EC2 app process does
@@ -77,8 +78,8 @@ jobs:
           BODY_JSON=$(jq -n --argjson archetypes "$ARCHS_JSON" --argjson dryRun "$DRY_RUN_JSON" \
             '{archetypes: $archetypes, dryRun: $dryRun}')
 
-          # Self-heal classifies up to 5 forecasts (15s LLM timeout each) —
-          # generous ceiling under this so slow LLM calls don't fail the run.
+          # The server stops starting new forecasts 75 s into the run and reports
+          # the rest as `deferred`, so the response arrives inside this limit.
           HTTP=$(curl -s -o /tmp/requote_body.txt -w "%{http_code}" \
             --max-time 120 \
             -X POST \

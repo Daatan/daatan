@@ -241,6 +241,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
             evidenceMass?: number | null
             nEff?: number | null
             ageAdjustedMass?: number | null
+            meanEvidenceAgeDays?: number | null
             /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
             engine?: string | null
             schemaVersion?: string | null
@@ -315,6 +316,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                 evidenceMass: resolved.evidenceMass,
                 nEff: resolved.nEff,
                 ageAdjustedMass: resolved.ageAdjustedMass,
+                meanEvidenceAgeDays: resolved.meanEvidenceAgeDays,
                 engine: provenance?.engine ?? undefined,
                 schemaVersion: provenance?.schema_version ?? undefined,
             }
@@ -591,6 +593,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                     let evidenceMass: number | null = null
                     let nEff: number | null = null
                     let ageAdjustedMass: number | null = null
+                    let meanEvidenceAgeDays: number | null | undefined
                     let engine: string | null = null
                     let schemaVersion: string | null = null
 
@@ -612,6 +615,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                         evidenceMass = estimationResult.evidenceMass ?? null
                         nEff = estimationResult.nEff ?? null
                         ageAdjustedMass = estimationResult.ageAdjustedMass ?? null
+                        meanEvidenceAgeDays = estimationResult.meanEvidenceAgeDays
                         engine = estimationResult.engine ?? null
                         schemaVersion = estimationResult.schemaVersion ?? null
                     }
@@ -642,6 +646,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                         evidenceMass,
                         nEff,
                         ageAdjustedMass,
+                        meanEvidenceAgeDays,
                         engine,
                         schemaVersion,
                         now,

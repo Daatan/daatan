@@ -632,7 +632,7 @@ Re-extract evidence-pool rows whose fetch was degraded (daatan#1446). Both metho
 ### `POST /api/admin/forecasts/republish` — Admin or `x-cron-secret`
 Re-publish the named forecasts' estimates from the evidence pool they **already** have ([daatan#1508](https://github.com/Daatan/daatan/issues/1508)): one compute-only Oracul `/pool/aggregate` per forecast (`resolvePooledEstimate`), written through `recordEstimate` under the `republish` origin — no search, no extractor, no LLM, and the pool itself is never mutated. **Body** `{ forecastIds: string[], mode?: 'dry-run' | 'apply' }`. **`mode` defaults to `dry-run`**, which computes every would-be number and writes nothing. Max 50 ids per call.
 
-The `republish` origin's policy is the point: `kind: 'evidence'` so an apply re-anchors the temporal clock (stopping a glide decaying from a stale anchor), and `canSettle: false` so an operator run can never latch `Prediction.settled` — if the pool genuinely settles, the ordinary push path pins it. A re-publish that reproduces the published number is reported `unchanged` (still written, but non-material, so the glide clock is unmoved). Per-forecast failures (`not_found`, `not_active`, `empty_pool`, `pool_unreadable`, the pool's own insufficiency reason) never abort the batch; response is `{ mode, ok, unchanged, failed, forecasts: [{ predictionId, claimText, status, reason, poolSize, usableSize, confidenceBefore, confidenceAfter }] }`.
+The `republish` origin's policy is the point: `kind: 'evidence'` so an apply publishes the pool the way any evidence write does (on an open-ended forecast, glided by the pool's evidence age, daatan#2525), and `canSettle: false` so an operator run can never latch `Prediction.settled` — if the pool genuinely settles, the ordinary push path pins it. A re-publish that reproduces the published number is reported `unchanged` (still written). Per-forecast failures (`not_found`, `not_active`, `empty_pool`, `pool_unreadable`, the pool's own insufficiency reason) never abort the batch; response is `{ mode, ok, unchanged, failed, forecasts: [{ predictionId, claimText, status, reason, poolSize, usableSize, confidenceBefore, confidenceAfter }] }`.
 
 ### `POST /api/admin/forecasts/backfill-rules` — Admin
 LLM-generate resolution rules for all forecasts that are missing them. Long-running (up to 300s).
@@ -991,18 +991,34 @@ Triggered by `.github/workflows/ai-panel.yml` at 04:43 and 16:43 UTC, not the
 EC2 crontab.
 
 ### `POST /api/cron/requote`
-Temporal-clock daily driver: pure-arithmetic glide requote per open forecast
-(no Oracul/search/LLM call except the bounded self-heal classification pass).
+Temporal-clock daily driver (daatan#2525). For each open-ended (`DIFFUSE`)
+active forecast it makes one compute-only Oracul `/pool/aggregate` call (no
+search, no LLM) and publishes `glide(pool, c)` with
+`c = timeLeft / (timeLeft + mean_evidence_age_days)`:
+`src/lib/services/evidence-glide.ts`, the same function `recordEstimate` applies
+to an evidence write, so both paths give one number for one state. The only
+model calls are the bounded self-heal classification pass.
 Auth: `x-cron-secret` header. JSON body `{ archetypes?: string[], dryRun?:
 boolean }` — archetypes defaults to `["diffuse"]` and comes from the
 `TEMPORAL_CLOCK_ARCHETYPES` repo variable; `TEMPORAL_CLOCK_DISABLED=true` on
 the server is a hard kill switch (returns `{ok: true, disabled: true}`).
+
+A forecast's published number is left standing, and counted in the summary, when
+the Oracul call fails (`skippedPoolUnavailable`), the pool gives no estimate
+(`skippedNoPool`) or has no dated row (`skippedNoEvidenceAge`), the horizon has
+passed and the evidence is newer than it (`skippedPastHorizon`), or the pool
+asserts settlement without the latch (`skippedUnlatchedPin`). The run stops
+starting new forecasts 75 s in and reports the rest as `deferred`; the order is
+random, so the next run reaches them. A write happens only on a move of at
+least 1 point. `dryRun` writes nothing and returns `preview`: `{id, slug, from,
+to, pool, c}` per forecast. The tick's recompute omits `prediction_id` and
+`resolution_rules`, so it never feeds the Oracul's per-recompute shadow logs.
 Triggered by `.github/workflows/requote.yml`, whose cron asks for 05:31 UTC daily; GitHub starts it 6–11 h late (Nov 2026).
 
 The glide only touches `ACTIVE` forecasts, so its c=0 end value (ARRIVAL 3,
 SURVIVAL 97) is usually **not** what gets published at the deadline. The
-forecast turns `PENDING` first, and a fresh evidence anchor near the deadline
-restarts the glide anyway. This is deliberate (daatan#2074): the end value is
+forecast turns `PENDING` first, and evidence newer than the horizon stops the
+glide anyway (`skippedPastHorizon`). This is deliberate (daatan#2074): the end value is
 right only if the event did not happen, and the clock can't know that, because
 `settled` often fails to latch. A forced final pin, measured on 18 past-deadline
 forecasts (2026-11-02), would have moved 7 toward the outcome and 5 away from it

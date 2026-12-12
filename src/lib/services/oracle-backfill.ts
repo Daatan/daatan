@@ -287,6 +287,7 @@ export async function refreshOracleSnapshot(
     evidenceMass: resolved.evidenceMass,
     nEff: resolved.nEff,
     ageAdjustedMass: resolved.ageAdjustedMass,
+    meanEvidenceAgeDays: resolved.meanEvidenceAgeDays,
     // Provenance passthrough (daatan#1617) — see the abstention branch above.
     engine: forecast.provenance?.engine ?? undefined,
     schemaVersion: forecast.provenance?.schema_version ?? undefined,

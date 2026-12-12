@@ -629,7 +629,15 @@ describe('recomputeFromPool', () => {
       evidenceMass: null,
       nEff: null,
       ageAdjustedMass: null,
+      meanEvidenceAgeDays: null,
     })
+  })
+
+  it('carries mean_evidence_age_days through (daatan#2525)', async () => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => ({ ...AGGREGATE, mean_evidence_age_days: 6.63 }) } as never)
+
+    expect(await recomputeFromPool('pred-1', null, null)).toMatchObject({ meanEvidenceAgeDays: 6.63 })
   })
 
   it('gives /pool/aggregate a 30 s budget, not 10 s (daatan#2118)', async () => {
@@ -684,6 +692,15 @@ describe('recomputeFromPool', () => {
       expect(sentBody()).not.toHaveProperty('resolution_rules')
       expect(sentBody().prediction_id).toBe('pred-1')
       expect(out).not.toBeNull()
+    })
+
+    it('sends neither when the caller is the daily requote, so it feeds no per-recompute shadow (daatan#2525)', async () => {
+      findUnique.mockResolvedValue({ resolutionRules: 'Resolves YES if sworn in.' } as never)
+
+      await recomputeFromPool('pred-1', null, null, undefined, undefined, undefined, { shadowContext: false })
+
+      expect(sentBody()).not.toHaveProperty('prediction_id')
+      expect(sentBody()).not.toHaveProperty('resolution_rules')
     })
   })
 

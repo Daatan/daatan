@@ -25,8 +25,9 @@ function req(body: unknown, headers: Record<string, string> = { 'x-cron-secret':
 
 const emptySummary = {
   examined: 0, glided: 0, pinned: 0, provisionalPins: 0, unchanged: 0,
-  skippedNoAnchor: 0, skippedTeffBeforeAnchor: 0, skippedUnlatchedPin: 0, selfHealed: 0,
-  divergenceAlerts: 0, deadlineAlerts: 0, provisionalAlerts: 0, pendingDeadlineAlerts: 0, headsUpAlerts: 0, settledDriftAlerts: 0, unlatchedPinAlerts: 0, latchedRequeued: 0, errors: 0, deltas: [],
+  skippedNoPool: 0, skippedPoolUnavailable: 0, skippedNoEvidenceAge: 0, skippedPastHorizon: 0,
+  skippedUnlatchedPin: 0, deferred: 0, selfHealed: 0,
+  divergenceAlerts: 0, deadlineAlerts: 0, provisionalAlerts: 0, pendingDeadlineAlerts: 0, headsUpAlerts: 0, settledDriftAlerts: 0, unlatchedPinAlerts: 0, latchedRequeued: 0, errors: 0, deltas: [], preview: [],
 }
 
 describe('POST /api/cron/requote', () => {

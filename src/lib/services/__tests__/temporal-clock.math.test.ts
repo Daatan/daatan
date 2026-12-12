@@ -1,20 +1,46 @@
 import { describe, it, expect } from 'vitest'
 import {
-  computeRequote,
   glideBand,
   glideValue,
   PIN_LOW,
   PIN_HIGH,
   DEADLINE_AGREEMENT_TOLERANCE_MS,
 } from '@/lib/services/temporal-clock'
+import { glideFromEvidenceAge, type GlideDirection } from '@/lib/services/evidence-glide'
 
 const day = (n: number) => n * 86_400_000
 const at = (isoBase: Date, offsetMs: number) => new Date(isoBase.getTime() + offsetMs)
 
+/**
+ * These cases were written for the anchor-based clock: a number `pLast` published at `tLast`.
+ * The same case for the evidence-age glide (daatan#2525) is a pool of `pLast` whose evidence
+ * is `now - tLast` old: `c = left / (left + age)` is then `(tEff - now) / (tEff - tLast)`,
+ * the old fraction, so every expectation below holds unchanged.
+ */
+function computeRequote(i: {
+  pLast: number
+  tLast: Date
+  now: Date
+  claimDeadline: Date
+  resolveByDatetime: Date
+  tauLeadDays: number
+  direction: GlideDirection
+}) {
+  return glideFromEvidenceAge({
+    pool: i.pLast,
+    evidenceAgeDays: (i.now.getTime() - i.tLast.getTime()) / day(1),
+    now: i.now,
+    claimDeadline: i.claimDeadline,
+    resolveByDatetime: i.resolveByDatetime,
+    tauLeadDays: i.tauLeadDays,
+    direction: i.direction,
+  })
+}
+
 const T_LAST = new Date('2026-01-01T00:00:00.000Z')
 const DEADLINE = new Date('2026-01-31T00:00:00.000Z') // 30 days after t_last
 
-describe('computeRequote — domain guards (Gemini-review finding: unclamped exponent goes negative)', () => {
+describe('glideFromEvidenceAge — domain guards (Gemini-review finding: unclamped exponent goes negative)', () => {
   it('never goes negative past T_eff: holds the boundary value instead', () => {
     const result = computeRequote({
       pLast: 80,
@@ -44,7 +70,7 @@ describe('computeRequote — domain guards (Gemini-review finding: unclamped exp
   })
 })
 
-describe('computeRequote — monotonicity', () => {
+describe('glideFromEvidenceAge — monotonicity', () => {
   it('arrival glides monotonically DOWN toward the deadline', () => {
     const points = [0.1, 0.3, 0.5, 0.7, 0.9].map((frac) =>
       computeRequote({
@@ -101,7 +127,7 @@ describe('computeRequote — monotonicity', () => {
   })
 })
 
-describe('computeRequote — pin vs provisional pin', () => {
+describe('glideFromEvidenceAge — pin vs provisional pin', () => {
   it('cause=pin when at/past T_eff and claimDeadline agrees with resolveByDatetime', () => {
     const result = computeRequote({
       pLast: 80,
@@ -144,7 +170,7 @@ describe('computeRequote — pin vs provisional pin', () => {
   })
 })
 
-describe('computeRequote — deadline divergence', () => {
+describe('glideFromEvidenceAge — deadline divergence', () => {
   const resolveBy = at(DEADLINE, day(10)) // 10 days after claimDeadline — beyond tolerance
 
   it('is divergent when claimDeadline and resolveByDatetime disagree beyond tolerance', () => {
@@ -230,7 +256,7 @@ describe('computeRequote — deadline divergence', () => {
   })
 })
 
-describe('computeRequote — output bounds and rounding', () => {
+describe('glideFromEvidenceAge — output bounds and rounding', () => {
   it('clamps output to [PIN_LOW, PIN_HIGH] even mid-glide', () => {
     const result = computeRequote({
       pLast: 99,
@@ -293,6 +319,54 @@ describe('computeRequote — output bounds and rounding', () => {
     })!.p
     expect(atBoundary).toBe(PIN_LOW)
     expect(nearBoundary).toBeLessThan(15)
+  })
+})
+
+describe('glideFromEvidenceAge — c = timeLeft / (timeLeft + evidenceAge)', () => {
+  const NOW = new Date('2026-01-01T00:00:00.000Z')
+  const quote = (pool: number, ageDays: number, leftDays: number, direction: GlideDirection) => {
+    const deadline = at(NOW, day(leftDays))
+    return glideFromEvidenceAge({
+      pool, evidenceAgeDays: ageDays, now: NOW,
+      claimDeadline: deadline, resolveByDatetime: deadline, tauLeadDays: 0, direction,
+    })!
+  }
+
+  // [pool, evidence age (days), time left (days), direction, c, published]
+  it.each([
+    [50, 10, 30, 'ARRIVAL', 0.75, 41],
+    [50, 10, 30, 'SURVIVAL', 0.75, 59],
+    [24, 6.63, 320, 'ARRIVAL', 320 / 326.63, 24],
+    [80, 30, 30, 'ARRIVAL', 0.5, 55],
+    [20, 40, 10, 'SURVIVAL', 0.2, 72],
+    [65, 0, 30, 'ARRIVAL', 1, 65],
+  ] as const)('pool %d, age %d d, %d d left, %s', (pool, age, left, direction, c, published) => {
+    const r = quote(pool, age, left, direction)
+    expect(r.c).toBeCloseTo(c, 10)
+    expect(r.p).toBe(published)
+    expect(r.cause).toBe('glide')
+  })
+
+  it('depends only on pool, age and time left: the same state gives the same number whoever asks', () => {
+    expect(quote(50, 10, 30, 'ARRIVAL')).toEqual(quote(50, 10, 30, 'ARRIVAL'))
+  })
+
+  it('older evidence publishes further from the pool', () => {
+    const ps = [0, 5, 20, 60, 200].map((age) => quote(60, age, 30, 'ARRIVAL').p)
+    for (let i = 1; i < ps.length; i++) expect(ps[i]).toBeLessThanOrEqual(ps[i - 1])
+    expect(ps[0]).toBe(60)
+  })
+
+  it('treats a negative age (a future-dated row) as fresh', () => {
+    expect(quote(60, -3, 30, 'ARRIVAL').p).toBe(60)
+  })
+
+  it('returns null past the horizon when the evidence is newer than it', () => {
+    const deadline = at(NOW, -day(10))
+    const input = { pool: 50, now: NOW, claimDeadline: deadline, resolveByDatetime: deadline, tauLeadDays: 0, direction: 'ARRIVAL' as const }
+    expect(glideFromEvidenceAge({ ...input, evidenceAgeDays: 4 })).toBeNull()
+    // Evidence older than the horizon: it described a window that has closed, so the pin.
+    expect(glideFromEvidenceAge({ ...input, evidenceAgeDays: 25 })).toMatchObject({ p: PIN_LOW, c: 0, cause: 'pin' })
   })
 })
 

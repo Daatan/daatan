@@ -497,71 +497,117 @@ describe('material-change anchor tagging (F17, daatan#1236)', () => {
 })
 
 /**
- * daatan#2047: a non-material write must not erase the clock's glide. The anchor did
- * not move, so a clock requote written since it is still the right published number.
+ * daatan#2525: an evidence write on an open-ended forecast publishes the pool glided by the
+ * pool's own evidence age, with the function the daily requote uses. There is no anchor and
+ * no hold flag: the number is a function of (pool, evidence age, time left).
  */
-describe('non-material writes hold the clock glide (daatan#2047)', () => {
-  const ANCHOR = { externalProbability: 53, createdAt: new Date('2026-10-26T08:00:00Z'), evidenceAt: null }
-  const CLOCK = { createdAt: new Date('2026-10-27T10:50:00Z') }
+describe('evidence writes publish the glided pool (daatan#2525)', () => {
+  const NOW = new Date('2026-06-01T06:00:00.000Z')
+  const DEADLINE = new Date('2026-07-01T06:00:00.000Z') // 30 days left
+  const target = (overrides: Record<string, unknown> = {}) => ({
+    status: 'ACTIVE',
+    outcomeType: 'BINARY',
+    settled: false,
+    claimArchetype: 'DIFFUSE',
+    claimDirection: 'ARRIVAL',
+    claimDeadline: DEADLINE,
+    tauLeadDays: 0,
+    resolveByDatetime: DEADLINE,
+    confidence: 23,
+    ...overrides,
+  })
 
-  function mockSnapshots(clockRow: typeof CLOCK | null) {
-    findFirst.mockImplementation(((args: { where: { kind?: string } }) =>
-      Promise.resolve(args.where.kind === 'clock' ? clockRow : ANCHOR)) as never)
+  /** The glide reads the forecast's temporal fields; every other read gets the plain row. */
+  function mockPrediction(glideRow: Record<string, unknown> | null) {
+    findUnique.mockImplementation(((args: { select?: Record<string, unknown> }) =>
+      Promise.resolve(
+        args.select?.claimArchetype ? glideRow : { confidence: 23, claimText: 'Claim', slug: 'claim' },
+      )) as never)
   }
+  const write = (extra: Record<string, unknown> = {}) =>
+    recordEstimate({
+      predictionId: 'pred-1',
+      origin: 'news-indexer',
+      probability: 50,
+      ciLow: 30,
+      ciHigh: 70,
+      oracleSnapshot: { sources: [] },
+      now: NOW,
+      ...extra,
+    })
 
   beforeEach(() => {
     vi.clearAllMocks()
     transaction.mockResolvedValue([{ id: 'snap-1' }] as never)
-    findUnique.mockResolvedValue({ confidence: 23, claimText: 'Claim', slug: 'claim' } as never)
+    findFirst.mockResolvedValue(null)
+    mockPrediction(target())
   })
 
-  it('leaves confidence, band and awaiting flag alone when a clock row follows the anchor', async () => {
-    mockSnapshots(CLOCK)
-    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, ciLow: 51, ciHigh: 55, oracleSnapshot: { sources: [] } })
-    expect(snapshotData()).toMatchObject({ materialChange: false, externalProbability: 53 })
+  it('publishes pool glided by c = left / (left + age); the snapshot keeps the raw pool', async () => {
+    // 30 days left, evidence 10 days old: c = 0.75, ARRIVAL 1 - 0.5^0.75 = 0.405.
+    // The requote test with the same pool, age and deadline publishes the same 41.
+    await write({ meanEvidenceAgeDays: 10 })
+    expect(updateData()).toMatchObject({ confidence: 41 })
+    expect(updateData().aiCiLow as number).toBeLessThanOrEqual(41)
+    expect(updateData().aiCiHigh as number).toBeGreaterThanOrEqual(41)
+    expect(snapshotData()).toMatchObject({
+      externalProbability: 50,
+      publishedProbability: 41,
+      publishCause: 'evidence',
+      meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 50, evidenceAgeDays: 10, c: 0.75 } },
+    })
+  })
+
+  it('a pool with no dated row leaves the standing number, and records it as held', async () => {
+    await write({ meanEvidenceAgeDays: null })
     expect(update).not.toHaveBeenCalled()
     expect(notify).not.toHaveBeenCalled()
+    expect(snapshotData()).toMatchObject({ externalProbability: 50, publishedProbability: 23, publishCause: 'held' })
   })
 
-  it('a held write records the number the page kept, not the pool value it computed (daatan#2525)', async () => {
-    mockSnapshots(CLOCK)
-    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, oracleSnapshot: { sources: [] } })
-    expect(snapshotData()).toMatchObject({ externalProbability: 53, publishedProbability: 23, publishCause: 'held' })
+  it('a pool with no dated row publishes the raw pool when there is no standing number', async () => {
+    mockPrediction(target({ confidence: null }))
+    await write({ meanEvidenceAgeDays: null })
+    expect(updateData()).toMatchObject({ confidence: 50, aiCiLow: 30, aiCiHigh: 70 })
   })
 
-  it('a published evidence write records its own number with cause "evidence" (daatan#2525)', async () => {
-    mockSnapshots(null)
-    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, oracleSnapshot: { sources: [] } })
-    expect(snapshotData()).toMatchObject({ externalProbability: 53, publishedProbability: 53, publishCause: 'evidence' })
+  it('past the horizon with newer evidence, the standing number stays', async () => {
+    const past = new Date('2026-05-01T00:00:00.000Z')
+    mockPrediction(target({ claimDeadline: past, resolveByDatetime: past }))
+    await write({ meanEvidenceAgeDays: 5 })
+    expect(update).not.toHaveBeenCalled()
+    expect(snapshotData()).toMatchObject({ publishedProbability: 23, publishCause: 'held' })
   })
 
-  it('a clock requote records cause "clock"; a backed pin records "pin" (daatan#2525)', async () => {
-    mockSnapshots(CLOCK)
-    await recordEstimate({ predictionId: 'pred-1', origin: 'clock', probability: 21 })
-    expect(snapshotData()).toMatchObject({ publishedProbability: 21, publishCause: 'clock' })
+  it('a write that is not a pool aggregate publishes its number as is', async () => {
+    await write()
+    expect(updateData()).toMatchObject({ confidence: 50, aiCiLow: 30, aiCiHigh: 70 })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 50, publishCause: 'evidence' })
+    expect(findUnique).not.toHaveBeenCalledWith(
+      expect.objectContaining({ select: expect.objectContaining({ claimArchetype: true }) }),
+    )
+  })
 
-    snapshotCreate.mockClear()
-    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 97, settled: true, oracleSnapshot: settledPool() })
+  it('a forecast that does not glide (not open-ended) publishes the raw pool', async () => {
+    mockPrediction(target({ claimArchetype: 'SCHEDULED' }))
+    await write({ meanEvidenceAgeDays: 10 })
+    expect(updateData()).toMatchObject({ confidence: 50, aiCiLow: 30, aiCiHigh: 70 })
+  })
+
+  it('a backed settlement pin is never glided', async () => {
+    await write({ probability: 97, ciLow: 91, ciHigh: 99, settled: true, oracleSnapshot: settledPool(), meanEvidenceAgeDays: 10 })
+    expect(updateData()).toMatchObject({ confidence: 97 })
     expect(snapshotData()).toMatchObject({ publishedProbability: 97, publishCause: 'pin' })
   })
 
-  it('a write that produced no number records nothing as published (daatan#2525)', async () => {
-    mockSnapshots(CLOCK)
+  it('a clock requote records cause "clock"', async () => {
+    await recordEstimate({ predictionId: 'pred-1', origin: 'clock', probability: 21 })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 21, publishCause: 'clock' })
+  })
+
+  it('a write that produced no number records nothing as published', async () => {
     await recordEstimate({ predictionId: 'pred-1', origin: 'analyze', probability: null, insufficientData: true, insufficientReason: 'too_thin' })
     expect(snapshotData()).toMatchObject({ publishedProbability: null, publishCause: null })
-  })
-
-  it('still publishes a non-material write when no clock row follows the anchor', async () => {
-    mockSnapshots(null)
-    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 53, ciLow: 51, ciHigh: 55, oracleSnapshot: { sources: [] } })
-    expect(updateData()).toMatchObject({ confidence: 53, aiCiLow: 51, aiCiHigh: 55 })
-  })
-
-  it('a material write replaces the glide — new information wins', async () => {
-    mockSnapshots(CLOCK)
-    await recordEstimate({ predictionId: 'pred-1', origin: 'news-indexer', probability: 70, ciLow: 60, ciHigh: 80, oracleSnapshot: { sources: [] } })
-    expect(updateData()).toMatchObject({ confidence: 70, aiCiLow: 60, aiCiHigh: 80 })
-    expect(findFirst).not.toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ kind: 'clock' }) }))
   })
 })
 

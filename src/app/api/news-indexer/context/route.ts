@@ -650,6 +650,7 @@ export async function POST(request: NextRequest) {
           evidenceMass: est.evidenceMass,
           nEff: est.nEff,
           ageAdjustedMass: est.ageAdjustedMass,
+          meanEvidenceAgeDays: est.meanEvidenceAgeDays,
           // Provenance passthrough (daatan#1617) — see the abstention branch above.
           engine: oracleForecast.provenance?.engine ?? undefined,
           schemaVersion: oracleForecast.provenance?.schema_version ?? undefined,

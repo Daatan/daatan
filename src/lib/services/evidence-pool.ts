@@ -1033,6 +1033,10 @@ export interface PoolAggregateApiResponse {
    *  `evidence_mass` (retro#458 Phase 2). 0.0 when insufficient_data (or
    *  no_sources). */
   age_adjusted_mass?: number | null
+  /** Weighted mean age, in days, of the pool's dated rows, on the voting weights
+   *  (daatan#2525). Null when no dated row carries weight, and absent from an Oracul
+   *  older than retro#1215. */
+  mean_evidence_age_days?: number | null
 }
 
 /**
@@ -1169,6 +1173,8 @@ export interface PoolRecompute {
   nEff: number | null
   /** See `PoolAggregateApiResponse.age_adjusted_mass`. */
   ageAdjustedMass: number | null
+  /** See `PoolAggregateApiResponse.mean_evidence_age_days`. */
+  meanEvidenceAgeDays: number | null
 }
 
 const ALREADY_OCCURRED_MIN_ROWS = 5
@@ -1253,9 +1259,14 @@ export async function recomputeFromPool(
   claimCreatedAt: Date | null = null,
   claimArchetype: ClaimArchetype | null = null,
   claimText: string | null = null,
+  options: { shadowContext?: boolean } = {},
 ): Promise<PoolRecompute | PoolUnavailable | null> {
   const cfg = getOracleConfig()
   if (!cfg) return null
+  // The daily requote recomputes every open forecast with nothing new in its pool. It passes
+  // false, so that pass can never feed retro's per-recompute shadows (retro#1201), whatever
+  // is switched on there.
+  const shadowContext = options.shadowContext ?? true
 
   const pool = await getPoolArticlesForRecompute(predictionId)
   const excludedCount = pool.filter((a) => a.excluded).length
@@ -1265,7 +1276,7 @@ export async function recomputeFromPool(
 
   auditAlreadyOccurredAtCreation(predictionId, usable, claimCreatedAt)
 
-  const resolutionRules = await resolutionRulesForShadow(predictionId)
+  const resolutionRules = shadowContext ? await resolutionRulesForShadow(predictionId) : null
 
   let res: Response
   try {
@@ -1336,7 +1347,7 @@ export async function recomputeFromPool(
         // the rules complete the prompt it was backtested with. Neither reaches the
         // estimator. Both are bounded to retro's field limits (64 / 8000), because a
         // value over the limit would 422 the whole aggregate.
-        ...(predictionId.length <= POOL_PREDICTION_ID_MAX ? { prediction_id: predictionId } : {}),
+        ...(shadowContext && predictionId.length <= POOL_PREDICTION_ID_MAX ? { prediction_id: predictionId } : {}),
         ...(resolutionRules ? { resolution_rules: resolutionRules } : {}),
       }),
       // 30 s, was 10 s (daatan#2118). retro's /pool/aggregate cost grows faster than
@@ -1384,6 +1395,7 @@ export async function recomputeFromPool(
     evidenceMass: agg.evidence_mass ?? null,
     nEff: agg.n_eff ?? null,
     ageAdjustedMass: agg.age_adjusted_mass ?? null,
+    meanEvidenceAgeDays: agg.mean_evidence_age_days ?? null,
   }
 }
 
