@@ -263,6 +263,21 @@ describe('POST /api/news-indexer/context', () => {
     expect(estimate).toMatchObject({ probability: 75, previous: 65, ciLow: 60, ciHigh: 90 })
   })
 
+  it('quotes the published number, not the pool value, when the write glided it (daatan#2525)', async () => {
+    vi.mocked(getOraculForecast).mockResolvedValue({ forecast: ORACLE_WITH_SOURCE, logId: null } as never)
+    vi.mocked(saveNewsIndexerMatch).mockResolvedValue({
+      stored: true,
+      contextSnapshotId: 'snap-1',
+      published: { probability: 52, ciLow: 40, ciHigh: 66 },
+    })
+
+    const res = await POST(post('test-secret'))
+
+    const [, , , estimate] = vi.mocked(notifyNewsArticleMatched).mock.calls[0]
+    expect(estimate).toMatchObject({ probability: 52, previous: 65, ciLow: 40, ciHigh: 66 })
+    expect(await res.json()).toMatchObject({ probability: 52, poolProbability: 75, previousProbability: 65 })
+  })
+
   it('tells Telegram what the trigger article actually SAID — its stance and relevance', async () => {
     // Without these the message reports that the estimate moved but never why: a reader cannot
     // tell a decisive on-topic article from a marginal one that happened to clear the gate.
@@ -1111,7 +1126,7 @@ describe('POST /api/news-indexer/context', () => {
       usableArticles: POOL_ROWS,
       evidenceMass: null,
       nEff: null,
-      ageAdjustedMass: null,
+      ageAdjustedMass: null, meanEvidenceAgeDays: null,
     }
 
     beforeEach(() => {
@@ -1315,7 +1330,7 @@ describe('POST /api/news-indexer/context', () => {
         mean: 0, std: 0, ciLow: 0, ciHigh: 0, articlesUsed: 0, settled: false,
         insufficientData: true, reason: 'all_articles_off_topic',
         poolSize: 3, usableSize: 0, excludedCount: 0, incompleteCount: 3, usableArticles: [],
-        evidenceMass: null, nEff: null, ageAdjustedMass: null,
+        evidenceMass: null, nEff: null, ageAdjustedMass: null, meanEvidenceAgeDays: null,
       })
 
       const body = await (await POST(post('test-secret'))).json()

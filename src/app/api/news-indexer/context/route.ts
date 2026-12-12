@@ -11,7 +11,7 @@ import {
   enrichOracleSources,
   type EnrichedOracleSource,
 } from '@/lib/services/oracle-snapshot'
-import { saveNewsIndexerMatch } from '@/lib/services/context'
+import { saveNewsIndexerMatch, type PublishedEstimate } from '@/lib/services/context'
 import { getArticleMetaByUrl } from '@/lib/services/forecast-sources'
 import {
   addArticlesToPool,
@@ -337,6 +337,9 @@ export async function POST(request: NextRequest) {
     // False for a re-delivered push saveNewsIndexerMatch recognized as a dedup
     // (see context.ts) — nothing changed, so nothing should notify either.
     let wasStored = false
+    // What the page shows after the write. On an open-ended forecast that is the pool glided
+    // by its evidence age (daatan#2525), not the pool value in `probability`.
+    let published: PublishedEstimate | null = null
     // The ContextSnapshot this push created (see saveNewsIndexerMatch) — the manual
     // number-rating feedback loop (daatan#1223) references it as a frozen source for
     // the numbers a rating-prompt message shows (its scalars are never rewritten).
@@ -629,7 +632,7 @@ export async function POST(request: NextRequest) {
         poolSize = est.poolSize
         usableSize = est.usableSize
 
-        const { stored, contextSnapshotId: snapshotId } = await saveNewsIndexerMatch({
+        const { stored, contextSnapshotId: snapshotId, published: publishedNow } = await saveNewsIndexerMatch({
           predictionId: prediction.id,
           sources: matchSources,
           externalProbability: probability,
@@ -650,12 +653,14 @@ export async function POST(request: NextRequest) {
           evidenceMass: est.evidenceMass,
           nEff: est.nEff,
           ageAdjustedMass: est.ageAdjustedMass,
+          meanEvidenceAgeDays: est.meanEvidenceAgeDays,
           // Provenance passthrough (daatan#1617) — see the abstention branch above.
           engine: oracleForecast.provenance?.engine ?? undefined,
           schemaVersion: oracleForecast.provenance?.schema_version ?? undefined,
         })
         wasStored = stored
         contextSnapshotId = snapshotId
+        published = publishedNow ?? null
         matchedSource = est.snapshotSources.find((s) => s.url === triggerUrl) ?? null
 
         log.info(
@@ -765,7 +770,12 @@ export async function POST(request: NextRequest) {
           grounds: triggerEnrich?.grounds ?? null,
         },
         { similarity: triggerSimilarity, articleCount: items.length, poolSize, usableSize },
-        { probability, previous: prediction.confidence, ciLow, ciHigh },
+        {
+          probability: published?.probability ?? probability,
+          previous: prediction.confidence,
+          ciLow: published ? published.ciLow : ciLow,
+          ciHigh: published ? published.ciHigh : ciHigh,
+        },
         // Rating buttons (daatan#1223) attach directly to the notification; skipped when the
         // trigger article's pool row couldn't be resolved — nothing to hang the feedback off.
         evidencePoolArticleId ? { evidencePoolArticleId, contextSnapshotId, matchedSource } : null,
@@ -788,7 +798,10 @@ export async function POST(request: NextRequest) {
       certainty: triggerEnrich?.certainty ?? null,
       claim: triggerEnrich?.claim ?? null,
       relevance: triggerEnrich?.relevance ?? null,
-      probability,
+      // The published estimate after this push; `poolProbability` is the pool value it
+      // computed. They differ on an open-ended forecast, whose pool is glided (daatan#2525).
+      probability: published?.probability ?? probability,
+      poolProbability: probability,
       // The estimate this push REPLACED. news-indexer records it so a match can be read as a
       // movement (63% → 71%) rather than a bare number, which is what makes a digest legible.
       // `prediction.confidence` is still the pre-push value here — saveNewsIndexerMatch has run,

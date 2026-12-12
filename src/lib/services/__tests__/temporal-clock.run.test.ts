@@ -12,9 +12,12 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('@/lib/services/context', () => ({
   saveClockSnapshot: vi.fn(),
-  getLatestEvidenceEstimate: vi.fn(),
   getSettlementPinProbability: vi.fn(),
   latestEvidenceAssertsSettlement: vi.fn(),
+}))
+
+vi.mock('@/lib/services/evidence-pool', () => ({
+  recomputeFromPool: vi.fn(),
 }))
 
 vi.mock('@/lib/services/temporal-classifier', () => ({
@@ -36,10 +39,10 @@ vi.mock('@/lib/services/telegram', () => ({
 import { prisma } from '@/lib/prisma'
 import {
   saveClockSnapshot,
-  getLatestEvidenceEstimate,
   getSettlementPinProbability,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
+import { recomputeFromPool, type PoolRecompute } from '@/lib/services/evidence-pool'
 import { classifyAndStoreTemporal } from '@/lib/services/temporal-classifier'
 import {
   notifyDeadlinePassedQuietly,
@@ -58,7 +61,7 @@ const findMany = vi.mocked(prisma.prediction.findMany)
 const update = vi.mocked(prisma.prediction.update)
 const updateMany = vi.mocked(prisma.prediction.updateMany)
 const saveClock = vi.mocked(saveClockSnapshot)
-const getAnchor = vi.mocked(getLatestEvidenceEstimate)
+const recompute = vi.mocked(recomputeFromPool)
 const classify = vi.mocked(classifyAndStoreTemporal)
 const deadlineAlert = vi.mocked(notifyDeadlinePassedQuietly)
 const pendingAlert = vi.mocked(notifyPendingPastDeadline)
@@ -74,6 +77,55 @@ const assertsSettlement = vi.mocked(latestEvidenceAssertsSettlement)
 
 const NOW = new Date('2026-06-01T06:00:00.000Z')
 
+/** A pool recompute result: `p`, `ciLow`, `ciHigh` in percent, the evidence age in days. */
+const poolResult = (o: {
+  p: number
+  ageDays: number | null
+  ciLow?: number
+  ciHigh?: number
+  settled?: boolean
+  insufficientData?: boolean
+}): PoolRecompute => ({
+  mean: o.p / 50 - 1,
+  std: 0.2,
+  ciLow: (o.ciLow ?? o.p) / 50 - 1,
+  ciHigh: (o.ciHigh ?? o.p) / 50 - 1,
+  articlesUsed: 12,
+  settled: o.settled ?? false,
+  insufficientData: o.insufficientData ?? false,
+  reason: null,
+  poolSize: 12,
+  usableSize: 12,
+  excludedCount: 0,
+  incompleteCount: 0,
+  usableArticles: [],
+  evidenceMass: 3,
+  nEff: 8,
+  ageAdjustedMass: 5,
+  meanEvidenceAgeDays: o.ageDays,
+})
+
+/**
+ * The pool a candidate's recompute returns, written the way these tests were first written:
+ * a number and the date of the evidence behind it. `c = left / (left + age)` equals the old
+ * anchor glide's `(tEff - now) / (tEff - tLast)` when `age = now - tLast`, so every expected
+ * number below is unchanged from the anchor-based clock.
+ */
+const mockPool = (
+  a: { externalProbability: number; createdAt: Date; ciLow: number; ciHigh: number; settled: boolean; evidenceAt?: Date | null } | null,
+) =>
+  recompute.mockResolvedValue(
+    a === null
+      ? null
+      : poolResult({
+          p: a.externalProbability,
+          ageDays: (NOW.getTime() - a.createdAt.getTime()) / 86_400_000,
+          ciLow: a.ciLow,
+          ciHigh: a.ciHigh,
+          settled: a.settled,
+        }),
+  )
+
 const row = (overrides: Partial<Record<string, unknown>> = {}) => ({
   id: 'pred-1',
   slug: 'pred-1-slug',
@@ -83,8 +135,10 @@ const row = (overrides: Partial<Record<string, unknown>> = {}) => ({
   aiCiHigh: 75,
   claimDeadline: new Date('2026-06-30T23:59:59.999Z'),
   claimDirection: 'ARRIVAL',
+  claimArchetype: 'DIFFUSE',
   tauLeadDays: 0,
   resolveByDatetime: new Date('2026-06-30T23:59:59.999Z'),
+  createdAt: new Date('2026-03-01T00:00:00.000Z'),
   deadlinePassedAlertAt: null,
   teffProvisionalAlertAt: null,
   divergenceAlertAt: null,
@@ -108,28 +162,31 @@ describe('runRequote', () => {
     expect(summary.examined).toBe(0)
     expect(findMany).toHaveBeenCalledTimes(4) // #1185 stuck-PENDING + #1490 settled-drift + #1498 unlatched-pin + #1854 heads-up, nothing else
     expect(classify).not.toHaveBeenCalled()
-    expect(getAnchor).not.toHaveBeenCalled()
+    expect(recompute).not.toHaveBeenCalled()
     expect(saveClock).not.toHaveBeenCalled()
   })
 
-  it('anchors on the latest evidence estimate, never on Prediction.confidence directly', async () => {
+  it('glides the recomputed pool, never Prediction.confidence, and keeps the recompute out of retro shadows', async () => {
     findMany.mockResolvedValueOnce([]) // self-heal pass
     findMany.mockResolvedValueOnce([row({ confidence: 999 })] as never) // candidate pass — deliberately wrong if used
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date('2026-06-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date('2026-06-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     await runRequote({ archetypes: ['diffuse'], now: NOW })
 
-    expect(getAnchor).toHaveBeenCalledWith('pred-1')
-    // The write must be derived from the anchor (65), not from confidence=999.
+    expect(recompute).toHaveBeenCalledWith(
+      'pred-1', 'ARRIVAL', expect.any(Date), expect.any(Date), 'DIFFUSE', 'X will happen by end of June',
+      { shadowContext: false },
+    )
+    // The write must be derived from the pool (65), not from confidence=999.
     const call = saveClock.mock.calls[0]?.[0]
     expect(call?.probability).not.toBe(999)
   })
 
-  it('glides the band from the anchor CI, never from the stored row band (daatan#1489)', async () => {
+  it('glides the band from the pool CI, never from the stored row band (daatan#1489)', async () => {
     findMany.mockResolvedValueOnce([]) // self-heal pass
     // The row carries the collapsed band the old code would have re-glided (and compounded).
     findMany.mockResolvedValueOnce([row({ confidence: 53, aiCiLow: 0, aiCiHigh: 0 })] as never)
-    getAnchor.mockResolvedValue({
+    mockPool({
       externalProbability: 53,
       createdAt: new Date('2026-04-01T00:00:00.000Z'),
       evidenceAt: null,
@@ -147,12 +204,12 @@ describe('runRequote', () => {
     expect(call!.aiCiHigh!).toBeGreaterThanOrEqual(call!.probability)
   })
 
-  it('re-anchors a corrupted band even when the point has not moved (daatan#1489 self-heal)', async () => {
+  it('rewrites a corrupted band even when the point has not moved (daatan#1489 self-heal)', async () => {
     findMany.mockResolvedValueOnce([]) // self-heal pass
     // Point stable (so the material-change gate would normally skip) but sitting
     // outside its own stored band — the exact pre-fix prod state.
     findMany.mockResolvedValueOnce([row({ confidence: 65, aiCiLow: 10, aiCiHigh: 20 })] as never)
-    getAnchor.mockResolvedValue({
+    mockPool({
       externalProbability: 65,
       createdAt: new Date(NOW.getTime() - 1000),
       evidenceAt: null,
@@ -170,14 +227,14 @@ describe('runRequote', () => {
     expect(call!.aiCiHigh!).toBeGreaterThanOrEqual(call!.probability)
   })
 
-  it('skips a candidate with no anchor, without writing', async () => {
+  it('skips a candidate with no pool, without writing', async () => {
     findMany.mockResolvedValueOnce([])
     findMany.mockResolvedValueOnce([row()] as never)
-    getAnchor.mockResolvedValue(null)
+    mockPool(null)
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
-    expect(summary.skippedNoAnchor).toBe(1)
+    expect(summary.skippedNoPool).toBe(1)
     expect(saveClock).not.toHaveBeenCalled()
   })
 
@@ -185,7 +242,7 @@ describe('runRequote', () => {
     findMany.mockResolvedValueOnce([])
     // t_last very close to `now` so c stays close to 1 → p stays ~= 65.
     findMany.mockResolvedValueOnce([row({ confidence: 65 })] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date(NOW.getTime() - 1000), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date(NOW.getTime() - 1000), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -204,7 +261,7 @@ describe('runRequote', () => {
       claimDeadline: new Date('2026-05-01T00:00:00.000Z'),
       resolveByDatetime: new Date('2026-05-01T00:00:00.000Z'),
     })] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date('2026-04-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date('2026-04-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -220,7 +277,7 @@ describe('runRequote', () => {
     findMany.mockResolvedValueOnce([])
     // Deadline still in the future → cause 'glide', not a pin.
     findMany.mockResolvedValueOnce([row({ confidence: null })] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date(NOW.getTime() - 1000), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date(NOW.getTime() - 1000), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -232,7 +289,7 @@ describe('runRequote', () => {
     findMany.mockResolvedValueOnce([])
     findMany.mockResolvedValueOnce([row({ confidence: 30, claimDirection: 'SURVIVAL' })] as never)
     // Survival glides UP — anchored far in the past so c is near 0, pushing well past 80.
-    getAnchor.mockResolvedValue({ externalProbability: 30, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 15, ciHigh: 45, settled: false })
+    mockPool({ externalProbability: 30, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 15, ciHigh: 45, settled: false })
 
     await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -247,7 +304,7 @@ describe('runRequote', () => {
     const deadline = new Date('2026-05-01T00:00:00.000Z') // already passed relative to NOW
     findMany.mockResolvedValue([]) // self-heal, both runs
     findMany.mockResolvedValueOnce([]).mockResolvedValueOnce([row({ claimDeadline: deadline })] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date('2026-04-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date('2026-04-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     const first = await runRequote({ archetypes: ['diffuse'], now: NOW })
     expect(first.deadlineAlerts).toBe(1)
@@ -269,7 +326,7 @@ describe('runRequote', () => {
     findMany.mockResolvedValueOnce([
       row({ claimDeadline: deadline, resolveByDatetime: deadline, tauLeadDays: 45 }),
     ] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -286,7 +343,7 @@ describe('runRequote', () => {
         resolveByDatetime: new Date('2026-07-15T00:00:00.000Z'),
       }),
     ] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 65, createdAt: new Date('2026-05-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
+    mockPool({ externalProbability: 65, createdAt: new Date('2026-05-01T00:00:00.000Z'), evidenceAt: null , ciLow: 50, ciHigh: 80, settled: false })
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -297,7 +354,7 @@ describe('runRequote', () => {
   it('dryRun computes but writes nothing and sends no alerts', async () => {
     const deadline = new Date('2026-05-01T00:00:00.000Z')
     findMany.mockResolvedValueOnce([row({ claimDeadline: deadline })] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 30, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 15, ciHigh: 45, settled: false })
+    mockPool({ externalProbability: 30, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 15, ciHigh: 45, settled: false })
 
     const summary = await runRequote({ archetypes: ['diffuse'], now: NOW, dryRun: true })
 
@@ -337,10 +394,103 @@ describe('runRequote', () => {
   it('sends a fleet summary digest only when something moved, and never in dryRun', async () => {
     findMany.mockResolvedValueOnce([])
     findMany.mockResolvedValueOnce([row({ confidence: 30, claimDirection: 'SURVIVAL' })] as never)
-    getAnchor.mockResolvedValue({ externalProbability: 30, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 15, ciHigh: 45, settled: false })
+    mockPool({ externalProbability: 30, createdAt: new Date('2026-01-01T00:00:00.000Z'), evidenceAt: null , ciLow: 15, ciHigh: 45, settled: false })
 
     await runRequote({ archetypes: ['diffuse'], now: NOW })
     expect(summaryAlert).toHaveBeenCalledTimes(1)
+  })
+
+  // daatan#2525: the tick publishes the pool glided by its own evidence age, and when it
+  // cannot get that, the published number stands.
+  describe('pool recompute outcomes (daatan#2525)', () => {
+    const candidates = (r = row()) => {
+      findMany.mockResolvedValueOnce([]) // self-heal pass
+      findMany.mockResolvedValueOnce([r] as never) // candidate pass
+    }
+
+    it('publishes pool glided by c = left / (left + age), and records how in meta', async () => {
+      // 30 days left (to 2026-07-01T06:00Z), evidence 10 days old: c = 30 / 40 = 0.75.
+      const deadline = new Date('2026-07-01T06:00:00.000Z')
+      candidates(row({ confidence: 50, claimDeadline: deadline, resolveByDatetime: deadline }))
+      recompute.mockResolvedValue(poolResult({ p: 50, ageDays: 10, ciLow: 30, ciHigh: 70 }))
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      // ARRIVAL: 1 - (1 - 0.5)^0.75 = 0.405.
+      const call = saveClock.mock.calls[0][0]
+      expect(call.probability).toBe(41)
+      expect(call.meta).toMatchObject({ engineVersion: 'glide-v2', cause: 'glide', pool: 50, evidenceAgeDays: 10, c: 0.75 })
+      expect(call.aiCiLow!).toBeLessThanOrEqual(41)
+      expect(call.aiCiHigh!).toBeGreaterThanOrEqual(41)
+      expect(summary.glided).toBe(1)
+    })
+
+    it('leaves the number standing when the recompute call fails', async () => {
+      candidates()
+      recompute.mockResolvedValue({ kind: 'unavailable' })
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      expect(summary.skippedPoolUnavailable).toBe(1)
+      expect(saveClock).not.toHaveBeenCalled()
+    })
+
+    it('leaves the number standing when the pool has no dated row', async () => {
+      candidates()
+      recompute.mockResolvedValue(poolResult({ p: 20, ageDays: null }))
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      expect(summary.skippedNoEvidenceAge).toBe(1)
+      expect(saveClock).not.toHaveBeenCalled()
+    })
+
+    it('leaves the number standing when the pool abstains', async () => {
+      candidates()
+      recompute.mockResolvedValue(poolResult({ p: 50, ageDays: 3, insufficientData: true }))
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      expect(summary.skippedNoPool).toBe(1)
+      expect(saveClock).not.toHaveBeenCalled()
+    })
+
+    it('does not pin a passed horizon when the evidence is newer than it', async () => {
+      const past = new Date('2026-05-01T00:00:00.000Z') // 31 days before NOW
+      candidates(row({ claimDeadline: past, resolveByDatetime: past, deadlinePassedAlertAt: NOW }))
+      recompute.mockResolvedValue(poolResult({ p: 50, ageDays: 5 }))
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      expect(summary.skippedPastHorizon).toBe(1)
+      expect(saveClock).not.toHaveBeenCalled()
+    })
+
+    it('stops calling the Oracul after three failures in a row and defers the rest', async () => {
+      findMany.mockResolvedValueOnce([]) // self-heal pass
+      findMany.mockResolvedValueOnce(Array.from({ length: 12 }, (_, i) => row({ id: `pred-${i}` })) as never)
+      recompute.mockResolvedValue({ kind: 'unavailable' })
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      expect(summary.skippedPoolUnavailable + summary.deferred).toBe(12)
+      expect(summary.deferred).toBeGreaterThanOrEqual(7) // at most 3 in a row plus the calls already in flight
+      expect(saveClock).not.toHaveBeenCalled()
+      expect(summaryAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ poolUnavailable: summary.skippedPoolUnavailable, deferred: summary.deferred }),
+      )
+    })
+
+    it('a dry run lists what each candidate would publish', async () => {
+      const deadline = new Date('2026-07-01T06:00:00.000Z')
+      findMany.mockResolvedValueOnce([row({ confidence: 50, claimDeadline: deadline, resolveByDatetime: deadline })] as never)
+      recompute.mockResolvedValue(poolResult({ p: 50, ageDays: 10 }))
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW, dryRun: true })
+
+      expect(summary.preview).toEqual([{ id: 'pred-1', slug: 'pred-1-slug', from: 50, to: 41, pool: 50, c: 0.75 }])
+      expect(saveClock).not.toHaveBeenCalled()
+    })
   })
 
   describe('stuck-PENDING sweep (#1185)', () => {
@@ -497,7 +647,7 @@ describe('runRequote', () => {
   // latches Prediction.settled. In prod, 771 snapshots across 19 ACTIVE forecasts assert
   // settlement with the latch unset — those fall into the candidate set and the glide then
   // anchors on the pin and decays it. The guard re-applies the same rule to the anchor.
-  describe('anchor asserts settlement while the latch is false', () => {
+  describe('pool asserts settlement while the latch is false', () => {
     const settledAnchor = (overrides: Record<string, unknown> = {}) => ({
       externalProbability: 97,
       createdAt: new Date('2026-05-15T22:24:00.000Z'),
@@ -511,7 +661,7 @@ describe('runRequote', () => {
     it('declines to glide it, and counts the violation', async () => {
       findMany.mockResolvedValueOnce([]) // self-heal pass
       findMany.mockResolvedValueOnce([row()] as never) // candidate pass
-      getAnchor.mockResolvedValue(settledAnchor())
+      mockPool(settledAnchor())
 
       const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -525,7 +675,7 @@ describe('runRequote', () => {
       const past = new Date('2026-05-01T00:00:00.000Z')
       findMany.mockResolvedValueOnce([])
       findMany.mockResolvedValueOnce([row({ claimDeadline: past, resolveByDatetime: past })] as never)
-      getAnchor.mockResolvedValue(settledAnchor())
+      mockPool(settledAnchor())
 
       const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -538,7 +688,7 @@ describe('runRequote', () => {
     it('reports the run even though nothing moved — silence is how this went unnoticed', async () => {
       findMany.mockResolvedValueOnce([])
       findMany.mockResolvedValueOnce([row()] as never)
-      getAnchor.mockResolvedValue(settledAnchor())
+      mockPool(settledAnchor())
 
       await runRequote({ archetypes: ['diffuse'], now: NOW })
 
@@ -546,10 +696,10 @@ describe('runRequote', () => {
       expect(summaryAlert).toHaveBeenCalledWith(expect.objectContaining({ glided: 0, unlatchedPins: 1 }))
     })
 
-    it('leaves an ordinary anchor alone — the guard keys on the assertion, not on being a candidate', async () => {
+    it('leaves an ordinary pool alone — the guard keys on the assertion, not on being a candidate', async () => {
       findMany.mockResolvedValueOnce([])
       findMany.mockResolvedValueOnce([row()] as never)
-      getAnchor.mockResolvedValue(settledAnchor({ externalProbability: 65, settled: false }))
+      mockPool(settledAnchor({ externalProbability: 65, settled: false }))
 
       const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
 

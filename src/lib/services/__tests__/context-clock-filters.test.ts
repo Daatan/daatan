@@ -68,6 +68,19 @@ describe('kind=clock exclusion filters', () => {
 describe('getProbabilityHistory — the one reader that INCLUDES clock rows', () => {
   beforeEach(() => vi.clearAllMocks())
 
+  it('returns the published number of each row, falling back to the computed one on older rows (daatan#2525)', async () => {
+    const createdAt = new Date('2026-12-01T00:00:00Z')
+    findManySnapshots.mockResolvedValue([
+      { id: 'a', createdAt, externalProbability: 67, publishedProbability: 28, kind: 'evidence' },
+      { id: 'b', createdAt, externalProbability: 40, publishedProbability: null, kind: 'evidence' },
+    ] as never)
+
+    expect(await getProbabilityHistory('pred-1')).toEqual([
+      { id: 'a', createdAt, externalProbability: 28, kind: 'evidence' },
+      { id: 'b', createdAt, externalProbability: 40, kind: 'evidence' },
+    ])
+  })
+
   it('does not filter by kind, so glide requotes appear in the chart series', async () => {
     findManySnapshots.mockResolvedValue([])
     await getProbabilityHistory('pred-1')

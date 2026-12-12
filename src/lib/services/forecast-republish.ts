@@ -2,6 +2,7 @@ import { prisma } from '@/lib/prisma'
 import { countUsableEvidence } from '@/lib/services/evidence-pool'
 import { resolvePooledEstimate } from '@/lib/services/pooled-estimate'
 import { recordEstimate } from '@/lib/services/context'
+import { isGlideCandidate, quotePoolWrite } from '@/lib/services/evidence-glide'
 import { stanceToPercent, stanceStdToPercent } from '@/lib/services/oracle-snapshot'
 import { createLogger } from '@/lib/logger'
 
@@ -68,6 +69,10 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
       createdAt: true,
       claimArchetype: true,
       confidence: true,
+      outcomeType: true,
+      settled: true,
+      tauLeadDays: true,
+      resolveByDatetime: true,
     },
   })
   const predById = new Map(preds.map((p) => [p.id, p]))
@@ -143,8 +148,14 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
       const probability = stanceToPercent(resolved.mean)
       const ciLow = stanceToPercent(resolved.ciLow)
       const ciHigh = stanceToPercent(resolved.ciHigh)
-      base.confidenceAfter = probability
-      base.status = probability === p.confidence ? 'unchanged' : 'ok'
+      // An open-ended forecast publishes its pool glided by the pool's evidence age
+      // (daatan#2525): report the number the page would show, as recordEstimate decides it.
+      const published =
+        isGlideCandidate(p) && resolved.meanEvidenceAgeDays !== undefined && !resolved.settled
+          ? quotePoolWrite(p, probability, resolved.meanEvidenceAgeDays, new Date()).published
+          : probability
+      base.confidenceAfter = published
+      base.status = published === p.confidence ? 'unchanged' : 'ok'
 
       if (apply) {
         await recordEstimate({
@@ -160,6 +171,7 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
           evidenceMass: resolved.evidenceMass,
           nEff: resolved.nEff,
           ageAdjustedMass: resolved.ageAdjustedMass,
+          meanEvidenceAgeDays: resolved.meanEvidenceAgeDays,
           oracleSnapshot: {
             mean: probability,
             std: stanceStdToPercent(resolved.std),

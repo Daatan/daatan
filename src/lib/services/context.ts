@@ -2,6 +2,13 @@ import { Prisma, type ContextSnapshot } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
+import {
+  GLIDE_ENGINE_VERSION,
+  glideBand,
+  isGlideCandidate,
+  quotePoolWrite,
+  type EvidenceGlideResult,
+} from '@/lib/services/evidence-glide'
 import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows, type SnapshotPoolRow } from '@/lib/services/oracle-snapshot'
 import { MAX_ARTICLE_DOTS, type ArticleDotRow } from '@/lib/article-dots'
 
@@ -340,6 +347,11 @@ export interface RecordEstimateInput {
   evidenceMass?: number | null
   nEff?: number | null
   ageAdjustedMass?: number | null
+  /** The pool's weighted mean evidence age in days (Oracul `mean_evidence_age_days`), which
+   *  the published number of an open-ended forecast is glided by (daatan#2525). Pass it only
+   *  when `probability` is a pool aggregate: null means the pool has no dated row, and
+   *  omitting it means the number did not come from a pool aggregate and is published as is. */
+  meanEvidenceAgeDays?: number | null
   /** Which engine produced this estimate ('v1' | 'v2') and the wire schema
    *  version it arrived on — retro's `Provenance.engine`/`Provenance.schema_version`
    *  (daatan#1617). Plumbing only: no caller passes 'v2' today (gated on
@@ -419,6 +431,25 @@ function abstentionClearsEstimate(reason: string | null | undefined): boolean {
   return reason != null && CLEARING_ABSTAIN_REASONS.has(reason)
 }
 
+/** The fields that decide whether, and toward what, a forecast's published number glides. */
+async function readGlideTarget(predictionId: string) {
+  const row = await prisma.prediction.findUnique({
+    where: { id: predictionId },
+    select: {
+      status: true,
+      outcomeType: true,
+      settled: true,
+      claimArchetype: true,
+      claimDirection: true,
+      claimDeadline: true,
+      tauLeadDays: true,
+      resolveByDatetime: true,
+      confidence: true,
+    },
+  })
+  return row !== null && isGlideCandidate(row) ? row : null
+}
+
 /** Why the published number is what it is after a write (`ContextSnapshot.publishCause`). */
 export type PublishCause = 'evidence' | 'clock' | 'pin' | 'held'
 
@@ -427,15 +458,15 @@ export type PublishCause = 'evidence' | 'clock' | 'pin' | 'held'
  *
  * - The write published its number: that number. Cause is 'pin' for a backed settlement
  *   pin, 'clock' for the daily requote, 'evidence' otherwise.
- * - The write was held (daatan#2047): the number already on the prediction row. Not the
- *   latest clock row's value, which can differ after a pinned non-material write.
+ * - The write was held (its pool has no dated row to glide by, daatan#2525): the number
+ *   already on the prediction row.
  * - The write produced no number (an abstention, a run with no probability): nothing new
  *   was published, so both fields are null and readers skip the row as they always did.
  */
 async function publishedAfterWrite(args: {
   predictionId: string
   wroteNumber: number | null
-  glideHeld: boolean
+  held: boolean
   kind: string
   pin: boolean
   prev: PreviousConfidence | null
@@ -443,7 +474,7 @@ async function publishedAfterWrite(args: {
   if (args.wroteNumber !== null) {
     return { probability: args.wroteNumber, cause: args.pin ? 'pin' : args.kind === 'clock' ? 'clock' : 'evidence' }
   }
-  if (args.glideHeld) {
+  if (args.held) {
     const standing = (args.prev ?? (await readPreviousConfidence(args.predictionId)))?.confidence ?? null
     return { probability: standing, cause: standing === null ? null : 'held' }
   }
@@ -469,18 +500,14 @@ export async function recordEstimate(input: RecordEstimateInput) {
   const willNotify = policy.notifyOnCrossing && !input.insufficientData && input.probability !== null
   const prev = willNotify ? await readPreviousConfidence(input.predictionId) : null
 
-  // F17 (daatan#1236): only an evidence-kind write with an actual probability is a
-  // candidate anchor at all (abstentions/no-number writes are already excluded from
-  // getLatestEvidenceEstimate by its own WHERE clause) — compute whether it moved
-  // enough from the CURRENT anchor to count as new information, and when the
-  // evidence behind it was actually published. Clock writes never anchor (NOT_CLOCK),
-  // so neither field matters for them; both keep the safe (anchor-eligible) default.
+  // `materialChange` and `evidenceAt` are recorded for the estimate series only: did this
+  // write move at least EVIDENCE_ANCHOR_PTS from the last such write, and when was the
+  // evidence behind it published. Nothing is published from them since daatan#2525.
   let materialChange = true
   let evidenceAt: Date | null = null
-  let anchor: EvidenceAnchor | null = null
   if (policy.kind === 'evidence' && !input.insufficientData && input.probability !== null) {
-    anchor = await getLatestEvidenceEstimate(input.predictionId)
-    materialChange = anchor === null || Math.abs(input.probability - anchor.externalProbability) >= EVIDENCE_ANCHOR_PTS
+    const last = await getLatestEvidenceEstimate(input.predictionId)
+    materialChange = last === null || Math.abs(input.probability - last.externalProbability) >= EVIDENCE_ANCHOR_PTS
     evidenceAt = evidencePublishedAt(input.sources, input.oracleSnapshot)
   }
 
@@ -489,34 +516,51 @@ export async function recordEstimate(input: RecordEstimateInput) {
   // claiming `settled` must not buy its way into the band or the alert.
   const pinned = policy.canSettle && input.settled === true
 
-  // daatan#2047: a non-material write leaves the anchor where it was, so a clock
-  // requote written since that anchor is still the right published number — the glide
-  // off an unchanged anchor. Overwriting it with the raw pool mean erased the glide
-  // within hours on every forecast with steady push traffic (one went 23 → 53 fifty
-  // minutes after its last pre-deadline requote). A material write becomes the new
-  // anchor, so every earlier clock row falls out of this window and new information
-  // still wins; a settlement pin is never held back.
-  let glideHeld = false
-  if (!materialChange && anchor !== null && !pinned) {
-    const clockSinceAnchor = await prisma.contextSnapshot.findFirst({
-      where: { predictionId: input.predictionId, kind: 'clock', createdAt: { gt: anchor.createdAt } },
-      orderBy: { createdAt: 'desc' },
-      select: { createdAt: true },
-    })
-    if (clockSinceAnchor !== null) {
-      glideHeld = true
-      log.info(
-        {
-          predictionId: input.predictionId,
-          origin: input.origin,
-          probability: input.probability,
-          anchorProbability: anchor.externalProbability,
-          clockAt: clockSinceAnchor.createdAt,
-        },
-        'non-material evidence write: published estimate held at the clock glide (daatan#2047)',
-      )
+  // daatan#2525: an open-ended forecast publishes its pool glided by the pool's own evidence
+  // age (`glideFromEvidenceAge`), the same function the daily requote calls, so the two
+  // writers cannot disagree and there is no anchor, hold window or threshold between them.
+  // `externalProbability` on the snapshot stays the raw pool. A settlement pin is never
+  // glided. `quotePoolWrite` states the two cases with no glide: a passed horizon with newer
+  // evidence publishes the raw pool, and a pool with no dated row leaves the standing number.
+  let glide: EvidenceGlideResult | null = null
+  let held = false
+  let glideTarget: Awaited<ReturnType<typeof readGlideTarget>> = null
+  if (
+    policy.kind === 'evidence' &&
+    !input.insufficientData &&
+    input.probability !== null &&
+    input.meanEvidenceAgeDays !== undefined &&
+    // Not `!pinned`: an origin that may not latch (republish) can still carry a pool that
+    // asserts settlement, and that number is a pin, not an estimate to decay.
+    input.settled !== true
+  ) {
+    glideTarget = await readGlideTarget(input.predictionId)
+    if (glideTarget !== null) {
+      ;({ glide, held } = quotePoolWrite(glideTarget, input.probability, input.meanEvidenceAgeDays, now))
+      if (held) {
+        log.info(
+          {
+            predictionId: input.predictionId,
+            origin: input.origin,
+            pool: input.probability,
+            evidenceAgeDays: input.meanEvidenceAgeDays,
+            standing: glideTarget.confidence,
+          },
+          'evidence write held: the pool has no dated row to glide by, published estimate stands (daatan#2525)',
+        )
+      }
     }
   }
+  const publishedProbability = glide !== null ? glide.p : input.probability
+  const publishedBand =
+    glide !== null && glideTarget !== null
+      ? glideBand(
+          { ciLow: input.ciLow ?? null, ciHigh: input.ciHigh ?? null },
+          glide.c,
+          glideTarget.claimDirection,
+          glide.p,
+        )
+      : { aiCiLow: input.ciLow ?? null, aiCiHigh: input.ciHigh ?? null }
   const backing = pinned
     ? settlementBacking(input.oracleSnapshot)
     : { settling: 0, total: 0, outlets: 0, backed: false }
@@ -541,36 +585,35 @@ export async function recordEstimate(input: RecordEstimateInput) {
     ? abstentionClearsEstimate(input.insufficientReason)
       ? { confidence: null, aiCiLow: null, aiCiHigh: null, awaitingAiResolution: false }
       : {}
-    : input.probability !== null && !glideHeld
+    : publishedProbability !== null && !held
       ? await (async () => {
           // A latched forecast stays a resolution candidate whatever its current number:
           // the latch is one-way, so only a resolution or a human clear/dismissal may take
           // it out of the queue. Re-deriving the flag from the bare level dropped it on the
           // next unpinned write — one latch sat outside the queue for three months that way.
           const latched = latchWrite || (prev ? prev.settled === true : await readLatched(input.predictionId))
-          const computed = latched || isAwaitingAiResolution(input.probability as number, pinned, backing.backed)
+          const computed = latched || isAwaitingAiResolution(publishedProbability, pinned, backing.backed)
           // Only a write that would put the forecast INTO the queue can be overridden
           // by a standing dismissal, so that is the only time the extra read is paid.
           const dismissal = computed ? await readAwaitingDismissal(input.predictionId) : null
-          const applied = applyAwaitingDismissal(computed, input.probability as number, dismissal)
+          const applied = applyAwaitingDismissal(computed, publishedProbability, dismissal)
           return {
-            confidence: input.probability,
+            confidence: publishedProbability,
             awaitingAiResolution: applied.awaitingAiResolution,
-            aiCiLow: input.ciLow ?? null,
-            aiCiHigh: input.ciHigh ?? null,
+            ...publishedBand,
             ...(applied.keepDismissal || !dismissal?.awaitingDismissedAt
               ? {}
               : { awaitingDismissedAt: null, awaitingDismissedConfidence: null }),
           }
         })()
       : {}
-  // daatan#2525 step 1: record what the page shows once this transaction commits, and why.
-  // The row's own `externalProbability` is what the write computed, which on a held write
-  // is not what stays published — scoring that value scored a number no reader saw.
+  // Record what the page shows once this transaction commits, and why (daatan#2525). The
+  // row's own `externalProbability` is the raw pool, which is not what is published on a
+  // glided or held write: scoring that value scored a number no reader saw.
   const published = await publishedAfterWrite({
     predictionId: input.predictionId,
     wroteNumber: typeof estimateFields.confidence === 'number' ? estimateFields.confidence : null,
-    glideHeld,
+    held,
     kind: policy.kind,
     pin: latchWrite,
     prev,
@@ -595,8 +638,27 @@ export async function recordEstimate(input: RecordEstimateInput) {
       ? { pool: { evidenceMass: input.evidenceMass ?? null, nEff: input.nEff ?? null, ageAdjustedMass: input.ageAdjustedMass ?? null } }
       : undefined
 
+  // How the published number was derived from the pool, so any row can be recomputed.
+  const glideMeta =
+    glide !== null
+      ? {
+          glide: {
+            engineVersion: GLIDE_ENGINE_VERSION,
+            cause: glide.cause,
+            pool: input.probability,
+            evidenceAgeDays: input.meanEvidenceAgeDays ?? null,
+            c: glide.c,
+            tEff: glide.tEff.toISOString(),
+          },
+        }
+      : held
+        ? { glide: { engineVersion: GLIDE_ENGINE_VERSION, cause: 'held', pool: input.probability, evidenceAgeDays: input.meanEvidenceAgeDays ?? null } }
+        : undefined
+
   const computedMeta: Prisma.InputJsonValue | undefined =
-    abstainMeta || poolMeta ? ({ ...abstainMeta, ...poolMeta } as Prisma.InputJsonValue) : undefined
+    abstainMeta || poolMeta || glideMeta
+      ? ({ ...abstainMeta, ...poolMeta, ...glideMeta } as Prisma.InputJsonValue)
+      : undefined
 
   const ops: Prisma.PrismaPromise<unknown>[] = [
     prisma.contextSnapshot.create({
@@ -658,7 +720,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
     )
   }
   // A held write published nothing, so it has no crossing to announce.
-  if (willNotify && !glideHeld) {
+  if (willNotify && !held) {
     // Edge-triggered settled alert (daatan#1845): the latch flipping false → true is
     // the event, so it fires whatever the previous number was — the 80-crossing alert
     // below stays silent for a forecast already above 80 and for every NO pin.
@@ -673,7 +735,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
         facts,
       )
     } else {
-      notifyIfCrossedHighConfidence(input.predictionId, prev, input.probability, pinned, backing.backed)
+      notifyIfCrossedHighConfidence(input.predictionId, prev, publishedProbability, pinned, backing.backed)
     }
   }
   return snapshot as ContextSnapshot
@@ -893,6 +955,8 @@ export interface SaveContextUpdateInput {
   evidenceMass?: number | null
   nEff?: number | null
   ageAdjustedMass?: number | null
+  /** See `RecordEstimateInput.meanEvidenceAgeDays`. */
+  meanEvidenceAgeDays?: number | null
   /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
   engine?: string | null
   schemaVersion?: string | null
@@ -916,6 +980,7 @@ export async function saveContextUpdate(input: SaveContextUpdateInput) {
     evidenceMass: input.evidenceMass,
     nEff: input.nEff,
     ageAdjustedMass: input.ageAdjustedMass,
+    meanEvidenceAgeDays: input.meanEvidenceAgeDays,
     engine: input.engine,
     schemaVersion: input.schemaVersion,
     settled: input.settled,
@@ -925,6 +990,13 @@ export async function saveContextUpdate(input: SaveContextUpdateInput) {
     oracleSnapshot: input.oracleSnapshot,
     now: input.now,
   })
+}
+
+/** The estimate on the prediction row after a write, 0-100. */
+export interface PublishedEstimate {
+  probability: number
+  ciLow: number | null
+  ciHigh: number | null
 }
 
 export interface SaveNewsIndexerMatchInput {
@@ -952,6 +1024,8 @@ export interface SaveNewsIndexerMatchInput {
   evidenceMass?: number | null
   nEff?: number | null
   ageAdjustedMass?: number | null
+  /** See `RecordEstimateInput.meanEvidenceAgeDays`. */
+  meanEvidenceAgeDays?: number | null
   /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
   engine?: string | null
   schemaVersion?: string | null
@@ -986,7 +1060,7 @@ const NEWS_INDEXER_REASONING = 'TruthMachine Oracle (news-indexer match)'
  */
 export async function saveNewsIndexerMatch(
   input: SaveNewsIndexerMatchInput,
-): Promise<{ stored: boolean; contextSnapshotId: string }> {
+): Promise<{ stored: boolean; contextSnapshotId: string; published?: PublishedEstimate }> {
   const snapshot = await recordEstimate({
     predictionId: input.predictionId,
     origin: 'news-indexer',
@@ -1000,13 +1074,26 @@ export async function saveNewsIndexerMatch(
     evidenceMass: input.evidenceMass,
     nEff: input.nEff,
     ageAdjustedMass: input.ageAdjustedMass,
+    meanEvidenceAgeDays: input.meanEvidenceAgeDays,
     engine: input.engine,
     schemaVersion: input.schemaVersion,
     sources: input.sources,
     externalReasoning: NEWS_INDEXER_REASONING,
     oracleSnapshot: input.oracleSnapshot,
   })
-  return { stored: true, contextSnapshotId: snapshot.id }
+  // What the page shows now. On an open-ended forecast that is the glided pool, not the
+  // pool value this push computed (daatan#2525), and a report of the push must quote it.
+  const row = await prisma.prediction.findUnique({
+    where: { id: input.predictionId },
+    select: { confidence: true, aiCiLow: true, aiCiHigh: true },
+  })
+  return {
+    stored: true,
+    contextSnapshotId: snapshot.id,
+    ...(row?.confidence != null
+      ? { published: { probability: row.confidence, ciLow: row.aiCiLow ?? null, ciHigh: row.aiCiHigh ?? null } }
+      : {}),
+  }
 }
 
 /** Fetch the context snapshot timeline for a prediction (heavy tail stripped). */
@@ -1158,11 +1245,18 @@ export async function latestEvidenceAssertsSettlement(
  * (retro docs/ORACLE_VARIABLES.md §4.2 / §6). Ascending, light columns only.
  */
 export async function getProbabilityHistory(predictionId: string) {
-  return prisma.contextSnapshot.findMany({
+  const rows = await prisma.contextSnapshot.findMany({
     where: { predictionId, externalProbability: { not: null }, insufficientData: false },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, createdAt: true, externalProbability: true, kind: true },
+    select: { id: true, createdAt: true, externalProbability: true, publishedProbability: true, kind: true },
   })
+  // The chart draws what the page showed. On an open-ended forecast an evidence row's
+  // `externalProbability` is the raw pool, which the write glided before publishing
+  // (daatan#2525); rows from before `publishedProbability` existed fall back to it.
+  return rows.map(({ publishedProbability, externalProbability, ...rest }) => ({
+    ...rest,
+    externalProbability: publishedProbability ?? externalProbability,
+  }))
 }
 
 /**
@@ -1201,6 +1295,8 @@ export interface SaveOracleSnapshotInput {
   evidenceMass?: number | null
   nEff?: number | null
   ageAdjustedMass?: number | null
+  /** See `RecordEstimateInput.meanEvidenceAgeDays`. */
+  meanEvidenceAgeDays?: number | null
   /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
   engine?: string | null
   schemaVersion?: string | null
@@ -1228,6 +1324,7 @@ export async function saveOracleSnapshotOnly(input: SaveOracleSnapshotInput): Pr
     evidenceMass: input.evidenceMass,
     nEff: input.nEff,
     ageAdjustedMass: input.ageAdjustedMass,
+    meanEvidenceAgeDays: input.meanEvidenceAgeDays,
     engine: input.engine,
     schemaVersion: input.schemaVersion,
     externalReasoning: 'TruthMachine Oracle (active-forecast backfill)',

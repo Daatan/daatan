@@ -158,6 +158,7 @@ const poolAggregateResponseSchema = z.object({
   evidence_mass: optNum,
   n_eff: optNum,
   age_adjusted_mass: optNum,
+  mean_evidence_age_days: optNum,
 })
 
 export const parsePoolAggregateResponse = validator<PoolAggregateApiResponse>()(

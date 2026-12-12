@@ -1467,10 +1467,15 @@ export function notifyRequoteSummary(s: {
   pinned: number
   maxDeltaPts: number
   divergences: number
-  /** Candidates the clock declined to glide because their anchor asserts settlement
+  /** Candidates the clock declined to glide because their pool asserts settlement
    *  while the latch is false (daatan#1498). A data-integrity count, not activity —
    *  so it gets its own line rather than being folded into the counters above. */
   unlatchedPins?: number
+  /** Candidates whose number was left standing because it could not be recomputed today:
+   *  the Oracul did not answer, the run ran out of time, or the candidate threw. */
+  poolUnavailable?: number
+  deferred?: number
+  errors?: number
 }): void {
   if (isDevEnv()) return
 
@@ -1478,6 +1483,9 @@ export function notifyRequoteSummary(s: {
     `🕐 <b>Requote summary</b>`,
     `Glided: ${s.glided} · Pinned: ${s.pinned} · Max Δ: ${s.maxDeltaPts}pt${s.divergences ? ` · Divergences: ${s.divergences}` : ''}`,
     ...(s.unlatchedPins ? [`⚠️ Settlement pins without a latch: ${s.unlatchedPins} — skipped, not glided (#1498)`] : []),
+    ...(s.poolUnavailable || s.deferred || s.errors
+      ? [`⚠️ Not recomputed, number stands: Oracul unavailable ${s.poolUnavailable ?? 0} · out of time ${s.deferred ?? 0} · errors ${s.errors ?? 0}`]
+      : []),
   ].join('\n')
 
   sendChannelNotification(msg, 'noisy')

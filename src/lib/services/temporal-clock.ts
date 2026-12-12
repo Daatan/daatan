@@ -3,13 +3,22 @@ import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import {
   saveClockSnapshot,
-  getLatestEvidenceEstimate,
   getSettlementPinProbability,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
-import { MATERIAL_CHANGE_PTS } from '@/lib/services/oracle-snapshot'
+import { recomputeFromPool } from '@/lib/services/evidence-pool'
+import {
+  GLIDE_ENGINE_VERSION,
+  PIN_LOW,
+  PIN_HIGH,
+  glideBand,
+  glideFromEvidenceAge,
+  glideValue,
+  type EvidenceGlideResult,
+} from '@/lib/services/evidence-glide'
+import { MATERIAL_CHANGE_PTS, stanceToPercent } from '@/lib/services/oracle-snapshot'
 import { classifyAndStoreTemporal } from '@/lib/services/temporal-classifier'
-import { isDeadlineDivergent, DEADLINE_AGREEMENT_TOLERANCE_MS } from '@/lib/utils/deadline-divergence'
+import { DEADLINE_AGREEMENT_TOLERANCE_MS } from '@/lib/utils/deadline-divergence'
 import {
   notifyDeadlineApproaching,
   notifyDeadlinePassedQuietly,
@@ -23,11 +32,11 @@ import {
 
 const log = createLogger('temporal-clock')
 
-export const TEMPORAL_ENGINE_VERSION = 'glide-v1'
+export const TEMPORAL_ENGINE_VERSION = GLIDE_ENGINE_VERSION
 
-/** Never display a literal 0/100 — matches the shipped settlement pin's 97/3 convention. */
-export const PIN_LOW = 3
-export const PIN_HIGH = 97
+// The glide itself lives in evidence-glide.ts, which `recordEstimate` imports too
+// (daatan#2525). Re-exported for this module's existing importers.
+export { PIN_LOW, PIN_HIGH, glideBand, glideValue }
 
 // DEADLINE_AGREEMENT_TOLERANCE_MS re-exported below for existing importers
 // (temporal-clock.math.test.ts) — the canonical definition now lives in
@@ -35,12 +44,26 @@ export const PIN_HIGH = 97
 // in this module's server-only deps (daatan#1234).
 export { DEADLINE_AGREEMENT_TOLERANCE_MS }
 
-/** Keeps the glide continuous as c -> 0: 0 and 1 are degenerate bases for a pure
- *  power-law interpolation (0^c stays 0 for all c>0, only jumping to 1 exactly
- *  at c=0), so an anchor of exactly 0%/100% is nudged a hair inside the range. */
-const P_EPSILON = 0.001
-
 const SELF_HEAL_BATCH_SIZE = 5
+
+/** Pool recomputes in flight at once during a requote run. */
+const REQUOTE_CONCURRENCY = 3
+/** No new candidate starts this long after the run began. The request is allowed 120 s
+ *  (nginx `proxy_read_timeout`, the workflow's curl); a recompute already in flight may
+ *  take POOL_RECOMPUTE_TIMEOUT_MS more, and the sweeps run after that. */
+const REQUOTE_BUDGET_MS = 75_000
+
+/** Consecutive failed recomputes after which a run stops calling the Oracul. */
+const REQUOTE_MAX_FAILED_IN_A_ROW = 3
+
+function shuffled<T>(items: T[]): T[] {
+  const out = [...items]
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[out[i], out[j]] = [out[j], out[i]]
+  }
+  return out
+}
 
 /** #1185 sweep: leave same-day human resolutions alone before alerting. */
 const PENDING_DEADLINE_GRACE_MS = 12 * 3600_000
@@ -59,139 +82,29 @@ const HEADS_UP_MIN_INTERVAL_MS = 3 * 86_400_000
  *  15, 22, 28, 32 and (post-A6) 42, so this catches every case except the 5. */
 const SETTLED_DRIFT_PTS = 10
 
-function clamp(v: number, lo: number, hi: number): number {
-  return Math.min(hi, Math.max(lo, v))
-}
-
-export interface RequoteInput {
-  /** Last evidence-anchored probability, 0-100. */
-  pLast: number
-  /** Timestamp of that anchor. */
-  tLast: Date
-  now: Date
-  /** Parsed from claim TEXT — may diverge from resolveByDatetime. */
-  claimDeadline: Date
-  resolveByDatetime: Date
-  tauLeadDays: number
-  direction: 'ARRIVAL' | 'SURVIVAL'
-}
-
-export interface RequoteResult {
-  /** 0-100, rounded, clamped to [PIN_LOW, PIN_HIGH]. */
-  p: number
-  /** The glide fraction actually used (0 = at/past horizon, 1 = at the anchor). */
-  c: number
-  cause: 'glide' | 'pin' | 'pin-provisional'
-  /** horizon - tauLeadDays. */
-  tEff: Date
-  /** The deadline actually glided toward (the later date, on divergence). */
-  horizon: Date
-  /** claimDeadline and resolveByDatetime disagree beyond tolerance. */
-  divergent: boolean
-  /** now >= the LITERAL claimDeadline (independent of tauLeadDays/divergence). */
-  deadlinePassed: boolean
-}
-
-/**
- * The v1 zero-parameter constant-hazard glide (retro docs/TEMPORAL_MODEL_PLAN.md
- * #3.3): P(t) = 1-(1-P_last)^c for arrival, P_last^c for survival, where c runs
- * from 1 at the anchor to 0 at the effective horizon. Reaches the pin boundary
- * by construction — no separate pin formula needed, the c=0 case IS the pin.
- *
- * Returns null when the clock has nothing to say: the effective horizon is at
- * or before the anchor (e.g. a very tight tau_lead already consumed by the time
- * the anchor was written). Callers still get deadlinePassed/divergent context
- * for alerting by computing them directly off the candidate's own fields.
- */
-export function computeRequote(input: RequoteInput): RequoteResult | null {
-  const { pLast, tLast, now, claimDeadline, resolveByDatetime, tauLeadDays, direction } = input
-
-  const claimPassed = claimDeadline.getTime() <= now.getTime()
-  const divergent = isDeadlineDivergent(claimDeadline, resolveByDatetime, now)
-
-  const horizon = divergent
-    ? new Date(Math.max(claimDeadline.getTime(), resolveByDatetime.getTime()))
-    : claimDeadline
-
-  const tEff = new Date(horizon.getTime() - tauLeadDays * 86_400_000)
-
-  if (tEff.getTime() <= tLast.getTime()) return null
-
-  // Domain guard: clamped to [0,1] so the exponent never goes negative past the
-  // horizon (unclamped, P_last=0.8 one interval past tEff gives 1-0.2^-1 = -400%).
-  const c = clamp(
-    (tEff.getTime() - now.getTime()) / (tEff.getTime() - tLast.getTime()),
-    0,
-    1,
-  )
-
-  const pFrac = clamp(pLast / 100, P_EPSILON, 1 - P_EPSILON)
-  const resultFrac = direction === 'ARRIVAL' ? 1 - Math.pow(1 - pFrac, c) : Math.pow(pFrac, c)
-  const p = clamp(Math.round(resultFrac * 100), PIN_LOW, PIN_HIGH)
-
-  const atOrPastHorizon = now.getTime() >= tEff.getTime()
-  const cause: RequoteResult['cause'] = !atOrPastHorizon
-    ? 'glide'
-    : divergent
-      ? 'glide' // reached the (safer, later) horizon, but disagreement is unresolved — never a hard pin
-      : claimPassed
-        ? 'pin'
-        : 'pin-provisional' // tau_lead pushed tEff before the literal deadline
-
-  return { p, c, cause, tEff, horizon, divergent, deadlinePassed: claimPassed }
-}
-
-/** Applies the same glide fraction to a CI bound so the band stays coherent
- *  with the point estimate (and collapses to the point value at the pin). */
-export function glideValue(v: number, c: number, direction: 'ARRIVAL' | 'SURVIVAL'): number {
-  const frac = clamp(v / 100, P_EPSILON, 1 - P_EPSILON)
-  const result = direction === 'ARRIVAL' ? 1 - Math.pow(1 - frac, c) : Math.pow(frac, c)
-  return Math.round(clamp(result * 100, 0, 100))
-}
-
-/**
- * The band for a requote, glided from the ANCHOR's CI with the same absolute
- * progress factor `c` the point estimate uses.
- *
- * It must not be glided from Prediction.aiCiLow/aiCiHigh: `c` measures progress
- * from the anchor, not from the previous tick, so re-applying it to a value the
- * previous tick already glided compounds it. The point never had this bug (it is
- * always re-derived from `anchor.externalProbability`), so band and point drifted
- * apart until the point sat outside its own interval — 5 ACTIVE forecasts, one
- * showing 18% with a [0, 0] band whose anchor was [12, 93] (daatan#1489).
- *
- * `glideValue` is strictly increasing in v (f'(x) = c(1-x)^(c-1) > 0), so anchoring
- * both bounds and the point on one `c` preserves low <= p <= high *by construction*.
- * The final clamp is only needed because the point clamps to [PIN_LOW, PIN_HIGH]
- * while the bounds clamp to [0, 100]: at full decay an ARRIVAL point floors at
- * PIN_LOW while its bounds keep going to 0.
- */
-export function glideBand(
-  anchor: { ciLow: number | null; ciHigh: number | null },
-  c: number,
-  direction: 'ARRIVAL' | 'SURVIVAL',
-  p: number,
-): { aiCiLow: number | null; aiCiHigh: number | null } {
-  const low = anchor.ciLow !== null ? glideValue(anchor.ciLow, c, direction) : null
-  const high = anchor.ciHigh !== null ? glideValue(anchor.ciHigh, c, direction) : null
-  return {
-    aiCiLow: low === null ? null : Math.min(low, p),
-    aiCiHigh: high === null ? null : Math.max(high, p),
-  }
-}
-
 export interface RequoteSummary {
   examined: number
   glided: number
   pinned: number
   provisionalPins: number
   unchanged: number
-  skippedNoAnchor: number
-  skippedTeffBeforeAnchor: number
-  /** Candidates whose anchor asserts settlement while `Prediction.settled` is false
+  /** No pool estimate to glide: nothing usable pooled, the pool abstained, or the Oracul
+   *  is not configured. */
+  skippedNoPool: number
+  /** The pool recompute call failed (timeout, non-2xx). The published number stands and
+   *  the next run retries. */
+  skippedPoolUnavailable: number
+  /** The pool has no dated row, so there is no evidence age to glide by. */
+  skippedNoEvidenceAge: number
+  /** The horizon has passed and the evidence is newer than it: the clock has nothing to say. */
+  skippedPastHorizon: number
+  /** Candidates whose pool asserts settlement while `Prediction.settled` is false
    *  — the latch gap of daatan#1498. Not a normal skip: it is an invariant violation
    *  the clock declines to act on, and the only place anything looks for it. */
   skippedUnlatchedPin: number
+  /** Candidates not reached before the run's time budget ran out. The next run starts
+   *  with a different order, so the same forecasts are not left out every day. */
+  deferred: number
   selfHealed: number
   divergenceAlerts: number
   deadlineAlerts: number
@@ -212,6 +125,8 @@ export interface RequoteSummary {
   latchedRequeued: number
   errors: number
   deltas: number[]
+  /** Dry run only: what each candidate would publish, beside what it shows now. */
+  preview: { id: string; slug: string | null; from: number | null; to: number; pool: number; c: number }[]
 }
 
 function emptySummary(): RequoteSummary {
@@ -221,9 +136,12 @@ function emptySummary(): RequoteSummary {
     pinned: 0,
     provisionalPins: 0,
     unchanged: 0,
-    skippedNoAnchor: 0,
-    skippedTeffBeforeAnchor: 0,
+    skippedNoPool: 0,
+    skippedPoolUnavailable: 0,
+    skippedNoEvidenceAge: 0,
+    skippedPastHorizon: 0,
     skippedUnlatchedPin: 0,
+    deferred: 0,
     selfHealed: 0,
     divergenceAlerts: 0,
     deadlineAlerts: 0,
@@ -235,6 +153,7 @@ function emptySummary(): RequoteSummary {
     latchedRequeued: 0,
     errors: 0,
     deltas: [],
+    preview: [],
   }
 }
 
@@ -244,13 +163,15 @@ interface RequoteCandidate {
   claimText: string
   confidence: number | null
   /** Stored band. Read ONLY to detect the pre-fix corrupted state — never glided
-   *  from; the band is anchored via glideBand (daatan#1489). */
+   *  from; the band is glided from the pool CI via glideBand (daatan#1489). */
   aiCiLow: number | null
   aiCiHigh: number | null
   claimDeadline: Date | null
   claimDirection: ClaimDirection | null
+  claimArchetype: ClaimArchetype | null
   tauLeadDays: number | null
   resolveByDatetime: Date
+  createdAt: Date
   deadlinePassedAlertAt: Date | null
   teffProvisionalAlertAt: Date | null
   divergenceAlertAt: Date | null
@@ -291,29 +212,86 @@ function dueForAlert(alertAt: Date | null, deadline: Date): boolean {
   return alertAt === null || alertAt.getTime() < deadline.getTime()
 }
 
+/** Why a candidate's published number was left alone this run. */
+type RequoteSkip = 'no-pool' | 'pool-unavailable' | 'no-evidence-age' | 'past-horizon' | 'unlatched-pin'
+
+interface RequoteQuote {
+  result: EvidenceGlideResult
+  /** The raw pool estimate the glide started from, percent. */
+  pool: number
+  evidenceAgeDays: number
+  band: { aiCiLow: number | null; aiCiHigh: number | null }
+}
+
 /**
- * The clock never touches a settled forecast — `CANDIDATE_WHERE` enforces that with
- * `settled: false`, which is correct only as long as a settlement-asserting write
- * actually latches `Prediction.settled`. It does not always: 19 ACTIVE forecasts carry
- * 771 snapshots asserting `settled` with the latch unset (daatan#1498, cause still
- * unexplained). Those forecasts fall through into the candidate set, and the glide then
- * anchors on the settlement pin and decays it — turning a transient pin into the origin
- * of a decay curve, which is strictly worse than leaving it alone.
+ * One candidate's number for today: recompute its pool (compute-only, no search and no
+ * model call) and glide it by the pool's evidence age, with the same function an evidence
+ * write uses (daatan#2525). Reads only; the caller writes.
  *
- * So enforce the same rule one layer in, on the anchor rather than the row. Declining to
- * glide leaves the published number where it is; correcting it is a pool question, not a
- * clock one. The deadline alert above still fires, so a skipped forecast past its
- * deadline is not silent — only its glide is withheld.
+ * A pool that asserts settlement on a candidate is the latch gap of daatan#1498: the
+ * candidate query already filters `settled: false`, so the latch is missing, and gliding
+ * would decay a settlement pin as if it were an estimate. Declining leaves the published
+ * number where it is; the ordinary push path latches it.
  */
-function anchorIsUnlatchedPin(anchor: { settled: boolean }): boolean {
-  return anchor.settled
+async function quoteCandidate(c: RequoteCandidate, now: Date): Promise<RequoteQuote | RequoteSkip> {
+  const direction = c.claimDirection as 'ARRIVAL' | 'SURVIVAL'
+  const pool = await recomputeFromPool(
+    c.id,
+    c.claimDirection,
+    c.claimDeadline,
+    c.createdAt,
+    c.claimArchetype,
+    c.claimText,
+    { shadowContext: false },
+  )
+  if (pool === null) return 'no-pool'
+  if ('kind' in pool) return 'pool-unavailable'
+  if (pool.insufficientData) return 'no-pool'
+  if (pool.settled) {
+    log.warn(
+      { predictionId: c.id, slug: c.slug },
+      'requote skipped: pool asserts settlement but Prediction.settled is false (daatan#1498)',
+    )
+    return 'unlatched-pin'
+  }
+  if (pool.meanEvidenceAgeDays === null) return 'no-evidence-age'
+
+  const poolPercent = stanceToPercent(pool.mean)
+  const result = glideFromEvidenceAge({
+    pool: poolPercent,
+    evidenceAgeDays: pool.meanEvidenceAgeDays,
+    now,
+    claimDeadline: c.claimDeadline!,
+    resolveByDatetime: c.resolveByDatetime,
+    tauLeadDays: c.tauLeadDays ?? 0,
+    direction,
+  })
+  if (result === null) return 'past-horizon'
+  return {
+    result,
+    pool: poolPercent,
+    evidenceAgeDays: pool.meanEvidenceAgeDays,
+    band: glideBand(
+      { ciLow: stanceToPercent(pool.ciLow), ciHigh: stanceToPercent(pool.ciHigh) },
+      result.c,
+      direction,
+      result.p,
+    ),
+  }
+}
+
+function countSkip(skip: RequoteSkip, summary: RequoteSummary): void {
+  if (skip === 'no-pool') summary.skippedNoPool++
+  else if (skip === 'pool-unavailable') summary.skippedPoolUnavailable++
+  else if (skip === 'no-evidence-age') summary.skippedNoEvidenceAge++
+  else if (skip === 'past-horizon') summary.skippedPastHorizon++
+  else summary.skippedUnlatchedPin++
 }
 
 async function processCandidate(c: RequoteCandidate, now: Date, summary: RequoteSummary): Promise<void> {
-  const anchor = await getLatestEvidenceEstimate(c.id)
   const deadlinePassed = c.claimDeadline !== null && c.claimDeadline.getTime() <= now.getTime()
 
-  // Single-shot literal-deadline alert applies even without a usable anchor —
+  // Single-shot literal-deadline alert applies even without a number to publish —
   // an unfired glide shouldn't also mean a silent, unresolvable deadline.
   if (deadlinePassed && dueForAlert(c.deadlinePassedAlertAt, c.claimDeadline!)) {
     notifyDeadlinePassedQuietly(
@@ -325,39 +303,12 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
     summary.deadlineAlerts++
   }
 
-  if (!anchor) {
-    summary.skippedNoAnchor++
+  const quote = await quoteCandidate(c, now)
+  if (typeof quote === 'string') {
+    countSkip(quote, summary)
     return
   }
-
-  if (anchorIsUnlatchedPin(anchor)) {
-    log.warn(
-      { predictionId: c.id, slug: c.slug, anchorProbability: anchor.externalProbability },
-      'requote skipped: anchor asserts settlement but Prediction.settled is false (daatan#1498)',
-    )
-    summary.skippedUnlatchedPin++
-    return
-  }
-
-  // F17 (daatan#1236): anchor to when the evidence was published, not when this
-  // row was written — falls back to createdAt for rows with no parseable
-  // evidence date (all pre-migration rows, and any push whose sources carried
-  // no usable publishedAt).
-  const tLast = anchor.evidenceAt ?? anchor.createdAt
-  const result = computeRequote({
-    pLast: anchor.externalProbability,
-    tLast,
-    now,
-    claimDeadline: c.claimDeadline!,
-    resolveByDatetime: c.resolveByDatetime,
-    tauLeadDays: c.tauLeadDays ?? 0,
-    direction: c.claimDirection as 'ARRIVAL' | 'SURVIVAL',
-  })
-
-  if (!result) {
-    summary.skippedTeffBeforeAnchor++
-    return
-  }
+  const { result } = quote
 
   if (result.divergent && dueForAlert(c.divergenceAlertAt, c.claimDeadline!)) {
     notifyDeadlineDivergence({ id: c.id, claimText: c.claimText, slug: c.slug }, c.claimDeadline!, c.resolveByDatetime)
@@ -374,11 +325,11 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
   // An abstained forecast has null confidence, so `?? result.p` below makes delta exactly
   // 0 and the material-change test swallows the write. That fallback is right for what it
   // was written for — don't churn a first-run row that has no prior — and exactly wrong
-  // for a pin: the impossibility pin is priced from question metadata alone, needs no
-  // articles, and outranks abstention in the publish-time precedence (system-model §6.2)
-  // precisely because "we have no evidence" is not a reason to withhold "this can no
-  // longer happen". Scoped to pins: a glide over a null-confidence row still has no prior
-  // to be material against, and letting it through would churn every tick. (daatan#1265)
+  // for a pin: the impossibility pin outranks abstention in the publish-time precedence
+  // (system-model §6.2) precisely because "we have no evidence" is not a reason to withhold
+  // "this can no longer happen". Scoped to pins: a glide over a null-confidence row still
+  // has no prior to be material against, and letting it through would churn every tick.
+  // (daatan#1265)
   const isPin = result.cause === 'pin' || result.cause === 'pin-provisional'
   const hasNoPrior = c.confidence === null
   const prevConfidence = c.confidence ?? result.p
@@ -386,8 +337,8 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
   // daatan#1489 self-heal: a row whose stored point sits outside its stored band is
   // carrying a band compounded by the pre-fix glide. Its point is typically stable, so
   // the material-change gate would skip it forever and the nonsense band would never be
-  // rewritten. Let exactly one write through to re-anchor it; glideBand then restores
-  // low <= p <= high, so this stops firing on the next tick.
+  // rewritten. Let exactly one write through; glideBand then restores low <= p <= high,
+  // so this stops firing on the next tick.
   const bandCorrupt =
     c.confidence !== null &&
     c.aiCiLow !== null &&
@@ -398,16 +349,15 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
     return
   }
 
-  const direction = c.claimDirection as 'ARRIVAL' | 'SURVIVAL'
   await saveClockSnapshot({
     predictionId: c.id,
     probability: result.p,
-    ...glideBand(anchor, result.c, direction, result.p),
+    ...quote.band,
     meta: {
       engineVersion: TEMPORAL_ENGINE_VERSION,
       cause: result.cause,
-      pLast: anchor.externalProbability,
-      tLast: tLast.toISOString(),
+      pool: quote.pool,
+      evidenceAgeDays: quote.evidenceAgeDays,
       tEff: result.tEff.toISOString(),
       c: result.c,
       direction: c.claimDirection,
@@ -698,11 +648,13 @@ export interface RunRequoteOptions {
 
 /**
  * Daily production driver (retro docs/TEMPORAL_MODEL_PLAN.md #4 Stage 0): the
- * component that makes P(t) actually move on a quiet day. Pure arithmetic per
- * candidate — no Oracul call, no search, no LLM — except the bounded self-heal
- * pass that classifies any ACTIVE forecast still missing metadata.
+ * component that makes P(t) actually move on a quiet day. Per candidate it makes one
+ * compute-only Oracul pool recompute (no search, no LLM) and glides the result. The only
+ * model calls are the bounded self-heal pass that classifies any ACTIVE forecast still
+ * missing metadata.
  */
 export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummary> {
+  const deadlineMs = Date.now() + REQUOTE_BUDGET_MS
   const now = opts.now ?? new Date()
   const summary = emptySummary()
 
@@ -740,8 +692,10 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       aiCiHigh: true,
       claimDeadline: true,
       claimDirection: true,
+      claimArchetype: true,
       tauLeadDays: true,
       resolveByDatetime: true,
+      createdAt: true,
       deadlinePassedAlertAt: true,
       teffProvisionalAlertAt: true,
       divergenceAlertAt: true,
@@ -750,44 +704,46 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
 
   summary.examined = candidates.length
 
-  for (const c of candidates) {
-    try {
-      if (opts.dryRun) {
-        // Preview only: run the math, skip every write/alert side effect.
-        const anchor = await getLatestEvidenceEstimate(c.id)
-        if (!anchor) {
-          summary.skippedNoAnchor++
-          continue
-        }
-        if (anchorIsUnlatchedPin(anchor)) {
-          summary.skippedUnlatchedPin++
-          continue
-        }
-        const result = computeRequote({
-          pLast: anchor.externalProbability,
-          tLast: anchor.evidenceAt ?? anchor.createdAt,
-          now,
-          claimDeadline: c.claimDeadline!,
-          resolveByDatetime: c.resolveByDatetime,
-          tauLeadDays: c.tauLeadDays ?? 0,
-          direction: c.claimDirection as 'ARRIVAL' | 'SURVIVAL',
-        })
-        if (!result) {
-          summary.skippedTeffBeforeAnchor++
-          continue
-        }
-        summary.deltas.push(Math.abs(result.p - (c.confidence ?? result.p)))
-        if (result.cause === 'pin') summary.pinned++
-        else if (result.cause === 'pin-provisional') summary.provisionalPins++
-        else summary.glided++
-      } else {
-        await processCandidate(c, now, summary)
+  // Each candidate costs one pool recompute, and the request behind this run has a fixed
+  // time limit (nginx `proxy_read_timeout`, the workflow's curl). So a few run at a time, and
+  // no new one starts once the budget is spent. The order is shuffled so that a run cut
+  // short does not leave out the same forecasts every day.
+  // Several failed recomputes in a row mean the Oracul is down or refusing calls, and the
+  // live article pushes use the same endpoint. The run stops calling it and defers the rest.
+  const queue = shuffled(candidates)
+  let failedInARow = 0
+  const worker = async (): Promise<void> => {
+    for (let c = queue.shift(); c !== undefined; c = queue.shift()) {
+      if (Date.now() >= deadlineMs || failedInARow >= REQUOTE_MAX_FAILED_IN_A_ROW) {
+        summary.deferred++
+        continue
       }
-    } catch (err) {
-      summary.errors++
-      log.warn({ predictionId: c.id, err }, 'requote candidate failed')
+      const unavailableBefore = summary.skippedPoolUnavailable
+      try {
+        if (opts.dryRun) {
+          // Preview only: run the math, skip every write/alert side effect.
+          const quote = await quoteCandidate(c, now)
+          if (typeof quote === 'string') {
+            countSkip(quote, summary)
+            continue
+          }
+          const { result } = quote
+          summary.deltas.push(Math.abs(result.p - (c.confidence ?? result.p)))
+          summary.preview.push({ id: c.id, slug: c.slug, from: c.confidence, to: result.p, pool: quote.pool, c: result.c })
+          if (result.cause === 'pin') summary.pinned++
+          else if (result.cause === 'pin-provisional') summary.provisionalPins++
+          else summary.glided++
+        } else {
+          await processCandidate(c, now, summary)
+        }
+      } catch (err) {
+        summary.errors++
+        log.warn({ predictionId: c.id, err }, 'requote candidate failed')
+      }
+      failedInARow = summary.skippedPoolUnavailable > unavailableBefore ? failedInARow + 1 : 0
     }
   }
+  await Promise.all(Array.from({ length: REQUOTE_CONCURRENCY }, worker))
 
   if (!opts.dryRun) {
     await alertPendingPastDeadline(now, summary)
@@ -805,7 +761,12 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       pinned: summary.pinned,
       provisionalPins: summary.provisionalPins,
       unchanged: summary.unchanged,
+      skippedNoPool: summary.skippedNoPool,
+      skippedPoolUnavailable: summary.skippedPoolUnavailable,
+      skippedNoEvidenceAge: summary.skippedNoEvidenceAge,
+      skippedPastHorizon: summary.skippedPastHorizon,
       skippedUnlatchedPin: summary.skippedUnlatchedPin,
+      deferred: summary.deferred,
       selfHealed: summary.selfHealed,
       pendingDeadlineAlerts: summary.pendingDeadlineAlerts,
       headsUpAlerts: summary.headsUpAlerts,
@@ -821,14 +782,19 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
 
   // `unlatchedPins` also arms the summary: a run that only skipped invariant
   // violations moved nothing, and staying silent about it is how daatan#1498 went
-  // unnoticed from July to a manual sweep in August.
-  if (!opts.dryRun && (moved > 0 || summary.skippedUnlatchedPin > 0)) {
+  // unnoticed from July to a manual sweep in August. The same goes for forecasts the
+  // run could not price: their numbers stand, and a quiet day must not hide that.
+  const notPriced = summary.skippedPoolUnavailable + summary.deferred + summary.errors
+  if (!opts.dryRun && (moved > 0 || summary.skippedUnlatchedPin > 0 || notPriced > 0)) {
     notifyRequoteSummary({
       glided: summary.glided,
       pinned: summary.pinned,
       maxDeltaPts: summary.deltas.length ? Math.max(...summary.deltas) : 0,
       divergences: summary.divergenceAlerts,
       unlatchedPins: summary.skippedUnlatchedPin,
+      poolUnavailable: summary.skippedPoolUnavailable,
+      deferred: summary.deferred,
+      errors: summary.errors,
     })
   }
 

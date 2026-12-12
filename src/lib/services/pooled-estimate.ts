@@ -55,6 +55,13 @@ export interface ResolvedPoolEstimate extends SingleRunEstimate {
   evidenceMass: number | null
   nEff: number | null
   ageAdjustedMass: number | null
+  /**
+   * The pool's weighted mean evidence age in days, which `recordEstimate` glides the
+   * published number by (daatan#2525). Set only on the `pool` outcome, where it is null
+   * when the pool has no dated row. Undefined on every other outcome: there the number is
+   * not a pool aggregate and nothing is glided.
+   */
+  meanEvidenceAgeDays?: number | null
 }
 
 /**
@@ -200,5 +207,6 @@ export async function resolvePooledEstimate(
     evidenceMass: pool.evidenceMass,
     nEff: pool.nEff,
     ageAdjustedMass: pool.ageAdjustedMass,
+    meanEvidenceAgeDays: pool.meanEvidenceAgeDays,
   }
 }
