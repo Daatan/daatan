@@ -40,6 +40,8 @@ async function getInitialContextSnapshots(predictionId: string): Promise<Context
     sources: (s.sources as ContextSnapshot['sources']) ?? [],
     createdAt: s.createdAt.toISOString(),
     externalProbability: s.externalProbability,
+    publishedProbability: s.publishedProbability,
+    meta: s.meta,
     externalReasoning: s.externalReasoning,
     oracleSnapshot: (s.oracleSnapshot as ContextSnapshot['oracleSnapshot']) ?? null,
     insufficientData: s.insufficientData,

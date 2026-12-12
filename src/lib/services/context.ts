@@ -649,6 +649,10 @@ export async function recordEstimate(input: RecordEstimateInput) {
             evidenceAgeDays: input.meanEvidenceAgeDays ?? null,
             c: glide.c,
             tEff: glide.tEff.toISOString(),
+            // The band published with the number: the timeline reads it to show the page's
+            // estimate, since the row's own CI describes the raw pool.
+            ciLow: publishedBand.aiCiLow,
+            ciHigh: publishedBand.aiCiHigh,
           },
         }
       : held

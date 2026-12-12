@@ -128,6 +128,11 @@ export type Snapshot = {
   sources: Source[]
   createdAt: string
   externalProbability?: number | null
+  /** The number the page showed after this write. Differs from `externalProbability` on an
+   *  open-ended forecast, whose pool is glided by its evidence age (daatan#2525). */
+  publishedProbability?: number | null
+  /** Write provenance; `glide.ciLow/ciHigh` is the band published with a glided number. */
+  meta?: unknown
   externalReasoning?: string | null
   oracleSnapshot?: OracleSnapshot | null
   insufficientData?: boolean
@@ -164,12 +169,26 @@ export const toAiEstimate = (snap: Snapshot | undefined): AiEstimate | null => {
   if (snap.insufficientData) return { probability: null, abstained: true }
   if (snap.externalProbability == null) return null
   const oracle = snap.oracleSnapshot
+  const published = snap.publishedProbability ?? snap.externalProbability
+  // The gauge shows the published number. When the write glided or held it, the row's own
+  // CI describes the raw pool, not that number: use the band the write published, or none
+  // (the gauge then keeps the band it has).
+  const band =
+    published === snap.externalProbability
+      ? { ciLow: oracle?.ciLow, ciHigh: oracle?.ciHigh }
+      : publishedBand(snap.meta)
   return {
-    probability: snap.externalProbability,
-    ciLow: oracle?.ciLow,
-    ciHigh: oracle?.ciHigh,
+    probability: published,
+    ...band,
     settled: oracle?.settled ?? false,
   }
+}
+
+function publishedBand(meta: unknown): { ciLow?: number; ciHigh?: number } {
+  const glide = (meta as { glide?: { ciLow?: unknown; ciHigh?: unknown } } | null | undefined)?.glide
+  return typeof glide?.ciLow === 'number' && typeof glide?.ciHigh === 'number'
+    ? { ciLow: glide.ciLow, ciHigh: glide.ciHigh }
+    : {}
 }
 
 
@@ -489,6 +508,11 @@ export default function ContextTimeline({
                       </span>
                     )}
                   </p>
+                  {latest.publishedProbability != null && latest.publishedProbability !== latest.externalProbability && (
+                    <p className="text-xs text-gray-400 mt-1" data-testid="published-after-time">
+                      {t('publishedAfterTime', { value: latest.publishedProbability })}
+                    </p>
+                  )}
                   {/* daatan#1718: narrows the same way ForecastDetailClient's
                       settled-pin-notice does (#1722) — naming settling sources
                       while the forecast is still open to commitments is the

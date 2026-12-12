@@ -627,6 +627,7 @@
     "seeLess": "הצג פחות",
     "basedOn": "מבוסס על",
     "evidenceEstimate": "הערכה לפי הכתבות",
+    "publishedAfterTime": "בעמוד מוצג {value}% — לאחר התאמה לזמן שנותר",
     "oracleBadgeHint": "אוראקול — הערכה מכוילת ממקורות רבים עם רווח סמך",
     "llmBadgeHint": "גיבוי LLM — הערכה נקודתית אחת, כשלאורקל אין מקורות שמישים",
     "llmBadge": "הערכת LLM",
