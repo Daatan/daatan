@@ -119,9 +119,27 @@ describe('republishForecasts', () => {
     )
   })
 
+  it('reports the glided number on an open-ended forecast, not the raw pool (daatan#2525)', async () => {
+    const deadline = new Date(Date.now() + 30 * 86_400_000)
+    mockPredictions.mockResolvedValue([{
+      ...PRED,
+      outcomeType: 'BINARY',
+      settled: false,
+      claimArchetype: 'DIFFUSE',
+      claimDirection: 'ARRIVAL',
+      claimDeadline: deadline,
+      resolveByDatetime: deadline,
+      tauLeadDays: 0,
+    }] as never)
+    // Pool 70 with evidence 30 days old and 30 days left: c = 0.5, 1 - 0.3^0.5 = 0.452.
+    mockResolve.mockResolvedValue(poolResolved({ meanEvidenceAgeDays: 30 }) as never)
+
+    const r = await republishForecasts(['p1'], false)
+
+    expect(r.forecasts[0]).toMatchObject({ status: 'ok', confidenceBefore: 66, confidenceAfter: 45 })
+  })
+
   it('reports a re-publish that reproduces the published number as unchanged — and still writes it', async () => {
-    // The write is deliberate: it re-anchors the temporal clock even when the number
-    // is identical; recordEstimate marks it non-material so the glide clock is unmoved.
     mockResolve.mockResolvedValue(poolResolved({ mean: 0.32 }) as never) // → 66 = confidenceBefore
 
     const r = await republishForecasts(['p1'], true)

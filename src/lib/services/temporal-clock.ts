@@ -53,6 +53,9 @@ const REQUOTE_CONCURRENCY = 3
  *  take POOL_RECOMPUTE_TIMEOUT_MS more, and the sweeps run after that. */
 const REQUOTE_BUDGET_MS = 75_000
 
+/** Consecutive failed recomputes after which a run stops calling the Oracul. */
+const REQUOTE_MAX_FAILED_IN_A_ROW = 3
+
 function shuffled<T>(items: T[]): T[] {
   const out = [...items]
   for (let i = out.length - 1; i > 0; i--) {
@@ -705,13 +708,17 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
   // time limit (nginx `proxy_read_timeout`, the workflow's curl). So a few run at a time, and
   // no new one starts once the budget is spent. The order is shuffled so that a run cut
   // short does not leave out the same forecasts every day.
+  // Several failed recomputes in a row mean the Oracul is down or refusing calls, and the
+  // live article pushes use the same endpoint. The run stops calling it and defers the rest.
   const queue = shuffled(candidates)
+  let failedInARow = 0
   const worker = async (): Promise<void> => {
     for (let c = queue.shift(); c !== undefined; c = queue.shift()) {
-      if (Date.now() >= deadlineMs) {
+      if (Date.now() >= deadlineMs || failedInARow >= REQUOTE_MAX_FAILED_IN_A_ROW) {
         summary.deferred++
         continue
       }
+      const unavailableBefore = summary.skippedPoolUnavailable
       try {
         if (opts.dryRun) {
           // Preview only: run the math, skip every write/alert side effect.
@@ -733,6 +740,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
         summary.errors++
         log.warn({ predictionId: c.id, err }, 'requote candidate failed')
       }
+      failedInARow = summary.skippedPoolUnavailable > unavailableBefore ? failedInARow + 1 : 0
     }
   }
   await Promise.all(Array.from({ length: REQUOTE_CONCURRENCY }, worker))

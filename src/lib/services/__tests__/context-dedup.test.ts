@@ -69,7 +69,12 @@ describe('saveNewsIndexerMatch', () => {
   it('always writes a new snapshot and reports stored: true', async () => {
     const result = await saveNewsIndexerMatch(input())
     expect(prisma.$transaction).toHaveBeenCalledOnce()
-    expect(result).toEqual({ stored: true, contextSnapshotId: 'snap-1' })
+    expect(result).toEqual({
+      stored: true,
+      contextSnapshotId: 'snap-1',
+      // The number on the prediction row after the write (daatan#2525).
+      published: { probability: 67, ciLow: null, ciHigh: null },
+    })
   })
 
   it('writes even when the materiality read (F17) reports the identical probability — no check-then-act skip', async () => {
@@ -81,7 +86,12 @@ describe('saveNewsIndexerMatch', () => {
     } as never)
     const result = await saveNewsIndexerMatch(input())
     expect(prisma.$transaction).toHaveBeenCalledOnce()
-    expect(result).toEqual({ stored: true, contextSnapshotId: 'snap-1' })
+    expect(result).toEqual({
+      stored: true,
+      contextSnapshotId: 'snap-1',
+      // The number on the prediction row after the write (daatan#2525).
+      published: { probability: 67, ciLow: null, ciHigh: null },
+    })
   })
 
   it('writes even when called twice in a row with identical input (caller-level gating, not this function, prevents duplicates)', async () => {

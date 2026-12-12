@@ -466,6 +466,21 @@ describe('runRequote', () => {
       expect(saveClock).not.toHaveBeenCalled()
     })
 
+    it('stops calling the Oracul after three failures in a row and defers the rest', async () => {
+      findMany.mockResolvedValueOnce([]) // self-heal pass
+      findMany.mockResolvedValueOnce(Array.from({ length: 12 }, (_, i) => row({ id: `pred-${i}` })) as never)
+      recompute.mockResolvedValue({ kind: 'unavailable' })
+
+      const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+      expect(summary.skippedPoolUnavailable + summary.deferred).toBe(12)
+      expect(summary.deferred).toBeGreaterThanOrEqual(7) // at most 3 in a row plus the calls already in flight
+      expect(saveClock).not.toHaveBeenCalled()
+      expect(summaryAlert).toHaveBeenCalledWith(
+        expect.objectContaining({ poolUnavailable: summary.skippedPoolUnavailable, deferred: summary.deferred }),
+      )
+    })
+
     it('a dry run lists what each candidate would publish', async () => {
       const deadline = new Date('2026-07-01T06:00:00.000Z')
       findMany.mockResolvedValueOnce([row({ confidence: 50, claimDeadline: deadline, resolveByDatetime: deadline })] as never)

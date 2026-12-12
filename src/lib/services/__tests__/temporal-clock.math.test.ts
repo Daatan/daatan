@@ -6,7 +6,7 @@ import {
   PIN_HIGH,
   DEADLINE_AGREEMENT_TOLERANCE_MS,
 } from '@/lib/services/temporal-clock'
-import { glideFromEvidenceAge, type GlideDirection } from '@/lib/services/evidence-glide'
+import { glideFromEvidenceAge, quotePoolWrite, type GlideDirection } from '@/lib/services/evidence-glide'
 
 const day = (n: number) => n * 86_400_000
 const at = (isoBase: Date, offsetMs: number) => new Date(isoBase.getTime() + offsetMs)
@@ -367,6 +367,34 @@ describe('glideFromEvidenceAge — c = timeLeft / (timeLeft + evidenceAge)', () 
     expect(glideFromEvidenceAge({ ...input, evidenceAgeDays: 4 })).toBeNull()
     // Evidence older than the horizon: it described a window that has closed, so the pin.
     expect(glideFromEvidenceAge({ ...input, evidenceAgeDays: 25 })).toMatchObject({ p: PIN_LOW, c: 0, cause: 'pin' })
+  })
+})
+
+describe('quotePoolWrite — what an evidence write publishes', () => {
+  const NOW = new Date('2026-01-01T00:00:00.000Z')
+  const target = (leftDays: number, confidence: number | null = 23) => ({
+    claimDirection: 'ARRIVAL' as const,
+    claimDeadline: at(NOW, day(leftDays)),
+    resolveByDatetime: at(NOW, day(leftDays)),
+    tauLeadDays: 0,
+    confidence,
+  })
+
+  it('the glided pool, the same number glideFromEvidenceAge gives the requote', () => {
+    expect(quotePoolWrite(target(30), 50, 10, NOW)).toMatchObject({ published: 41, held: false, glide: { c: 0.75 } })
+  })
+
+  it('the raw pool once the horizon has passed and the evidence is newer than it', () => {
+    expect(quotePoolWrite(target(-10), 50, 4, NOW)).toEqual({ glide: null, held: false, published: 50 })
+  })
+
+  it('the pin once the horizon has passed and the evidence is older than it', () => {
+    expect(quotePoolWrite(target(-10), 50, 25, NOW)).toMatchObject({ published: PIN_LOW, held: false })
+  })
+
+  it('the standing number when the pool has no dated row; the raw pool when nothing stands', () => {
+    expect(quotePoolWrite(target(30), 50, null, NOW)).toEqual({ glide: null, held: true, published: 23 })
+    expect(quotePoolWrite(target(30, null), 50, null, NOW)).toEqual({ glide: null, held: false, published: 50 })
   })
 })
 

@@ -571,12 +571,12 @@ describe('evidence writes publish the glided pool (daatan#2525)', () => {
     expect(updateData()).toMatchObject({ confidence: 50, aiCiLow: 30, aiCiHigh: 70 })
   })
 
-  it('past the horizon with newer evidence, the standing number stays', async () => {
+  it('past the horizon with newer evidence, publishes the raw pool: fresh evidence still moves the number', async () => {
     const past = new Date('2026-05-01T00:00:00.000Z')
     mockPrediction(target({ claimDeadline: past, resolveByDatetime: past }))
     await write({ meanEvidenceAgeDays: 5 })
-    expect(update).not.toHaveBeenCalled()
-    expect(snapshotData()).toMatchObject({ publishedProbability: 23, publishCause: 'held' })
+    expect(updateData()).toMatchObject({ confidence: 50, aiCiLow: 30, aiCiHigh: 70 })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 50, publishCause: 'evidence' })
   })
 
   it('a write that is not a pool aggregate publishes its number as is', async () => {

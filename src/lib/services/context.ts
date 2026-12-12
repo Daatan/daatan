@@ -5,8 +5,8 @@ import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
 import {
   GLIDE_ENGINE_VERSION,
   glideBand,
-  glideFromEvidenceAge,
   isGlideCandidate,
+  quotePoolWrite,
   type EvidenceGlideResult,
 } from '@/lib/services/evidence-glide'
 import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows, type SnapshotPoolRow } from '@/lib/services/oracle-snapshot'
@@ -458,8 +458,8 @@ export type PublishCause = 'evidence' | 'clock' | 'pin' | 'held'
  *
  * - The write published its number: that number. Cause is 'pin' for a backed settlement
  *   pin, 'clock' for the daily requote, 'evidence' otherwise.
- * - The write was held (the glide had no number to give, daatan#2525): the number already
- *   on the prediction row.
+ * - The write was held (its pool has no dated row to glide by, daatan#2525): the number
+ *   already on the prediction row.
  * - The write produced no number (an abstention, a run with no probability): nothing new
  *   was published, so both fields are null and readers skip the row as they always did.
  */
@@ -520,9 +520,8 @@ export async function recordEstimate(input: RecordEstimateInput) {
   // age (`glideFromEvidenceAge`), the same function the daily requote calls, so the two
   // writers cannot disagree and there is no anchor, hold window or threshold between them.
   // `externalProbability` on the snapshot stays the raw pool. A settlement pin is never
-  // glided. When the glide has no number to give (no dated row in the pool, or a passed
-  // horizon with newer evidence), the published number stands; with nothing published yet,
-  // the raw pool is.
+  // glided. `quotePoolWrite` states the two cases with no glide: a passed horizon with newer
+  // evidence publishes the raw pool, and a pool with no dated row leaves the standing number.
   let glide: EvidenceGlideResult | null = null
   let held = false
   let glideTarget: Awaited<ReturnType<typeof readGlideTarget>> = null
@@ -535,19 +534,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
   ) {
     glideTarget = await readGlideTarget(input.predictionId)
     if (glideTarget !== null) {
-      glide =
-        input.meanEvidenceAgeDays === null
-          ? null
-          : glideFromEvidenceAge({
-              pool: input.probability,
-              evidenceAgeDays: input.meanEvidenceAgeDays,
-              now,
-              claimDeadline: glideTarget.claimDeadline,
-              resolveByDatetime: glideTarget.resolveByDatetime,
-              tauLeadDays: glideTarget.tauLeadDays ?? 0,
-              direction: glideTarget.claimDirection,
-            })
-      held = glide === null && glideTarget.confidence !== null
+      ;({ glide, held } = quotePoolWrite(glideTarget, input.probability, input.meanEvidenceAgeDays, now))
       if (held) {
         log.info(
           {
@@ -557,7 +544,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
             evidenceAgeDays: input.meanEvidenceAgeDays,
             standing: glideTarget.confidence,
           },
-          'evidence write held: the glide has no number for this pool, published estimate stands (daatan#2525)',
+          'evidence write held: the pool has no dated row to glide by, published estimate stands (daatan#2525)',
         )
       }
     }
@@ -1003,6 +990,13 @@ export async function saveContextUpdate(input: SaveContextUpdateInput) {
   })
 }
 
+/** The estimate on the prediction row after a write, 0-100. */
+export interface PublishedEstimate {
+  probability: number
+  ciLow: number | null
+  ciHigh: number | null
+}
+
 export interface SaveNewsIndexerMatchInput {
   predictionId: string
   /** The evidence set fed to the Oracul: [{ url, title, source, publishedDate }, ...]. */
@@ -1064,7 +1058,7 @@ const NEWS_INDEXER_REASONING = 'TruthMachine Oracle (news-indexer match)'
  */
 export async function saveNewsIndexerMatch(
   input: SaveNewsIndexerMatchInput,
-): Promise<{ stored: boolean; contextSnapshotId: string }> {
+): Promise<{ stored: boolean; contextSnapshotId: string; published?: PublishedEstimate }> {
   const snapshot = await recordEstimate({
     predictionId: input.predictionId,
     origin: 'news-indexer',
@@ -1085,7 +1079,19 @@ export async function saveNewsIndexerMatch(
     externalReasoning: NEWS_INDEXER_REASONING,
     oracleSnapshot: input.oracleSnapshot,
   })
-  return { stored: true, contextSnapshotId: snapshot.id }
+  // What the page shows now. On an open-ended forecast that is the glided pool, not the
+  // pool value this push computed (daatan#2525), and a report of the push must quote it.
+  const row = await prisma.prediction.findUnique({
+    where: { id: input.predictionId },
+    select: { confidence: true, aiCiLow: true, aiCiHigh: true },
+  })
+  return {
+    stored: true,
+    contextSnapshotId: snapshot.id,
+    ...(row?.confidence != null
+      ? { published: { probability: row.confidence, ciLow: row.aiCiLow ?? null, ciHigh: row.aiCiHigh ?? null } }
+      : {}),
+  }
 }
 
 /** Fetch the context snapshot timeline for a prediction (heavy tail stripped). */

@@ -127,6 +127,53 @@ export function glideFromEvidenceAge(input: EvidenceGlideInput): EvidenceGlideRe
   return { p, c, cause, tEff, horizon, divergent, deadlinePassed }
 }
 
+/** What an evidence write on a glide candidate publishes. */
+export interface PoolWriteQuote {
+  /** The glide applied to the pool; null when the write publishes the raw pool or is held. */
+  glide: EvidenceGlideResult | null
+  /** The standing number stays: the pool has no dated row to glide by. */
+  held: boolean
+  /** The number on the page after the write. */
+  published: number | null
+}
+
+/**
+ * The number an evidence write publishes for a glide candidate, given its pool.
+ *
+ * - The pool has an evidence age and the clock has a number: the glided pool.
+ * - The horizon has passed and the evidence is newer than it: the raw pool. That pool
+ *   describes the world after the horizon, and it is the only thing that still can.
+ * - The pool has no dated row: the standing number stays (the raw pool if there is none),
+ *   because an undated pool cannot say how much of the window it has already spent.
+ */
+export function quotePoolWrite(
+  target: {
+    claimDirection: GlideDirection
+    claimDeadline: Date
+    resolveByDatetime: Date
+    tauLeadDays: number | null
+    confidence: number | null
+  },
+  pool: number,
+  evidenceAgeDays: number | null,
+  now: Date,
+): PoolWriteQuote {
+  if (evidenceAgeDays === null) {
+    const held = target.confidence !== null
+    return { glide: null, held, published: held ? target.confidence : pool }
+  }
+  const glide = glideFromEvidenceAge({
+    pool,
+    evidenceAgeDays,
+    now,
+    claimDeadline: target.claimDeadline,
+    resolveByDatetime: target.resolveByDatetime,
+    tauLeadDays: target.tauLeadDays ?? 0,
+    direction: target.claimDirection,
+  })
+  return { glide, held: false, published: glide !== null ? glide.p : pool }
+}
+
 /** The glide applied to one value, 0-100 in and out. Also used on a CI bound so the band
  *  stays coherent with the point estimate (and collapses to the point value at the pin). */
 export function glideValue(v: number, c: number, direction: GlideDirection): number {
