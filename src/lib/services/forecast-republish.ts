@@ -151,7 +151,7 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
       // An open-ended forecast publishes its pool glided by the pool's evidence age
       // (daatan#2525): report the number the page would show, as recordEstimate decides it.
       const published =
-        isGlideCandidate(p) && resolved.meanEvidenceAgeDays !== undefined
+        isGlideCandidate(p) && resolved.meanEvidenceAgeDays !== undefined && !resolved.settled
           ? quotePoolWrite(p, probability, resolved.meanEvidenceAgeDays, new Date()).published
           : probability
       base.confidenceAfter = published

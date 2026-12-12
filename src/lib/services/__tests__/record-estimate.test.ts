@@ -600,6 +600,12 @@ describe('evidence writes publish the glided pool (daatan#2525)', () => {
     expect(snapshotData()).toMatchObject({ publishedProbability: 97, publishCause: 'pin' })
   })
 
+  it('a pool that asserts settlement is not glided even under an origin that cannot latch', async () => {
+    await write({ origin: 'republish', probability: 97, ciLow: 91, ciHigh: 99, settled: true, meanEvidenceAgeDays: 10 })
+    expect(updateData()).toMatchObject({ confidence: 97, aiCiLow: 91, aiCiHigh: 99 })
+    expect(updateData()).not.toHaveProperty('settled')
+  })
+
   it('a clock requote records cause "clock"', async () => {
     await recordEstimate({ predictionId: 'pred-1', origin: 'clock', probability: 21 })
     expect(snapshotData()).toMatchObject({ publishedProbability: 21, publishCause: 'clock' })

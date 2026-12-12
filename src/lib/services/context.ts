@@ -530,7 +530,9 @@ export async function recordEstimate(input: RecordEstimateInput) {
     !input.insufficientData &&
     input.probability !== null &&
     input.meanEvidenceAgeDays !== undefined &&
-    !pinned
+    // Not `!pinned`: an origin that may not latch (republish) can still carry a pool that
+    // asserts settlement, and that number is a pin, not an estimate to decay.
+    input.settled !== true
   ) {
     glideTarget = await readGlideTarget(input.predictionId)
     if (glideTarget !== null) {
@@ -1243,11 +1245,18 @@ export async function latestEvidenceAssertsSettlement(
  * (retro docs/ORACLE_VARIABLES.md §4.2 / §6). Ascending, light columns only.
  */
 export async function getProbabilityHistory(predictionId: string) {
-  return prisma.contextSnapshot.findMany({
+  const rows = await prisma.contextSnapshot.findMany({
     where: { predictionId, externalProbability: { not: null }, insufficientData: false },
     orderBy: { createdAt: 'asc' },
-    select: { id: true, createdAt: true, externalProbability: true, kind: true },
+    select: { id: true, createdAt: true, externalProbability: true, publishedProbability: true, kind: true },
   })
+  // The chart draws what the page showed. On an open-ended forecast an evidence row's
+  // `externalProbability` is the raw pool, which the write glided before publishing
+  // (daatan#2525); rows from before `publishedProbability` existed fall back to it.
+  return rows.map(({ publishedProbability, externalProbability, ...rest }) => ({
+    ...rest,
+    externalProbability: publishedProbability ?? externalProbability,
+  }))
 }
 
 /**
