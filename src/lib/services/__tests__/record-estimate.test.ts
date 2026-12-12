@@ -554,7 +554,7 @@ describe('evidence writes publish the glided pool (daatan#2525)', () => {
       externalProbability: 50,
       publishedProbability: 41,
       publishCause: 'evidence',
-      meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 50, evidenceAgeDays: 10, c: 0.75 } },
+      meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 50, evidenceAgeDays: 10, c: 0.75, direction: 'ARRIVAL' } },
     })
   })
 
@@ -562,7 +562,12 @@ describe('evidence writes publish the glided pool (daatan#2525)', () => {
     await write({ meanEvidenceAgeDays: null })
     expect(update).not.toHaveBeenCalled()
     expect(notify).not.toHaveBeenCalled()
-    expect(snapshotData()).toMatchObject({ externalProbability: 50, publishedProbability: 23, publishCause: 'held' })
+    expect(snapshotData()).toMatchObject({
+      externalProbability: 50,
+      publishedProbability: 23,
+      publishCause: 'held',
+      meta: { glide: { cause: 'held', pool: 50, evidenceAgeDays: null, direction: 'ARRIVAL' } },
+    })
   })
 
   it('a pool with no dated row publishes the raw pool when there is no standing number', async () => {
