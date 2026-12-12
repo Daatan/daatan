@@ -627,6 +627,7 @@
     "seeLess": "Vidi malpli",
     "basedOn": "Surbaze de",
     "evidenceEstimate": "Takso laŭ la novaĵoj",
+    "publishedAfterTime": "Sur la paĝo montriĝas {value}%, post alĝustigo laŭ la restanta tempo",
     "oracleBadgeHint": "Orakulo — kalibrita takso el multaj fontoj kun fidintervalo",
     "llmBadgeHint": "LLM-rezervo — unuopa punkta takso, uzata kiam Oracul ne havas uzeblajn fontojn",
     "llmBadge": "LLM-takso",
