@@ -194,7 +194,6 @@ export function effectiveModelRoles(): Record<string, string> {
   const vertexMember = PANEL_MEMBERS.find((m) => m.route === 'vertex')
   const out: Record<string, string> = {
     'chain.google': chainModel('google'),
-    'chain.oracle': chainModel('oracle'),
     'chain.openrouter': chainModel('openrouter'),
     grounded_date: stageModel('grounded_date'),
     research_verdict: stageModel('research_verdict'),

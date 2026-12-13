@@ -217,7 +217,7 @@ interface ParsedPrediction {
   // Required in the schema, but optional here: an absent value means "no judgment"
   // (fall back to retrieval order) vs an explicit [] meaning "none relevant".
   relevantArticleIndices?: number[]
-  // Required in the schema, but optional here: fallback providers (Nova/OpenRouter/
+  // Required in the schema, but optional here: fallback providers (OpenRouter/
   // Ollama) may not honor it — normalizeDateBasis fails closed to "assumed".
   dateBasis?: DateBasis
 }

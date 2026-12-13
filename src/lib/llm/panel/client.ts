@@ -40,7 +40,7 @@ function memberParams(member: PanelMember): ModelParams {
 
 /** Native structured output for the OpenAI-shaped routes (OpenRouter, Vertex MaaS), so
  *  the schema is enforced by the provider rather than steered by a system message the
- *  way OpenRouterProvider/OracleProvider have to. Every Vertex MaaS member honoured it
+ *  way OpenRouterProvider has to. Every Vertex MaaS member honoured it
  *  on 2026-12-04 (daatan#2458); the parse below still tolerates a fence. */
 const RESPONSE_FORMAT = {
   type: 'json_schema',

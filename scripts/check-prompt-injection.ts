@@ -6,9 +6,9 @@
  *   --query Parameter.Value --output text)" npx tsx scripts/check-prompt-injection.ts
  *
  * Costs live LLM calls (7 cases x 2 arms x 3 runs), so it is manual, like retro's
- * A/B harness. It goes through the Oracul `/llm` leg with the same request shape
- * `src/lib/llm/providers/oracle.ts` uses, so it exercises a path that really serves
- * these prompts.
+ * A/B harness. It goes through the Oracul's `/llm` endpoint. Until 2026-12-13 that was a
+ * leg of the main chain; it no longer serves these prompts in production, so a result
+ * here says how the prompt holds on that model, not on the live one.
  *
  * Two arms: the prompt as committed at HEAD, and the prompt in the working tree.
  * Editing a prompt and running this says whether the edit changed anything — without

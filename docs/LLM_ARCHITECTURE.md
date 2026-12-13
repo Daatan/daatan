@@ -16,14 +16,12 @@ The main `llmService` tries providers in this order; each leg is **registered on
 2.  **Fallback 0**: **Google Gemini, Developer API** (`gemini-2.5-flash`) — *self-host only*
     *   The original key-based leg. Requires `GEMINI_API_KEY` (skipped in CI/test where it's unset).
     *   The only importer of the deprecated `@google/generative-ai` SDK (`src/lib/llm/providers/gemini.ts`, lint-enforced). Every call site builds its `Schema` from the local copy in `src/lib/llm/schema-types.ts` (same shapes, same-named enum with the same values), which this leg passes to the SDK unchanged (#2384).
-    *   **Not registered on daatan.com since #1472**: Vertex was verified in production (v1.65.192) and `GEMINI_API_KEY` was then removed from the prod and staging bundles, so the SaaS chain now falls from Vertex straight through to the Oracul/Bedrock leg — a *different vendor*, which is the more useful fallback anyway. The key was the last thing tying the SaaS to the Developer API's forced-Prepay balance.
+    *   **Not registered on daatan.com since #1472**: Vertex was verified in production (v1.65.192) and `GEMINI_API_KEY` was then removed from the prod and staging bundles, so the SaaS chain now falls from Vertex straight through to the OpenRouter leg — a *different vendor*, which is the more useful fallback anyway. The key was the last thing tying the SaaS to the Developer API's forced-Prepay balance.
     *   The leg stays in the code for the **self-host** edition, where an AI Studio key is the easy path and a GCP service account is not available. See [SELF_HOSTING.md](SELF_HOSTING.md).
 
-3.  **Fallback 1**: **Oracul `/llm`** (**AWS Bedrock / Amazon Nova**, `bedrock/amazon.nova-pro-v1:0`)
-    *   Calls the retro Oracul's `POST /llm` via `getOracleConfig()` + `oracleFetch`. A *different vendor* from Google, so it serves precisely during a Gemini/Google outage.
-    *   Registered whenever the Oracle is configured (`ORACLE_URL` + `ORACLE_API_KEY`) — a no-op otherwise (e.g. self-host installs that don't reach Daatan's Oracle).
-    *   No native JSON-schema mode: `schema` requests are steered with a system message (the caller still parses the JSON), so a prompt that falls back here has to spell out its JSON shape. `retro-event-check` v1 didn't, and Nova Pro answered 0 of 48 replays in a shape the check could read (keyed by article number, or `article` instead of `n`); v2's one-line shape made it 48 of 48 (daatan#2229).
-    *   The caller's `signal` reaches the `/llm` request (`oracleFetch` combines it with its own 60 s timeout), so a fallback stops at the caller's deadline instead of running on after it (daatan#2229).
+3.  **Dropped 2026-12-13**: the Oracul `/llm` leg (AWS Bedrock, `bedrock/amazon.nova-pro-v1:0`).
+    *   It sat here as the first non-Google fallback. It served 8 calls in its last 9 days and was the Oracul's last reason to call AWS (Daatan/platform#69), so OpenRouter below is now the non-Google backstop.
+    *   It had no native JSON-schema mode, which is why some prompts spell out their JSON shape (`retro-event-check` v2). OpenRouter's leg has the same need, so those lines stay.
 
 4.  **Fallback 2**: **OpenRouter**
     *   Registered whenever a key is configured (admin setting → SSM `OPENROUTER_API_KEY` → env, `getOpenRouterKey()`), for **both** editions.
@@ -54,7 +52,7 @@ Every model the app calls, on which provider and with which params, is one entry
 (umbrella Daatan/platform#60). Changing a model, a chain leg or a param is an edit there,
 and `src/lib/llm/__tests__/registry.test.ts` checks it in CI. What it holds:
 
-- **`CHAIN`** — the shared chain's legs in order (Google → Oracul → OpenRouter → Ollama) and
+- **`CHAIN`** — the shared chain's legs in order (Google → OpenRouter → Ollama) and
   each leg's model. `buildProviders()` walks it; each leg still registers only when configured.
   The bots' fallbacks reuse these models.
 - **`STAGES`** — one entry per `LLM_STAGES` member: its own primary model (a Google model for
@@ -107,7 +105,7 @@ Per-stage notes worth keeping in mind:
   to retry, not a verdict from another vendor's model. The born-true check may still fall
   back, and its Telegram alert then names the fallback model.
 - **`retro_event_check` (daatan#2229).** The opposite: 25 s on the Google legs, so that the
-  Oracul fallback has 10 s left of the check's 35 s.
+  fallback leg has 10 s left of the check's 35 s.
 - **`topic_suggest` (daatan#2308).** One large call a run (the week's multi-source clusters and
   the open forecasts they touch), so 60 s on Vertex. The service also passes a signal that ends
   the call 100 s into the run, before the workflow's 118 s curl limit, whichever leg is serving.
@@ -226,7 +224,7 @@ skipped: [TRANSLATIONS.md](TRANSLATIONS.md).
 
 ## Usage
 
-### Standard requests (Gemini → Oracul → OpenRouter → Ollama fallback)
+### Standard requests (Gemini → OpenRouter → Ollama fallback)
 
 Instead of importing `GoogleGenerativeAI` directly, use the service:
 
@@ -309,7 +307,7 @@ An LLM-fallback run stores `oracleSnapshot = null` and no interval. The block sh
     `forecast_timeout_seconds = 90`, which had fired once in 93 days (daatan#1254). retro#760 raised
     that clamp to 35 s, so the same margin gives 40 s (#1709). news-indexer's push client
     (`PUSH_TIMEOUT_SECONDS`, 75 s since news-indexer#522, was 45 s) wraps this route, which can run a `/forecast` and then a 30 s `/pool/aggregate` recompute, so check that headroom before raising either.
-2.  **LLM `guessChances`** (Gemini → Oracul → OpenRouter → Ollama via the provider chain above) — used if the forecast Oracul path is not configured, times out, returns a placeholder response, or has zero usable articles. Its number is rounded and clamped to 3–97 (`clampGuessedProbability`, `GUESS_PERCENT_MIN`/`MAX` in `src/lib/llm/expressPrediction.ts`, daatan#2151), so the fallback never publishes 0% or 100%.
+2.  **LLM `guessChances`** (Gemini → OpenRouter → Ollama via the provider chain above) — used if the forecast Oracul path is not configured, times out, returns a placeholder response, or has zero usable articles. Its number is rounded and clamped to 3–97 (`clampGuessedProbability`, `GUESS_PERCENT_MIN`/`MAX` in `src/lib/llm/expressPrediction.ts`, daatan#2151), so the fallback never publishes 0% or 100%.
 
 ### Call sites
 
