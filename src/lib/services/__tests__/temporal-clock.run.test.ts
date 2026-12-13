@@ -85,6 +85,7 @@ const poolResult = (o: {
   ciHigh?: number
   settled?: boolean
   insufficientData?: boolean
+  suppression?: string | null
 }): PoolRecompute => ({
   mean: o.p / 50 - 1,
   std: 0.2,
@@ -103,6 +104,7 @@ const poolResult = (o: {
   nEff: 8,
   ageAdjustedMass: 5,
   meanEvidenceAgeDays: o.ageDays,
+  settlementSuppressionReason: o.suppression ?? null,
 })
 
 /**
@@ -349,6 +351,32 @@ describe('runRequote', () => {
 
     expect(summary.divergenceAlerts).toBe(1)
     expect(divergenceAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists a forecast whose pin is blocked by a settlement conflict in the daily summary (retro#1223)', async () => {
+    findMany.mockResolvedValueOnce([]) // self-heal pass
+    findMany.mockResolvedValueOnce([row()] as never)
+    // Same number as published, so nothing moves: the conflict alone must arm the summary.
+    recompute.mockResolvedValue(poolResult({ p: 65, ageDays: 0, ciLow: 55, ciHigh: 75, suppression: 'settlement_conflict' }))
+
+    const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+    expect(summary.settlementConflicts).toEqual([{ id: 'pred-1', slug: 'pred-1-slug', claimText: 'X will happen by end of June' }])
+    expect(summaryAlert).toHaveBeenCalledTimes(1)
+    expect(summaryAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ settlementConflicts: [{ id: 'pred-1', slug: 'pred-1-slug', claimText: 'X will happen by end of June' }] }),
+    )
+  })
+
+  it('does not list a pin suppressed for another reason', async () => {
+    findMany.mockResolvedValueOnce([]) // self-heal pass
+    findMany.mockResolvedValueOnce([row()] as never)
+    recompute.mockResolvedValue(poolResult({ p: 65, ageDays: 0, ciLow: 55, ciHigh: 75, suppression: 'settlement_event_dates_disagree' }))
+
+    const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+    expect(summary.examined).toBe(1)
+    expect(summary.settlementConflicts).toEqual([])
   })
 
   it('dryRun computes but writes nothing and sends no alerts', async () => {

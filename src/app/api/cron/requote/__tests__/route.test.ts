@@ -27,7 +27,7 @@ const emptySummary = {
   examined: 0, glided: 0, pinned: 0, provisionalPins: 0, unchanged: 0,
   skippedNoPool: 0, skippedPoolUnavailable: 0, skippedNoEvidenceAge: 0, skippedPastHorizon: 0,
   skippedUnlatchedPin: 0, deferred: 0, selfHealed: 0,
-  divergenceAlerts: 0, deadlineAlerts: 0, provisionalAlerts: 0, pendingDeadlineAlerts: 0, headsUpAlerts: 0, settledDriftAlerts: 0, unlatchedPinAlerts: 0, latchedRequeued: 0, errors: 0, deltas: [], preview: [],
+  divergenceAlerts: 0, deadlineAlerts: 0, provisionalAlerts: 0, pendingDeadlineAlerts: 0, headsUpAlerts: 0, settledDriftAlerts: 0, unlatchedPinAlerts: 0, latchedRequeued: 0, errors: 0, settlementConflicts: [], deltas: [], preview: [],
 }
 
 describe('POST /api/cron/requote', () => {
