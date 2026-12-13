@@ -122,6 +122,22 @@ describe('replay-glide-export.sql + the replay, on rows the app wrote', () => {
     expect([pb.aiCiLow, pb.aiCiHigh]).toEqual([pa.aiCiLow, pa.aiCiHigh])
   })
 
+  it('still reads a requote row written before daatan#2538, with its keys flat in meta', async () => {
+    const f = await makeForecast({ confidence: 90, aiCiLow: 80, aiCiHigh: 95 })
+    recompute.mockResolvedValue(poolAnswer(10) as never)
+    await runRequote({ archetypes: ['diffuse'], now: NOW })
+    const current = await exportRows()
+    expect(current).toMatchObject([{ id: f.id, kind: 'clock' }])
+
+    // The old shape: the same keys at the top level of meta, and no band.
+    await prisma.$executeRawUnsafe(
+      `UPDATE context_snapshots SET meta = (meta->'glide') - 'ciLow' - 'ciHigh' WHERE kind = 'clock'`,
+    )
+    const legacy = await exportRows()
+    expect(legacy).toEqual(current)
+    expect(legacy.map((row) => replayRow(row).verdict)).toEqual(['same'])
+  })
+
   it('prices a row with the direction it stored, and flags a forecast whose deadline moved', async () => {
     const f = await makeForecast()
     await evidenceWrite(f.id, 60, 10)

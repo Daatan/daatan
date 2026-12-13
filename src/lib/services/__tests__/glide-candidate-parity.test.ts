@@ -3,7 +3,12 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 
 import { CANDIDATE_WHERE } from '@/lib/services/temporal-clock'
-import { isGlideCandidate, type GlideCandidateFields } from '@/lib/services/evidence-glide'
+import {
+  glideFromEvidenceAge,
+  glideMeta,
+  isGlideCandidate,
+  type GlideCandidateFields,
+} from '@/lib/services/evidence-glide'
 
 /**
  * `isGlideCandidate` (an evidence write) and the requote cron's query state the same rule
@@ -65,5 +70,54 @@ describe('glide candidates: the evidence write and the requote query agree', () 
     expect(Object.keys(where).sort()).toEqual(
       ['claimArchetype', 'claimDeadline', 'claimDirection', 'outcomeType', 'settled', 'status'].sort(),
     )
+  })
+})
+
+describe('glideMeta: one shape for every writer (daatan#2538)', () => {
+  const now = new Date('2026-12-13T10:00:00.000Z')
+  const glide = glideFromEvidenceAge({
+    pool: 50,
+    evidenceAgeDays: 10,
+    now,
+    claimDeadline: new Date('2027-01-12T10:00:00.000Z'),
+    resolveByDatetime: new Date('2027-01-12T10:00:00.000Z'),
+    tauLeadDays: 0,
+    direction: 'ARRIVAL',
+  })
+
+  it('nests a glided number under `glide`, with the band it was published with', () => {
+    const meta = glideMeta({
+      glide,
+      pool: 50,
+      evidenceAgeDays: 10,
+      direction: 'ARRIVAL',
+      now,
+      band: { aiCiLow: 20, aiCiHigh: 60 },
+    })
+    expect(Object.keys(meta)).toEqual(['glide'])
+    expect(meta.glide).toEqual({
+      engineVersion: 'glide-v2',
+      cause: 'glide',
+      pool: 50,
+      evidenceAgeDays: 10,
+      direction: 'ARRIVAL',
+      at: '2026-12-13T10:00:00.000Z',
+      c: 0.75,
+      tEff: '2027-01-12T10:00:00.000Z',
+      ciLow: 20,
+      ciHigh: 60,
+    })
+  })
+
+  it('records a held write with no c, tEff or band: nothing was computed', () => {
+    const meta = glideMeta({ glide: null, pool: 50, evidenceAgeDays: null, direction: 'ARRIVAL', now })
+    expect(meta.glide).toEqual({
+      engineVersion: 'glide-v2',
+      cause: 'held',
+      pool: 50,
+      evidenceAgeDays: null,
+      direction: 'ARRIVAL',
+      at: '2026-12-13T10:00:00.000Z',
+    })
   })
 })

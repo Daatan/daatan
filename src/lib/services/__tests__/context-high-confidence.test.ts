@@ -390,7 +390,7 @@ describe('saveClockSnapshot — cause-aware alerts', () => {
       probability: 92,
       aiCiLow: 85,
       aiCiHigh: 97,
-      meta: { engineVersion: 'glide-v1', cause: 'glide' },
+      meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 90, evidenceAgeDays: 1, direction: 'ARRIVAL', at: '2026-01-01T00:00:00.000Z' } },
     })
     expect(notify).not.toHaveBeenCalled()
   })
@@ -401,7 +401,7 @@ describe('saveClockSnapshot — cause-aware alerts', () => {
       probability: 42,
       aiCiLow: 30,
       aiCiHigh: 55,
-      meta: { engineVersion: 'glide-v1', cause: 'glide' },
+      meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 90, evidenceAgeDays: 1, direction: 'ARRIVAL', at: '2026-01-01T00:00:00.000Z' } },
     })
 
     const createCall = vi.mocked(prisma.contextSnapshot.create).mock.calls[0][0] as {

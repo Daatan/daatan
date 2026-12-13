@@ -174,7 +174,7 @@ describe('awaitingAiResolution — symmetric 90/10 flag', () => {
         probability: 93,
         aiCiLow: 85,
         aiCiHigh: 98,
-        meta: { engineVersion: 'glide-v1', cause: 'glide' },
+        meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 90, evidenceAgeDays: 1, direction: 'ARRIVAL', at: '2026-01-01T00:00:00.000Z' } },
       })
       expect(updatedData().awaitingAiResolution).toBe(true)
     })
@@ -185,7 +185,7 @@ describe('awaitingAiResolution — symmetric 90/10 flag', () => {
         probability: 55,
         aiCiLow: 40,
         aiCiHigh: 70,
-        meta: { engineVersion: 'glide-v1', cause: 'glide' },
+        meta: { glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 90, evidenceAgeDays: 1, direction: 'ARRIVAL', at: '2026-01-01T00:00:00.000Z' } },
       })
       expect(updatedData().awaitingAiResolution).toBe(false)
     })

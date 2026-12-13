@@ -176,6 +176,59 @@ export function quotePoolWrite(
 
 /** The glide applied to one value, 0-100 in and out. Also used on a CI bound so the band
  *  stays coherent with the point estimate (and collapses to the point value at the pin). */
+/**
+ * How a published number was derived from the pool, as stored on its snapshot under
+ * `meta.glide`. One shape for every writer (daatan#2538): an evidence write and the daily
+ * requote record the same keys, so a replay or a query reads one place.
+ *
+ * `held` rows have no `c`, `tEff` or band: nothing was computed, the standing number stayed.
+ * Requote rows written before this shape kept the same keys flat in `meta`, without a band.
+ */
+// A type alias, not an interface: Prisma's JSON input type needs the implicit index signature.
+export type GlideMeta = {
+  engineVersion: string
+  cause: EvidenceGlideResult['cause'] | 'held'
+  /** The pool's number the glide started from. */
+  pool: number
+  evidenceAgeDays: number | null
+  /** ARRIVAL or SURVIVAL on every glided row; the writers pass what the forecast holds. */
+  direction: string | null | undefined
+  /** The instant the number was computed at; the row's createdAt is the insert time. */
+  at: string
+  c?: number
+  tEff?: string
+  /** The band published with the number; the row's own CI describes the raw pool. */
+  ciLow?: number | null
+  ciHigh?: number | null
+}
+
+export function glideMeta(input: {
+  glide: EvidenceGlideResult | null
+  pool: number
+  evidenceAgeDays: number | null
+  direction: string | null | undefined
+  now: Date
+  band?: { aiCiLow: number | null; aiCiHigh: number | null }
+}): { glide: GlideMeta } {
+  const base = {
+    engineVersion: GLIDE_ENGINE_VERSION,
+    pool: input.pool,
+    evidenceAgeDays: input.evidenceAgeDays,
+    direction: input.direction,
+    at: input.now.toISOString(),
+  }
+  if (input.glide === null) return { glide: { ...base, cause: 'held' } }
+  return {
+    glide: {
+      ...base,
+      cause: input.glide.cause,
+      c: input.glide.c,
+      tEff: input.glide.tEff.toISOString(),
+      ...(input.band ? { ciLow: input.band.aiCiLow, ciHigh: input.band.aiCiHigh } : {}),
+    },
+  }
+}
+
 export function glideValue(v: number, c: number, direction: GlideDirection): number {
   const frac = clamp(v / 100, P_EPSILON, 1 - P_EPSILON)
   const result = direction === 'ARRIVAL' ? 1 - Math.pow(1 - frac, c) : Math.pow(frac, c)
