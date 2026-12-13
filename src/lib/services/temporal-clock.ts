@@ -179,13 +179,13 @@ interface RequoteCandidate {
 
 /** claimArchetype is added per-call from the allowlist (see runRequote) — v1
  *  only ever prices DIFFUSE; scheduled/threshold/none never glide. */
-const CANDIDATE_WHERE: Prisma.PredictionWhereInput = {
+export const CANDIDATE_WHERE = {
   status: 'ACTIVE',
   outcomeType: 'BINARY',
   settled: false, // settlement pin takes precedence — the clock never touches a settled forecast
   claimDirection: { in: [ClaimDirection.ARRIVAL, ClaimDirection.SURVIVAL] },
   claimDeadline: { not: null },
-}
+} satisfies Prisma.PredictionWhereInput
 
 async function selfHeal(limit: number): Promise<number> {
   const unclassified = await prisma.prediction.findMany({
@@ -361,6 +361,7 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
       tEff: result.tEff.toISOString(),
       c: result.c,
       direction: c.claimDirection,
+      at: now.toISOString(),
     },
   })
 

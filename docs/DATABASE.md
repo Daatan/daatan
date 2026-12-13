@@ -214,10 +214,20 @@ v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
 | `materialChange` | F17 (daatan#1236): false when this write's probability moved less than `EVIDENCE_ANCHOR_PTS` (3, daatan#2073; was 1) from the last material evidence row. Diagnostic only since daatan#2525: the published number no longer depends on it (there is no anchor and no hold flag). Default true |
 | `evidenceAt` | F17: newest publish time among the sources behind this estimate, not the row's write time. Diagnostic only since daatan#2525 (the glide reads the pool's `mean_evidence_age_days`). Null when unavailable |
 | `insufficientData` | the run abstained — UI shows "Insufficient evidence". Since daatan#1473 the prediction's published estimate is left standing, not cleared (below) |
-| `meta` | clock provenance `{engineVersion, cause, pool, evidenceAgeDays, tEff, c, direction}` (`glide-v2`, daatan#2525; `glide-v1` rows carry `pLast`/`tLast` instead of `pool`/`evidenceAgeDays`); on an evidence write that was glided or held, `{glide: {engineVersion, cause, pool, evidenceAgeDays, c, tEff, ciLow, ciHigh}}` (`ciLow`/`ciHigh`: the band published with the glided number, read by the forecast page); on an abstention, `{abstain: {reason, poolSize}}`; when the estimate came from a pool aggregate, `{pool: {evidenceMass, nEff, ageAdjustedMass}}` (retro#458 Phase 2 diagnostics, daatan#1563) — the two can appear together on the same row |
+| `meta` | clock provenance `{engineVersion, cause, pool, evidenceAgeDays, tEff, c, direction, at}` (`glide-v2`, daatan#2525; `glide-v1` rows carry `pLast`/`tLast` instead of `pool`/`evidenceAgeDays`); on an evidence write that was glided or held, `{glide: {engineVersion, cause, pool, evidenceAgeDays, c, tEff, direction, at, ciLow, ciHigh}}` (`at`: the instant the number was computed at, which a replay prices the row at; `createdAt` is the insert time) (`ciLow`/`ciHigh`: the band published with the glided number, read by the forecast page); on an abstention, `{abstain: {reason, poolSize}}`; when the estimate came from a pool aggregate, `{pool: {evidenceMass, nEff, ageAdjustedMass}}` (retro#458 Phase 2 diagnostics, daatan#1563) — the two can appear together on the same row |
 | `summary` / `externalReasoning` | analyze-run LLM summary / writer reasoning marker |
 | `engine` | which engine produced this estimate — `'v1'` \| `'v2'`, mirroring retro's `Provenance.engine` (daatan#1617). Real column (not `meta`), defaulted to `'v1'` at the DB layer so every existing and future row without an explicit value reads as v1. Plumbing for the paired v1/v2 scoring plan (`Daatan/docs planning/oracle-2-relations-graph.md` §8/§9) — no write path passes `'v2'` today; daatan doesn't call a v2 engine (gated on M4/daatan#1558) |
 | `schemaVersion` | retro's `Provenance.schema_version` (`"1.0"` today) — the wire schema shape, not retro's free-form `/version` semver. Null on rows written before this column existed (daatan#1617), and NOT defaulted like `engine` |
+
+**Replaying the published number** (daatan#2538). A `glide-v2` row stores what its number
+was derived from, so the math can be re-run offline:
+`scripts/replay-glide-export.sql` exports those rows (read-only; one JSON object per line)
+and `npx tsx scripts/replay-glide.ts <export.jsonl> [out.json]` recomputes each with the
+app's own `quotePoolWrite` and lists the rows whose number differs from the stored one. On
+unchanged code every row is `same`; on a branch that changes `evidence-glide.ts` the list is
+the forecasts the change moves. `--now=<ISO date>` prices each forecast's newest row at a
+later moment instead. No database, Oracul or model call. The export names real forecasts:
+keep it out of the repo.
 
 Funnel invariants: `confidence` and `aiCiLow/aiCiHigh` on the prediction move
 **atomically** (written together, cleared together, or both untouched — never one

@@ -649,6 +649,9 @@ export async function recordEstimate(input: RecordEstimateInput) {
             evidenceAgeDays: input.meanEvidenceAgeDays ?? null,
             c: glide.c,
             tEff: glide.tEff.toISOString(),
+            direction: glideTarget?.claimDirection,
+            // The instant the number was computed at; the row's createdAt is the insert time.
+            at: now.toISOString(),
             // The band published with the number: the timeline reads it to show the page's
             // estimate, since the row's own CI describes the raw pool.
             ciLow: publishedBand.aiCiLow,
@@ -656,7 +659,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
           },
         }
       : held
-        ? { glide: { engineVersion: GLIDE_ENGINE_VERSION, cause: 'held', pool: input.probability, evidenceAgeDays: input.meanEvidenceAgeDays ?? null } }
+        ? { glide: { engineVersion: GLIDE_ENGINE_VERSION, cause: 'held', pool: input.probability, evidenceAgeDays: input.meanEvidenceAgeDays ?? null, direction: glideTarget?.claimDirection, at: now.toISOString() } }
         : undefined
 
   const computedMeta: Prisma.InputJsonValue | undefined =
