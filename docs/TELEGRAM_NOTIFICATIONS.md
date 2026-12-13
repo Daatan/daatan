@@ -100,38 +100,9 @@ Only **acute** conditions alert. Each one starts, gets fixed, and stops, so a re
 
 ---
 
-## Oracle Jev watchdog (`oracle-jev-watchdog.yml` — scheduled hourly at :12; GitHub actually runs it every 3–7h)
+## Oracul Jev and `/relevance` watchdog (moved to retro)
 
-Watches whether retro's oracle-api can actually reach **Jev**, its cheap pre-extraction gate (retro#850, daatan#1792). Jev is fail-open: when every call errors (a 402 from an exhausted balance or the OpenRouter key's weekly limit — the key is shared with daatan — or a provider outage) articles just go through to full Haiku extraction, so nothing breaks visibly and only cost goes up. On 2026-10-04 that ran ~6h unnoticed.
-
-Runs from the **GitHub Actions runner**: ships `scripts/check-oracle-jev.sh` to the Oracle box (`i-00ac444b94c5ff9b2`) over SSM, which counts `event=jev_gate` lines in `oracle_log.txt` per hour for **every complete hour since the previous check** (capped at 12h). Because GitHub's scheduler skips most hourly runs, the script keeps a small state file on the box — `/var/lib/daatan-jev-watchdog/state`: last checked hour, last state, last alert time (daatan#1796). An hour is **broken** at ≥3 errors that are ≥50% of its calls; the verdict is taken on the latest hour that had any calls (quiet hours never flip the state). Edge-triggered, **clean** channel (noisy fallback):
-
-| Event | Icon | Trigger |
-|---|---|---|
-| Jev failing | 🚨 | latest hour broken and the previous state was ok — or still broken ≥6h after the last 🚨, as a reminder |
-| Jev failed and recovered between runs | ⚠️ | previous state ok, some hour since the last check was broken, the latest hour is fine again |
-| Jev recovered | ✅ | previous state broken, the latest hour is not and had successful calls |
-
-No state file (first run, or after deleting it) means a two-hour window and "previously ok". The alert time is saved before the Telegram send, so a failed send is not retried for 6h — the red run is the signal. Manual check of the Telegram leg: dispatch with `test_message=alert|blip|recovered`.
-
-A failed SSM call turns the run red instead of alerting (box health is covered by `oracle-ec2-status-check-failed`).
-
-### Oracul `/relevance` (same workflow, daatan#2275)
-
-The same SSM call also runs `scripts/check-oracle-relevance.sh`. It applies the same state machine, with its own state file `/var/lib/daatan-relevance-watchdog/state`, to uvicorn's `"POST /relevance HTTP/1.1" <status>` access lines in `oracle_log.txt`. Those lines carry no timestamp, so each is counted in the hour of the latest timestamped line before it.
-
-An hour is **broken** when non-2xx responses are at least half of its calls, or when it had **fewer than 20 calls**. news-indexer's judge v2 calls `/relevance` about 1,500–2,000 times an hour, every hour, so a quiet hour means the caller stopped, its calls stopped reaching the box, or oracle-api stopped logging. Unlike Jev, quiet hours count; the verdict is always taken on the last complete hour.
-
-Why: from 2026-11-18 17:33 to 11-20 ~11:20 UTC every call returned 502 (retro#1090). Judge v2 retried each article 4 times, then retired it with no verdict: 726 articles had to be re-queued by hand, and nothing alerted for ~41h.
-
-| Event | Icon | Trigger |
-|---|---|---|
-| `/relevance` failing | 🚨 | latest hour broken by errors and the previous state was ok — or still broken ≥6h after the last 🚨, as a reminder. Shows the top status (e.g. `502`) and the most common `relevance check failed … err=` text |
-| `/relevance` gone quiet | 🚨 | same trigger, but the latest hour had fewer than 20 calls |
-| `/relevance` failed and recovered between runs | ⚠️ | previous state ok, some hour since the last check was broken, the latest hour is fine again |
-| `/relevance` recovered | ✅ | previous state broken, the latest hour is not; reminds to re-queue the articles judge v2 gave up on |
-
-Clean channel (noisy fallback). `test_message` sends one sample for each check. An error from one check script still lets the other's message go out; the run then turns red.
+The Jev check (daatan#1792) and the `/relevance` check (daatan#2275) no longer run from this repo. Since the Oracul moved to the GCE VM `oracul` they run from **retro's `oracle-watchdog.yml`**, over IAP (Daatan/daatan#2467, retro#1169), with the same state machine, thresholds and messages, to the same clean channel. `oracle-jev-watchdog.yml`, `scripts/check-oracle-jev.sh` and `scripts/check-oracle-relevance.sh` were deleted here with the EC2 box (Daatan/platform#76). See retro `docs/ORACLE_DEPLOY.md`.
 
 ---
 

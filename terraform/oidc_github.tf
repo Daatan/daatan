@@ -106,8 +106,6 @@ resource "aws_iam_role_policy" "github_actions_ssm" {
         Resource = [
           "arn:aws:ssm:eu-central-1::document/AWS-RunShellScript",
           aws_instance.production.arn,
-          # oracle-jev-watchdog.yml reads the Oracul box's logs
-          "arn:aws:ec2:eu-central-1:${data.aws_caller_identity.current.account_id}:instance/${var.oracle_instance_id}",
         ]
       },
       {
