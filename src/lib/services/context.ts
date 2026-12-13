@@ -3,11 +3,12 @@ import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
 import {
-  GLIDE_ENGINE_VERSION,
+  glideMeta as buildGlideMeta,
   glideBand,
   isGlideCandidate,
   quotePoolWrite,
   type EvidenceGlideResult,
+  type GlideMeta,
 } from '@/lib/services/evidence-glide'
 import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows, type SnapshotPoolRow } from '@/lib/services/oracle-snapshot'
 import { MAX_ARTICLE_DOTS, type ArticleDotRow } from '@/lib/article-dots'
@@ -640,27 +641,17 @@ export async function recordEstimate(input: RecordEstimateInput) {
 
   // How the published number was derived from the pool, so any row can be recomputed.
   const glideMeta =
-    glide !== null
-      ? {
-          glide: {
-            engineVersion: GLIDE_ENGINE_VERSION,
-            cause: glide.cause,
-            pool: input.probability,
-            evidenceAgeDays: input.meanEvidenceAgeDays ?? null,
-            c: glide.c,
-            tEff: glide.tEff.toISOString(),
-            direction: glideTarget?.claimDirection,
-            // The instant the number was computed at; the row's createdAt is the insert time.
-            at: now.toISOString(),
-            // The band published with the number: the timeline reads it to show the page's
-            // estimate, since the row's own CI describes the raw pool.
-            ciLow: publishedBand.aiCiLow,
-            ciHigh: publishedBand.aiCiHigh,
-          },
-        }
-      : held
-        ? { glide: { engineVersion: GLIDE_ENGINE_VERSION, cause: 'held', pool: input.probability, evidenceAgeDays: input.meanEvidenceAgeDays ?? null, direction: glideTarget?.claimDirection, at: now.toISOString() } }
-        : undefined
+    (glide !== null || held) && input.probability !== null
+      ? buildGlideMeta({
+          glide,
+          pool: input.probability,
+          evidenceAgeDays: input.meanEvidenceAgeDays ?? null,
+          direction: glideTarget?.claimDirection,
+          now,
+          // The timeline reads the band from here to show the page's estimate.
+          band: publishedBand,
+        })
+      : undefined
 
   const computedMeta: Prisma.InputJsonValue | undefined =
     abstainMeta || poolMeta || glideMeta
@@ -1344,8 +1335,8 @@ export interface SaveClockSnapshotInput {
   probability: number
   aiCiLow: number | null
   aiCiHigh: number | null
-  /** Clock provenance: { engineVersion, cause, pLast, tLast, tEff, c, direction }. */
-  meta: Prisma.InputJsonValue
+  /** How the number was derived, built by `glideMeta` (evidence-glide.ts). */
+  meta: { glide: GlideMeta }
 }
 
 /**

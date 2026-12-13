@@ -9,6 +9,7 @@ import {
 import { recomputeFromPool } from '@/lib/services/evidence-pool'
 import {
   GLIDE_ENGINE_VERSION,
+  glideMeta,
   PIN_LOW,
   PIN_HIGH,
   glideBand,
@@ -353,16 +354,15 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
     predictionId: c.id,
     probability: result.p,
     ...quote.band,
-    meta: {
-      engineVersion: TEMPORAL_ENGINE_VERSION,
-      cause: result.cause,
+    // The same shape an evidence write stores (daatan#2538), band included.
+    meta: glideMeta({
+      glide: result,
       pool: quote.pool,
       evidenceAgeDays: quote.evidenceAgeDays,
-      tEff: result.tEff.toISOString(),
-      c: result.c,
       direction: c.claimDirection,
-      at: now.toISOString(),
-    },
+      now,
+      band: quote.band,
+    }),
   })
 
   // Only a row with a prior has a delta. Pushing the 0 that `?? result.p` manufactures for

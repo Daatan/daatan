@@ -4,8 +4,8 @@
 -- Read-only. Run it where the database is, and keep the output out of this public repo:
 --   psql -At -v ON_ERROR_STOP=1 -v since=2026-12-01 -f scripts/replay-glide-export.sql > export.jsonl
 --
--- Evidence rows keep the derivation under meta.glide, clock rows (the daily requote) keep
--- it flat in meta. Each row is priced with what it stored: the instant it was computed at
+-- Every row keeps the derivation under meta.glide. Clock rows (the daily requote) written
+-- before daatan#2538 kept the same keys flat in meta, and are still read. Each row is priced with what it stored: the instant it was computed at
 -- (`at`; rows written before that key existed fall back to the insert time, which can be
 -- a moment later) and its direction. The deadline, resolve-by date and lead time are the
 -- forecast's CURRENT ones: a forecast edited after a row was written shows up in the
@@ -17,7 +17,7 @@ WITH g AS (
   -- selected rows alone.
   SELECT cs.id, cs."predictionId", cs."createdAt", cs.kind,
          cs.external_probability, cs.published_probability,
-         CASE WHEN cs.kind = 'clock' THEN cs.meta ELSE cs.meta->'glide' END AS glide
+         coalesce(cs.meta->'glide', CASE WHEN cs.kind = 'clock' THEN cs.meta END) AS glide
   FROM context_snapshots cs
   WHERE cs."createdAt" >= :'since'::timestamp
     AND (cs.meta->'glide'->>'engineVersion' = 'glide-v2' OR cs.meta->>'engineVersion' = 'glide-v2')

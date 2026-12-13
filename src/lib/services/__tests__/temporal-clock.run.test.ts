@@ -419,7 +419,7 @@ describe('runRequote', () => {
       // ARRIVAL: 1 - (1 - 0.5)^0.75 = 0.405.
       const call = saveClock.mock.calls[0][0]
       expect(call.probability).toBe(41)
-      expect(call.meta).toMatchObject({ engineVersion: 'glide-v2', cause: 'glide', pool: 50, evidenceAgeDays: 10, c: 0.75 })
+      expect(call.meta).toMatchObject({ glide: { engineVersion: 'glide-v2', cause: 'glide', pool: 50, evidenceAgeDays: 10, c: 0.75 } })
       expect(call.aiCiLow!).toBeLessThanOrEqual(41)
       expect(call.aiCiHigh!).toBeGreaterThanOrEqual(41)
       expect(summary.glided).toBe(1)
