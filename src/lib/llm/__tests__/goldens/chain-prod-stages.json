@@ -27,22 +27,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -88,26 +72,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -161,26 +125,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -229,22 +173,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -297,26 +225,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0.2,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -365,22 +273,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -463,26 +355,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -533,22 +405,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -594,26 +450,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -667,26 +503,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -736,26 +552,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -809,26 +605,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -878,26 +654,6 @@
         "timers": [
           75000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -951,26 +707,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -1020,26 +756,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -1093,26 +809,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -1162,26 +858,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -1237,22 +913,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -1298,26 +958,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -1371,26 +1011,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -1442,26 +1062,6 @@
         ]
       },
       {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "system",
-              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
-            },
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
-      },
-      {
         "leg": "openrouter",
         "url": "https://openrouter.ai/api/v1/chat/completions",
         "body": {
@@ -1510,22 +1110,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",
@@ -1602,22 +1186,6 @@
         "timers": [
           30000
         ]
-      },
-      {
-        "leg": "oracle",
-        "url": "/llm",
-        "body": {
-          "model": "bedrock/amazon.nova-pro-v1:0",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0,
-          "timeoutMs": 60000
-        },
-        "timers": []
       },
       {
         "leg": "openrouter",

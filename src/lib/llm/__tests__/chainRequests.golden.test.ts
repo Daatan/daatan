@@ -201,7 +201,7 @@ describe('LLM request goldens — outgoing requests (daatan#2287)', () => {
     )
   })
 
-  it('every staged call site, prod chain shape (Vertex → Oracul → OpenRouter)', async () => {
+  it('every staged call site, prod chain shape (Vertex → OpenRouter)', async () => {
     const schemas = await loadSchemas()
     const llm = await loadLlm({ ...VERTEX_ENV }, false)
     const { forStage } = await import('@/lib/llm/stageModels')
@@ -254,7 +254,7 @@ describe('LLM request goldens — outgoing requests (daatan#2287)', () => {
     expectGolden('chain-prod-stage-override', captured)
   })
 
-  it('self-host chain shape (Gemini key → Oracul → OpenRouter admin model → Ollama)', async () => {
+  it('self-host chain shape (Gemini key → OpenRouter admin model → Ollama)', async () => {
     const llm = await loadLlm({ GEMINI_API_KEY: 'gemini-test-key', OLLAMA_BASE_URL: 'http://ollama.test:11434' }, true)
     const out: Record<string, unknown>[] = []
     for (const [name, request] of [

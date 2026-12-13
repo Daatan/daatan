@@ -91,7 +91,7 @@ silently perturb forecast creation.
 - `null` probability → `AiEstimate.insufficientData`, mirroring
   `ContextSnapshot.insufficientData`.
 - All members support `structured_outputs`, so the JSON schema is enforced natively
-  rather than steered by a system message (contrast `OracleProvider`).
+  rather than steered by a system message (contrast `OpenRouterProvider`).
 - Responses are still validated after parsing: a provider that silently ignored
   `response_format` would otherwise poison the series with a plausible number.
 

@@ -87,7 +87,7 @@ export function normalizeModelId(id: string): string {
  * `google` is the Vertex leg, then the Gemini API-key leg (self-host); each registers only
  * when configured, like every leg here.
  */
-export type ChainProvider = 'google' | 'oracle' | 'openrouter' | 'ollama'
+export type ChainProvider = 'google' | 'openrouter' | 'ollama'
 
 export interface ChainLeg {
   provider: ChainProvider
@@ -95,18 +95,17 @@ export interface ChainLeg {
   note: string
 }
 
-/** The shared chain, in the order it is tried. A failing leg falls through to the next. */
+/**
+ * The shared chain, in the order it is tried. A failing leg falls through to the next.
+ * Until 2026-12-13 a second leg sat after Google: the Oracul's /llm on Bedrock Nova Pro. It
+ * served 8 calls in its last 9 days and was the Oracul's last reason to call AWS, so it was
+ * dropped (Daatan/platform#69); OpenRouter is the non-Google backstop.
+ */
 export const CHAIN: readonly ChainLeg[] = [
   {
     provider: 'google',
     model: 'gemini-2.5-flash',
     note: 'Both Google legs use this model, so they cannot silently diverge. A stage can set its own (`primary` below).',
-  },
-  {
-    provider: 'oracle',
-    // Pinned rather than inheriting the Oracul's own default.
-    model: 'bedrock/amazon.nova-pro-v1:0',
-    note: "The Oracul's /llm, on AWS Bedrock: a different vendor from Google, so it serves exactly when Google is down. Only when ORACLE_URL + ORACLE_API_KEY are set.",
   },
   {
     provider: 'openrouter',
@@ -233,7 +232,7 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     params: { temperature: 0 },
     timeoutMs: 60_000,
     note:
-      'One call a run over every multi-source cluster of the week plus the open forecasts they touch (daatan#2308), so the input is large (~15k tokens) and the answer long. 60 s on Vertex; the service caps the whole run at 100 s (RUN_BUDGET_MS), so an Oracul fallback after a Vertex timeout is cut short before the 118 s curl limit of the workflow.',
+      'One call a run over every multi-source cluster of the week plus the open forecasts they touch (daatan#2308), so the input is large (~15k tokens) and the answer long. 60 s on Vertex; the service caps the whole run at 100 s (RUN_BUDGET_MS), so a fallback leg after a Vertex timeout is cut short before the 118 s curl limit of the workflow.',
   },
 }
 
