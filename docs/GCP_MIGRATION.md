@@ -409,7 +409,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `backup.yml` | SSM to prod until `PROD_PLATFORM=gce`; then it checks GCS only and takes no backup (daatan#2466) |
 | `watchdog.yml` | SSM disk/system checks on prod until `PROD_PLATFORM=gce` (then the VM's own timers), CloudWatch alarms, backup and strip freshness on S3 (and GCS once `PROD_PLATFORM=gce`, through gha-deploy's list-only grant on the bucket); the staging gate reads the GCE VM since daatan#2463 |
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
-| `oracle-jev-watchdog.yml` | SSM to the Oracul box |
+| `oracle-jev-watchdog.yml` | Deleted (Daatan/platform#76). The checks run from retro's `oracle-watchdog.yml` against the GCE VM |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
 | `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer |
 

@@ -502,7 +502,6 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
 | `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger on the GCE VM is `daatan-market-sync.timer` (:47; a person turns it on, `docs/GCP_MIGRATION.md`); the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) is `DISABLED` since the 2026-12-07 cutover; this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
-| `oracle-jev-watchdog.yml` | hourly :12 (GitHub runs it every 3–7 h) | Telegram alert when the Oracul's Jev calls start failing (#1792) |
 | `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |
 | `backup.yml` | manual (`workflow_dispatch`) | Production on GCE (`PROD_PLATFORM=gce`): checks that the newest backup in GCS is under 13 h old and takes none (the VM's timers do, daatan#2466). On EC2: a manual backup over SSM. See `docs/DEPLOYMENT.md` "DB backups (S3)" |
 | `ai-panel.yml` | 04:43 + 16:43 daily | `/api/cron/ai-panel` — multi-model estimate panel |
