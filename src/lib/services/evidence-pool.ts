@@ -1037,6 +1037,11 @@ export interface PoolAggregateApiResponse {
    *  (daatan#2525). Null when no dated row carries weight, and absent from an Oracul
    *  older than retro#1215. */
   mean_evidence_age_days?: number | null
+  /** True when a would-be settlement pin was suppressed and the pooled mean stands. */
+  settlement_suppressed?: boolean | null
+  /** Why: `settlement_conflict` (valid settled votes in both directions),
+   *  `settlement_event_dates_disagree`, … Null when nothing was suppressed. */
+  settlement_suppression_reason?: string | null
 }
 
 /**
@@ -1175,6 +1180,9 @@ export interface PoolRecompute {
   ageAdjustedMass: number | null
   /** See `PoolAggregateApiResponse.mean_evidence_age_days`. */
   meanEvidenceAgeDays: number | null
+  /** See `PoolAggregateApiResponse.settlement_suppression_reason`. Null when no pin was
+   *  suppressed, and from an Oracul that does not send the field. */
+  settlementSuppressionReason: string | null
 }
 
 const ALREADY_OCCURRED_MIN_ROWS = 5
@@ -1396,6 +1404,7 @@ export async function recomputeFromPool(
     nEff: agg.n_eff ?? null,
     ageAdjustedMass: agg.age_adjusted_mass ?? null,
     meanEvidenceAgeDays: agg.mean_evidence_age_days ?? null,
+    settlementSuppressionReason: agg.settlement_suppressed ? (agg.settlement_suppression_reason ?? null) : null,
   }
 }
 

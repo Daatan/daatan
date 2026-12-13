@@ -1126,7 +1126,7 @@ describe('POST /api/news-indexer/context', () => {
       usableArticles: POOL_ROWS,
       evidenceMass: null,
       nEff: null,
-      ageAdjustedMass: null, meanEvidenceAgeDays: null,
+      ageAdjustedMass: null, meanEvidenceAgeDays: null, settlementSuppressionReason: null,
     }
 
     beforeEach(() => {
@@ -1330,7 +1330,7 @@ describe('POST /api/news-indexer/context', () => {
         mean: 0, std: 0, ciLow: 0, ciHigh: 0, articlesUsed: 0, settled: false,
         insufficientData: true, reason: 'all_articles_off_topic',
         poolSize: 3, usableSize: 0, excludedCount: 0, incompleteCount: 3, usableArticles: [],
-        evidenceMass: null, nEff: null, ageAdjustedMass: null, meanEvidenceAgeDays: null,
+        evidenceMass: null, nEff: null, ageAdjustedMass: null, meanEvidenceAgeDays: null, settlementSuppressionReason: null,
       })
 
       const body = await (await POST(post('test-secret'))).json()
