@@ -167,11 +167,6 @@ async function readAwaitingDismissal(predictionId: string): Promise<AwaitingDism
   })
 }
 
-async function readLatched(predictionId: string): Promise<boolean> {
-  const row = await prisma.prediction.findUnique({ where: { id: predictionId }, select: { settled: true } })
-  return row?.settled === true
-}
-
 /** A latched pin is announced only at the extremes the Oracul's pin publishes
  *  (settlement_stance ≈ 97/3) — a latch whose published number sits elsewhere is
  *  not a resolution candidate worth a message (daatan#1845). */
@@ -471,12 +466,17 @@ async function publishedAfterWrite(args: {
   kind: string
   pin: boolean
   prev: PreviousConfidence | null
+  /** The number a held write leaves on the page, when the caller already knows it. */
+  standing?: number | null
 }): Promise<{ probability: number | null; cause: PublishCause | null }> {
   if (args.wroteNumber !== null) {
     return { probability: args.wroteNumber, cause: args.pin ? 'pin' : args.kind === 'clock' ? 'clock' : 'evidence' }
   }
   if (args.held) {
-    const standing = (args.prev ?? (await readPreviousConfidence(args.predictionId)))?.confidence ?? null
+    const standing =
+      args.standing !== undefined
+        ? args.standing
+        : ((args.prev ?? (await readPreviousConfidence(args.predictionId)))?.confidence ?? null)
     return { probability: standing, cause: standing === null ? null : 'held' }
   }
   return { probability: null, cause: null }
@@ -499,7 +499,8 @@ export async function recordEstimate(input: RecordEstimateInput) {
   const now = input.now ?? new Date()
 
   const willNotify = policy.notifyOnCrossing && !input.insufficientData && input.probability !== null
-  const prev = willNotify ? await readPreviousConfidence(input.predictionId) : null
+  const carriesNumber = !input.insufficientData && input.probability !== null
+  const prev = carriesNumber ? await readPreviousConfidence(input.predictionId) : null
 
   // `materialChange` and `evidenceAt` are recorded for the estimate series only: did this
   // write move at least EVIDENCE_ANCHOR_PTS from the last such write, and when was the
@@ -573,10 +574,37 @@ export async function recordEstimate(input: RecordEstimateInput) {
       'settlement pin rejected: pool does not back the claim, latch not written',
     )
   }
+  // Only a whole-pool aggregate may set the latch (daatan#2558). When the aggregate is
+  // unavailable the caller falls back to its single run, a handful of new articles whose
+  // own `settled` passes the share bar easily: two such runs of 15 and 13 articles latched
+  // a forecast whose pool of 2,260 never pinned. `meanEvidenceAgeDays` is passed on the
+  // pool outcome only, which is how the glide above already tells the two apart.
+  const fromPoolAggregate = input.meanEvidenceAgeDays !== undefined
+  if (pinned && backing.backed && !fromPoolAggregate) {
+    log.info(
+      { predictionId: input.predictionId, origin: input.origin, ...backing },
+      'settlement latch not written: the estimate is a single-run fallback, not a pool aggregate (daatan#2558)',
+    )
+  }
   // Deliberately the *truthy* test, not `pinned`'s strict one: this mirrors the
   // condition the latch spread below actually uses, so the post-write check can
   // never disagree with the write it is checking (daatan#1498).
-  const latchWrite = pinned && backing.backed
+  const latchWrite = pinned && backing.backed && fromPoolAggregate
+
+  // A latched forecast keeps its pin (daatan#2558). The Oracul decides the pin again on
+  // every recompute, so an unpinned pool used to take a latched forecast off 97 or 3 and
+  // back: 8 times on 5 forecasts in 30 days, 6 of them on pins that matched the outcome.
+  // Only another backed pin moves the number now (the newest one wins, either side), and
+  // only `clearSettledLatch` releases it.
+  const heldByLatch = carriesNumber && !latchWrite && prev?.settled === true
+  const heldPin = heldByLatch ? await getHeldPinProbability(input.predictionId) : null
+  const heldTarget = heldByLatch ? (heldPin ?? prev?.confidence ?? null) : null
+  if (heldByLatch) {
+    log.info(
+      { predictionId: input.predictionId, origin: input.origin, pool: input.probability, pin: heldPin, standing: prev?.confidence ?? null },
+      'estimate write held: the forecast is latched and this write is not a backed pin (daatan#2558)',
+    )
+  }
 
   // An abstention leaves the published estimate alone unless its reason condemns it
   // (daatan#1473) — `{}` here is the same "this run produced no number" no-op the
@@ -586,22 +614,29 @@ export async function recordEstimate(input: RecordEstimateInput) {
     ? abstentionClearsEstimate(input.insufficientReason)
       ? { confidence: null, aiCiLow: null, aiCiHigh: null, awaitingAiResolution: false }
       : {}
-    : publishedProbability !== null && !held
+    : (heldByLatch ? heldTarget : publishedProbability) !== null && !held
       ? await (async () => {
+          const number = (heldByLatch ? heldTarget : publishedProbability) as number
           // A latched forecast stays a resolution candidate whatever its current number:
           // the latch is one-way, so only a resolution or a human clear/dismissal may take
           // it out of the queue. Re-deriving the flag from the bare level dropped it on the
           // next unpinned write — one latch sat outside the queue for three months that way.
-          const latched = latchWrite || (prev ? prev.settled === true : await readLatched(input.predictionId))
-          const computed = latched || isAwaitingAiResolution(publishedProbability, pinned, backing.backed)
+          const latched = latchWrite || prev?.settled === true
+          const computed = latched || isAwaitingAiResolution(number, pinned, backing.backed)
           // Only a write that would put the forecast INTO the queue can be overridden
           // by a standing dismissal, so that is the only time the extra read is paid.
           const dismissal = computed ? await readAwaitingDismissal(input.predictionId) : null
-          const applied = applyAwaitingDismissal(computed, publishedProbability, dismissal)
+          const applied = applyAwaitingDismissal(computed, number, dismissal)
           return {
-            confidence: publishedProbability,
+            confidence: number,
             awaitingAiResolution: applied.awaitingAiResolution,
-            ...publishedBand,
+            // A held write keeps the standing band, unless it restores the pin on a forecast
+            // that drifted before the hold existed: that band described the drifted number.
+            ...(heldByLatch
+              ? number === prev?.confidence
+                ? {}
+                : { aiCiLow: null, aiCiHigh: null }
+              : publishedBand),
             ...(applied.keepDismissal || !dismissal?.awaitingDismissedAt
               ? {}
               : { awaitingDismissedAt: null, awaitingDismissedConfidence: null }),
@@ -613,8 +648,9 @@ export async function recordEstimate(input: RecordEstimateInput) {
   // glided or held write: scoring that value scored a number no reader saw.
   const published = await publishedAfterWrite({
     predictionId: input.predictionId,
-    wroteNumber: typeof estimateFields.confidence === 'number' ? estimateFields.confidence : null,
-    held,
+    wroteNumber: !heldByLatch && typeof estimateFields.confidence === 'number' ? estimateFields.confidence : null,
+    held: held || heldByLatch,
+    standing: heldByLatch ? heldTarget : undefined,
     kind: policy.kind,
     pin: latchWrite,
     prev,
@@ -653,9 +689,12 @@ export async function recordEstimate(input: RecordEstimateInput) {
         })
       : undefined
 
+  // What the pool said on a write the latch held, so the gap stays measurable.
+  const latchHoldMeta = heldByLatch ? { latchHold: { pool: input.probability, pin: heldPin } } : undefined
+
   const computedMeta: Prisma.InputJsonValue | undefined =
-    abstainMeta || poolMeta || glideMeta
-      ? ({ ...abstainMeta, ...poolMeta, ...glideMeta } as Prisma.InputJsonValue)
+    abstainMeta || poolMeta || glideMeta || latchHoldMeta
+      ? ({ ...abstainMeta, ...poolMeta, ...glideMeta, ...latchHoldMeta } as Prisma.InputJsonValue)
       : undefined
 
   const ops: Prisma.PrismaPromise<unknown>[] = [
@@ -718,12 +757,27 @@ export async function recordEstimate(input: RecordEstimateInput) {
     )
   }
   // A held write published nothing, so it has no crossing to announce.
-  if (willNotify && !held) {
+  if (willNotify && !held && !heldByLatch) {
     // Edge-triggered settled alert (daatan#1845): the latch flipping false → true is
     // the event, so it fires whatever the previous number was — the 80-crossing alert
     // below stays silent for a forecast already above 80 and for every NO pin.
     const newlyLatched = latchWrite && prev !== null && prev.settled !== true
-    const facts = newlyLatched && input.probability !== null
+    // A backed pin on the other side of a latched forecast replaces the held number, and
+    // pages like a new latch: the Oracul now asserts the opposite outcome (daatan#2558).
+    const sideChanged =
+      latchWrite &&
+      prev !== null &&
+      prev.settled === true &&
+      prev.confidence !== null &&
+      input.probability !== null &&
+      prev.confidence >= 50 !== input.probability >= 50
+    if (sideChanged) {
+      log.warn(
+        { predictionId: input.predictionId, origin: input.origin, from: prev?.confidence, to: input.probability },
+        'settlement pin changed side on a latched forecast (daatan#2558)',
+      )
+    }
+    const facts = (newlyLatched || sideChanged) && input.probability !== null
       ? settledAlertFacts(input.oracleSnapshot, input.probability)
       : null
     if (facts && prev) {
@@ -1170,6 +1224,30 @@ export async function getLatestEvidenceEstimate(predictionId: string): Promise<E
     ciHigh: typeof oracle?.ciHigh === 'number' ? oracle.ciHigh : null,
     settled: oracle?.settled === true,
   }
+}
+
+/**
+ * The number a latched forecast is held at: what the newest latching write published.
+ * Rows from before `publishCause` existed (2026-12-10) fall back to the newest snapshot
+ * asserting settlement, which is the only record those latches have.
+ */
+export async function getHeldPinProbability(predictionId: string): Promise<number | null> {
+  const snap = await prisma.contextSnapshot.findFirst({
+    where: { predictionId, publishCause: 'pin', publishedProbability: { not: null } },
+    orderBy: { createdAt: 'desc' },
+    select: { publishedProbability: true },
+  })
+  return snap?.publishedProbability ?? getSettlementPinProbability(predictionId)
+}
+
+/** What the newest evidence write's pool said, whatever was published from it. */
+export async function getLatestPoolNumber(predictionId: string): Promise<number | null> {
+  const snap = await prisma.contextSnapshot.findFirst({
+    where: { predictionId, externalProbability: { not: null }, insufficientData: false, ...NOT_CLOCK },
+    orderBy: { createdAt: 'desc' },
+    select: { externalProbability: true },
+  })
+  return snap?.externalProbability ?? null
 }
 
 /**

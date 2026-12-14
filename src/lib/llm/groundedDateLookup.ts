@@ -19,7 +19,7 @@ const log = createLogger('grounded-date-lookup')
  * 2026-09-18 on 8 scheduled events: 8/8 exact, against 3/8 exact and 3 confidently
  * wrong for the same model with no tool.
  *
- * Deliberately NOT routed through `llmService`. Its fallback chain (Nova → OpenRouter →
+ * Deliberately NOT routed through `llmService`. Its fallback chain (OpenRouter →
  * Ollama) has no grounding and would silently drop the tool, returning a guess dressed
  * as a lookup. No Vertex, no lookup — the caller keeps today's "assumed" warning.
  *

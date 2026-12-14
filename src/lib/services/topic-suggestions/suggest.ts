@@ -57,7 +57,7 @@ export const DUPLICATE_MIN_SCORE = 0.95
 export const NON_EVENT_WORDING = /\b(?:ceases?|remains?|continues?|expires?|consecutive|will not|won't)\b/i
 /**
  * The whole run, measured from the route's start, stops the model call here: the workflow's
- * curl gives up at 118 s, and a Vertex timeout (60 s) followed by the Oracul fallback (up to
+ * curl gives up at 118 s, and a Vertex timeout (60 s) followed by a fallback leg (up to
  * 55 s) would pass that after ~20 s of loading and clustering.
  */
 export const RUN_BUDGET_MS = 100_000

@@ -12,7 +12,8 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('@/lib/services/context', () => ({
   saveClockSnapshot: vi.fn(),
-  getSettlementPinProbability: vi.fn(),
+  getHeldPinProbability: vi.fn(),
+  getLatestPoolNumber: vi.fn(),
   latestEvidenceAssertsSettlement: vi.fn(),
 }))
 
@@ -39,7 +40,8 @@ vi.mock('@/lib/services/telegram', () => ({
 import { prisma } from '@/lib/prisma'
 import {
   saveClockSnapshot,
-  getSettlementPinProbability,
+  getHeldPinProbability,
+  getLatestPoolNumber,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
 import { recomputeFromPool, type PoolRecompute } from '@/lib/services/evidence-pool'
@@ -71,7 +73,8 @@ const divergenceAlert = vi.mocked(notifyDeadlineDivergence)
 const summaryAlert = vi.mocked(notifyRequoteSummary)
 const highConfidenceAlert = vi.mocked(notifyHighConfidence)
 const settledDriftAlert = vi.mocked(notifySettledDrift)
-const getPin = vi.mocked(getSettlementPinProbability)
+const getPin = vi.mocked(getHeldPinProbability)
+const getPool = vi.mocked(getLatestPoolNumber)
 const unlatchedPinAlert = vi.mocked(notifyUnlatchedPin)
 const assertsSettlement = vi.mocked(latestEvidenceAssertsSettlement)
 
@@ -85,6 +88,7 @@ const poolResult = (o: {
   ciHigh?: number
   settled?: boolean
   insufficientData?: boolean
+  suppression?: string | null
 }): PoolRecompute => ({
   mean: o.p / 50 - 1,
   std: 0.2,
@@ -103,6 +107,7 @@ const poolResult = (o: {
   nEff: 8,
   ageAdjustedMass: 5,
   meanEvidenceAgeDays: o.ageDays,
+  settlementSuppressionReason: o.suppression ?? null,
 })
 
 /**
@@ -154,6 +159,7 @@ describe('runRequote', () => {
     saveClock.mockResolvedValue(undefined)
     classify.mockResolvedValue(null)
     getPin.mockResolvedValue(null)
+    getPool.mockResolvedValue(null)
     assertsSettlement.mockResolvedValue(null)
   })
 
@@ -349,6 +355,32 @@ describe('runRequote', () => {
 
     expect(summary.divergenceAlerts).toBe(1)
     expect(divergenceAlert).toHaveBeenCalledTimes(1)
+  })
+
+  it('lists a forecast whose pin is blocked by a settlement conflict in the daily summary (retro#1223)', async () => {
+    findMany.mockResolvedValueOnce([]) // self-heal pass
+    findMany.mockResolvedValueOnce([row()] as never)
+    // Same number as published, so nothing moves: the conflict alone must arm the summary.
+    recompute.mockResolvedValue(poolResult({ p: 65, ageDays: 0, ciLow: 55, ciHigh: 75, suppression: 'settlement_conflict' }))
+
+    const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+    expect(summary.settlementConflicts).toEqual([{ id: 'pred-1', slug: 'pred-1-slug', claimText: 'X will happen by end of June' }])
+    expect(summaryAlert).toHaveBeenCalledTimes(1)
+    expect(summaryAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ settlementConflicts: [{ id: 'pred-1', slug: 'pred-1-slug', claimText: 'X will happen by end of June' }] }),
+    )
+  })
+
+  it('does not list a pin suppressed for another reason', async () => {
+    findMany.mockResolvedValueOnce([]) // self-heal pass
+    findMany.mockResolvedValueOnce([row()] as never)
+    recompute.mockResolvedValue(poolResult({ p: 65, ageDays: 0, ciLow: 55, ciHigh: 75, suppression: 'settlement_event_dates_disagree' }))
+
+    const summary = await runRequote({ archetypes: ['diffuse'], now: NOW })
+
+    expect(summary.examined).toBe(1)
+    expect(summary.settlementConflicts).toEqual([])
   })
 
   it('dryRun computes but writes nothing and sends no alerts', async () => {
@@ -737,12 +769,12 @@ describe('runRequote', () => {
     })
   })
 
-  describe('settled forecasts that have drifted off their pin', () => {
+  describe('the evidence pool drifting off a held pin (#1490, #2558)', () => {
     const latched = (overrides: Record<string, unknown> = {}) => ({
       id: 'pred-settled-1',
       slug: 'settled-slug',
       claimText: 'The treaty has been signed',
-      confidence: 65,
+      confidence: 97,
       settledDriftAlertAt: null,
       ...overrides,
     })
@@ -750,6 +782,8 @@ describe('runRequote', () => {
     const runSweep = async (rows: unknown[]) => {
       findMany.mockResolvedValueOnce([]) // #1185 stuck-PENDING sweep
       findMany.mockResolvedValueOnce(rows as never) // settled-drift sweep
+      // The number is held at the pin, so the sweep reads what the pool says under it.
+      getPool.mockImplementation(async (id: string) => (rows as { id: string; pool?: number }[]).find((r) => r.id === id)?.pool ?? 65)
       return runRequote({ archetypes: [], now: NOW })
     }
 
@@ -770,7 +804,7 @@ describe('runRequote', () => {
     it('leaves a drift under the threshold alone — 97 next to 92 still tells one story', async () => {
       getPin.mockResolvedValue(97)
 
-      const summary = await runSweep([latched({ confidence: 92 })])
+      const summary = await runSweep([latched({ pool: 92 })])
 
       expect(update).not.toHaveBeenCalled()
       expect(settledDriftAlert).not.toHaveBeenCalled()
@@ -790,7 +824,7 @@ describe('runRequote', () => {
     it('re-arms once the gap closes, so a later re-crossing pages again', async () => {
       getPin.mockResolvedValue(97)
 
-      await runSweep([latched({ confidence: 95, settledDriftAlertAt: new Date('2026-05-30T00:00:00.000Z') })])
+      await runSweep([latched({ pool: 95, settledDriftAlertAt: new Date('2026-05-30T00:00:00.000Z') })])
 
       expect(update).toHaveBeenCalledWith({
         where: { id: 'pred-settled-1' },
@@ -802,7 +836,7 @@ describe('runRequote', () => {
     it('skips a forecast whose pin was never recorded in a snapshot', async () => {
       getPin.mockResolvedValue(null)
 
-      const summary = await runSweep([latched({ confidence: 20 })])
+      const summary = await runSweep([latched({ pool: 20 })])
 
       expect(update).not.toHaveBeenCalled()
       expect(settledDriftAlert).not.toHaveBeenCalled()

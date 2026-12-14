@@ -1,5 +1,5 @@
 import { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 
 // Glicko-2 algorithm constants
 const SCALE = 173.7178   // converts Glicko-1 ↔ Glicko-2 scale
@@ -194,7 +194,7 @@ interface GlickoUserData {
  * brierScore = (p − outcome)² in [0, 1]; isCorrect = outcome was correct.
  */
 export function applyGlicko2Update(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   userId: string,
   user: GlickoUserData,
   brierScore: number,

@@ -7,3 +7,11 @@
 export function toAvatarSrc(src: string, appUrl: string): string {
   return src.startsWith(`${appUrl}/`) ? src.slice(appUrl.length) : src
 }
+
+/**
+ * The avatar to show for a user: the uploaded one (#2507), else the sign-in provider's picture.
+ * The Prisma client returns this as `user.image` on every read (src/lib/prisma.ts, #2556).
+ */
+export function displayAvatar(user: { image: string | null; avatarUrl: string | null }): string | null {
+  return user.avatarUrl || user.image
+}

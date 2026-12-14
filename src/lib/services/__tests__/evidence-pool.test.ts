@@ -630,6 +630,7 @@ describe('recomputeFromPool', () => {
       nEff: null,
       ageAdjustedMass: null,
       meanEvidenceAgeDays: null,
+      settlementSuppressionReason: null,
     })
   })
 
@@ -638,6 +639,16 @@ describe('recomputeFromPool', () => {
     mockOraculFetch.mockResolvedValue({ ok: true, json: async () => ({ ...AGGREGATE, mean_evidence_age_days: 6.63 }) } as never)
 
     expect(await recomputeFromPool('pred-1', null, null)).toMatchObject({ meanEvidenceAgeDays: 6.63 })
+  })
+
+  it('carries the reason a settlement pin was suppressed (retro#1223)', async () => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...AGGREGATE, settlement_suppressed: true, settlement_suppression_reason: 'settlement_conflict' }),
+    } as never)
+
+    expect(await recomputeFromPool('pred-1', null, null)).toMatchObject({ settlementSuppressionReason: 'settlement_conflict' })
   })
 
   it('gives /pool/aggregate a 30 s budget, not 10 s (daatan#2118)', async () => {

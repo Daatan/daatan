@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import {
   saveClockSnapshot,
-  getSettlementPinProbability,
+  getHeldPinProbability,
+  getLatestPoolNumber,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
 import { recomputeFromPool } from '@/lib/services/evidence-pool'
@@ -125,6 +126,10 @@ export interface RequoteSummary {
    *  before it did, and any later path that clears the flag without a dismissal. */
   latchedRequeued: number
   errors: number
+  /** Candidates whose settlement pin is blocked by settled votes in both directions
+   *  (retro#1223). One wrong vote is enough, and nothing clears it without a person: the
+   *  daily summary lists them so someone looks at the minority vote. */
+  settlementConflicts: { id: string; slug: string | null; claimText: string }[]
   deltas: number[]
   /** Dry run only: what each candidate would publish, beside what it shows now. */
   preview: { id: string; slug: string | null; from: number | null; to: number; pool: number; c: number }[]
@@ -153,6 +158,7 @@ function emptySummary(): RequoteSummary {
     unlatchedPinAlerts: 0,
     latchedRequeued: 0,
     errors: 0,
+    settlementConflicts: [],
     deltas: [],
     preview: [],
   }
@@ -214,6 +220,9 @@ function dueForAlert(alertAt: Date | null, deadline: Date): boolean {
 }
 
 /** Why a candidate's published number was left alone this run. */
+/** retro's suppression reason for a pin blocked by valid settled votes in both directions. */
+const SETTLEMENT_CONFLICT_REASON = 'settlement_conflict'
+
 type RequoteSkip = 'no-pool' | 'pool-unavailable' | 'no-evidence-age' | 'past-horizon' | 'unlatched-pin'
 
 interface RequoteQuote {
@@ -234,7 +243,11 @@ interface RequoteQuote {
  * would decay a settlement pin as if it were an estimate. Declining leaves the published
  * number where it is; the ordinary push path latches it.
  */
-async function quoteCandidate(c: RequoteCandidate, now: Date): Promise<RequoteQuote | RequoteSkip> {
+async function quoteCandidate(
+  c: RequoteCandidate,
+  now: Date,
+  conflicts: RequoteSummary['settlementConflicts'],
+): Promise<RequoteQuote | RequoteSkip> {
   const direction = c.claimDirection as 'ARRIVAL' | 'SURVIVAL'
   const pool = await recomputeFromPool(
     c.id,
@@ -248,6 +261,10 @@ async function quoteCandidate(c: RequoteCandidate, now: Date): Promise<RequoteQu
   if (pool === null) return 'no-pool'
   if ('kind' in pool) return 'pool-unavailable'
   if (pool.insufficientData) return 'no-pool'
+  // Noted before any skip below: a blocked pin matters whether or not today's number moves.
+  if (pool.settlementSuppressionReason === SETTLEMENT_CONFLICT_REASON) {
+    conflicts.push({ id: c.id, slug: c.slug, claimText: c.claimText })
+  }
   if (pool.settled) {
     log.warn(
       { predictionId: c.id, slug: c.slug },
@@ -304,7 +321,7 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
     summary.deadlineAlerts++
   }
 
-  const quote = await quoteCandidate(c, now)
+  const quote = await quoteCandidate(c, now, summary.settlementConflicts)
   if (typeof quote === 'string') {
     countSkip(quote, summary)
     return
@@ -481,6 +498,11 @@ async function alertPendingPastDeadline(now: Date, summary: RequoteSummary): Pro
  * within 0.4pp, so on this population the pin is the stale artefact and freezing the
  * number to it would publish what the evidence contradicts.
  *
+ * daatan#2558 (2026-12-14) took (3) after all, on newer numbers: since the share bar
+ * (daatan#1525) 14 of 14 latched forecasts resolved on the pin's side, while unpinned
+ * recomputes took correct pins off 97 or 3 eight times in 30 days. The published number
+ * is now held at the pin, and this sweep watches the pool under it instead.
+ *
  * Re-verification here means the queue a human actually works from: the forecast
  * goes back into Awaiting Resolution (`/api/forecasts?awaitingAiResolution`) and
  * pages once. That flag used to be recomputed on every estimate write from the
@@ -510,13 +532,16 @@ async function reverifyDriftedSettled(now: Date, summary: RequoteSummary): Promi
 
   for (const p of latched) {
     try {
-      const pin = await getSettlementPinProbability(p.id)
+      // A latched forecast is held at its pin (daatan#2558), so the published number no
+      // longer drifts. What can still walk away is the evidence pool underneath it, and
+      // that is the signal for a human to look: resolve, or clear a false latch.
+      const [pin, pool] = await Promise.all([getHeldPinProbability(p.id), getLatestPoolNumber(p.id)])
       // No snapshot carries the pin (pre-#1053 latch, or a backfilled one). Nothing
       // to compare against, and inventing a baseline from the current number would
       // define the drift away.
-      if (pin === null) continue
+      if (pin === null || pool === null) continue
 
-      const drift = Math.abs(pin - (p.confidence as number))
+      const drift = Math.abs(pin - pool)
       if (drift < SETTLED_DRIFT_PTS) {
         // Re-arm: the gap closed, so a later re-crossing pages again.
         if (p.settledDriftAlertAt !== null) {
@@ -533,7 +558,7 @@ async function reverifyDriftedSettled(now: Date, summary: RequoteSummary): Promi
         where: { id: p.id },
         data: { awaitingAiResolution: true, settledDriftAlertAt: now },
       })
-      notifySettledDrift({ id: p.id, claimText: p.claimText, slug: p.slug }, pin, p.confidence as number)
+      notifySettledDrift({ id: p.id, claimText: p.claimText, slug: p.slug }, pin, pool)
       summary.settledDriftAlerts++
     } catch (err) {
       summary.errors++
@@ -723,7 +748,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       try {
         if (opts.dryRun) {
           // Preview only: run the math, skip every write/alert side effect.
-          const quote = await quoteCandidate(c, now)
+          const quote = await quoteCandidate(c, now, summary.settlementConflicts)
           if (typeof quote === 'string') {
             countSkip(quote, summary)
             continue
@@ -775,6 +800,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       unlatchedPinAlerts: summary.unlatchedPinAlerts,
       latchedRequeued: summary.latchedRequeued,
       errors: summary.errors,
+      settlementConflicts: summary.settlementConflicts.length,
       deltaP50: median(summary.deltas),
       deltaMax: summary.deltas.length ? Math.max(...summary.deltas) : 0,
     },
@@ -786,7 +812,8 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
   // unnoticed from July to a manual sweep in August. The same goes for forecasts the
   // run could not price: their numbers stand, and a quiet day must not hide that.
   const notPriced = summary.skippedPoolUnavailable + summary.deferred + summary.errors
-  if (!opts.dryRun && (moved > 0 || summary.skippedUnlatchedPin > 0 || notPriced > 0)) {
+  const conflicts = summary.settlementConflicts.length
+  if (!opts.dryRun && (moved > 0 || summary.skippedUnlatchedPin > 0 || notPriced > 0 || conflicts > 0)) {
     notifyRequoteSummary({
       glided: summary.glided,
       pinned: summary.pinned,
@@ -796,6 +823,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       poolUnavailable: summary.skippedPoolUnavailable,
       deferred: summary.deferred,
       errors: summary.errors,
+      settlementConflicts: summary.settlementConflicts,
     })
   }
 

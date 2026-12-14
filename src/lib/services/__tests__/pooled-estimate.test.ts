@@ -170,6 +170,23 @@ describe('resolvePooledEstimate', () => {
     expect((await resolvePooledEstimate('p1', SINGLE_RUN, FALLBACK_SOURCES, null, null)).insufficientData).toBe(false)
   })
 
+  // recordEstimate reads a defined `meanEvidenceAgeDays` as "this number is a pool
+  // aggregate": it glides by it (daatan#2525) and lets only such a write set the settled
+  // latch (daatan#2558). So the fallbacks must leave it undefined, never default it.
+  it('marks only the pool outcome as a pool aggregate', async () => {
+    mockRecompute.mockResolvedValue({ ...poolResult(), meanEvidenceAgeDays: null })
+    const pooled = await resolvePooledEstimate('p1', SINGLE_RUN, FALLBACK_SOURCES, null, null)
+    expect(pooled.meanEvidenceAgeDays).toBeNull()
+
+    mockRecompute.mockResolvedValue({ kind: 'unavailable' })
+    const unavailable = await resolvePooledEstimate('p1', SINGLE_RUN, FALLBACK_SOURCES, null, null)
+    expect(unavailable.meanEvidenceAgeDays).toBeUndefined()
+
+    mockRecompute.mockResolvedValue(null)
+    const unreadable = await resolvePooledEstimate('p1', SINGLE_RUN, FALLBACK_SOURCES, null, null)
+    expect(unreadable.meanEvidenceAgeDays).toBeUndefined()
+  })
+
   it('reports pool-unavailable (not single-run) when the aggregate call itself failed', async () => {
     // daatan#1693: a timeout or non-2xx from /pool/aggregate is transient load, not a
     // structurally unreadable pool — it must be distinguishable so a caller can retry it.

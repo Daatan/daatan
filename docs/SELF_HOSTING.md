@@ -177,7 +177,7 @@ Set `STORAGE_DRIVER`:
 |--------|-----|--------------|
 | `s3` (default) | AWS S3 | `UPLOADS_BUCKET_NAME`, `AWS_REGION`, AWS credentials |
 | `minio` | self-hosted S3-compatible | `UPLOADS_BUCKET_NAME`, `S3_ENDPOINT=http://minio:9000` |
-| `local` | filesystem (single host) | `STORAGE_LOCAL_PATH=/data/uploads` (mount a volume) |
+| `local` | filesystem (single host); what daatan.com itself runs since daatan#2507 | `STORAGE_LOCAL_PATH=/data/uploads` (mount a volume; the image creates the directory for the `nodejs` user) |
 
 A MinIO service is included (commented) in `docker-compose.selfhost.yml` — uncomment it and set `STORAGE_DRIVER=minio` + `S3_ENDPOINT` to keep uploads fully in your network.
 

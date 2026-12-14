@@ -1,7 +1,7 @@
 import crypto from 'crypto'
 import type { OutcomeType, PredictionStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 import { deadlineEndsAt } from '@/lib/utils/date'
 import { slugify, generateUniqueSlug } from '@/lib/utils/slugify'
 import { tagConnectOrCreate } from '@/lib/services/tag'
@@ -819,7 +819,7 @@ async function reopensOnNewDeadline(
 }
 
 /** Guarded on PENDING, so a resolution that landed after updateForecast read the status is kept. */
-async function reopenPending(tx: Prisma.TransactionClient, id: string) {
+async function reopenPending(tx: TransactionClient, id: string) {
   await tx.prediction.updateMany({ where: { id, status: 'PENDING' }, data: { status: 'ACTIVE' } })
 }
 
@@ -850,7 +850,7 @@ function changedTextFields(
 const rowsToDrop = (changed: TextField[]): string[] =>
   changed.includes('claimText') ? [...changed, 'headline', 'displayHeadline'] : changed
 
-async function replaceOptions(tx: Prisma.TransactionClient, id: string, options: string[] | undefined) {
+async function replaceOptions(tx: TransactionClient, id: string, options: string[] | undefined) {
   if (!options) return
   await tx.predictionOption.deleteMany({ where: { predictionId: id } })
   await tx.predictionOption.createMany({

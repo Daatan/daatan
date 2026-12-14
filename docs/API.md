@@ -467,7 +467,10 @@ Update notification preferences.
 Update profile (name, username, bio, etc.).
 
 ### `POST /api/profile/avatar` — Auth
-Upload avatar image. Accepts multipart form with `file` field.
+Upload an avatar image as a multipart form with an `avatar` field (an image, at most 5 MB; nginx allows 6 MB on this path).
+- The route converts it to a 256×256 WebP, stores it through the storage driver and returns `{ avatarUrl }`.
+- On daatan.com the driver is `local` (daatan#2507), so `avatarUrl` is an absolute URL on this site, `<app URL>/api/uploads/avatars/<userId>/<hash>.webp`.
+- Since daatan#2556, `image` on every user object in API responses (authors, commenters, leaderboard rows) is the avatar to show: the upload if there is one, else the Google picture.
 
 ### `PATCH /api/profile/language` — Auth
 Set preferred display language.
@@ -574,7 +577,7 @@ Delete a forecast (any status). `404` if not found.
 Dismiss a forecast from the Awaiting Resolution queue (daatan#1659); sticky until the AI estimate actually moves (`dismissAwaitingResolution` in `src/lib/services/context.ts`). `409` if the forecast is not `ACTIVE` or not currently awaiting resolution.
 
 ### `DELETE /api/admin/forecasts/[id]/settled`
-Clear a false-positive settlement latch (`Prediction.settled`, which `recordEstimate` can only ever set true — see `docs/DATABASE.md` "Settlement latch"). `409` if the forecast is not settled.
+Clear a false-positive settlement latch (`Prediction.settled`, which `recordEstimate` can only ever set true — see `docs/DATABASE.md` "Settlement latch"). `409` if the forecast is not settled. This is also the only way to release the published number, which a latched forecast holds at its pin (daatan#2558): the number stays where it is until the next evidence write or a re-publish.
 
 ### `POST /api/admin/forecasts/[id]/unresolve` — Admin
 Revert a mistaken resolution (daatan#2077) from the snapshot the resolve route wrote (`unresolvePrediction` in `src/lib/services/prediction-unresolve.ts`). **Body** `{ reason }` (1–2000 chars, `400` otherwise). Restores the recorded ratings and commitments and puts the forecast back to `ACTIVE`, or `PENDING` if its deadline has passed, so it can be resolved again; notifications already sent are kept. Then tells news-indexer the forecast is unresolved and, for a binary `correct`/`wrong` resolution, retracts the credibility feedback it sent. Returns `{ status }`. `404` unknown forecast; `400` not resolved; `409` when no matching snapshot exists (admin status override, or a resolution older than snapshots — revert by hand), or a later scored resolution touched the same users (revert that one first).
@@ -632,7 +635,7 @@ Re-extract evidence-pool rows whose fetch was degraded (daatan#1446). Both metho
 ### `POST /api/admin/forecasts/republish` — Admin or `x-cron-secret`
 Re-publish the named forecasts' estimates from the evidence pool they **already** have ([daatan#1508](https://github.com/Daatan/daatan/issues/1508)): one compute-only Oracul `/pool/aggregate` per forecast (`resolvePooledEstimate`), written through `recordEstimate` under the `republish` origin — no search, no extractor, no LLM, and the pool itself is never mutated. **Body** `{ forecastIds: string[], mode?: 'dry-run' | 'apply' }`. **`mode` defaults to `dry-run`**, which computes every would-be number and writes nothing. Max 50 ids per call.
 
-The `republish` origin's policy is the point: `kind: 'evidence'` so an apply publishes the pool the way any evidence write does (on an open-ended forecast, glided by the pool's evidence age, daatan#2525), and `canSettle: false` so an operator run can never latch `Prediction.settled` — if the pool genuinely settles, the ordinary push path pins it. A re-publish that reproduces the published number is reported `unchanged` (still written). Per-forecast failures (`not_found`, `not_active`, `empty_pool`, `pool_unreadable`, the pool's own insufficiency reason) never abort the batch; response is `{ mode, ok, unchanged, failed, forecasts: [{ predictionId, claimText, status, reason, poolSize, usableSize, confidenceBefore, confidenceAfter }] }`; `confidenceAfter` is the published number (the glided pool on an open-ended forecast).
+The `republish` origin's policy is the point: `kind: 'evidence'` so an apply publishes the pool the way any evidence write does (on an open-ended forecast, glided by the pool's evidence age, daatan#2525), and `canSettle: false` so an operator run can never latch `Prediction.settled` — if the pool genuinely settles, the ordinary push path pins it. A re-publish that reproduces the published number is reported `unchanged` (still written). A latched forecast keeps its pin (daatan#2558): `confidenceAfter` is the pin, which is `unchanged` unless the forecast drifted off it before the hold existed. To publish its pool instead, exclude the false rows if any, clear the latch, then re-publish. Per-forecast failures (`not_found`, `not_active`, `empty_pool`, `pool_unreadable`, the pool's own insufficiency reason) never abort the batch; response is `{ mode, ok, unchanged, failed, forecasts: [{ predictionId, claimText, status, reason, poolSize, usableSize, confidenceBefore, confidenceAfter }] }`; `confidenceAfter` is the published number (the glided pool on an open-ended forecast).
 
 ### `POST /api/admin/forecasts/backfill-rules` — Admin
 LLM-generate resolution rules for all forecasts that are missing them. Long-running (up to 300s).

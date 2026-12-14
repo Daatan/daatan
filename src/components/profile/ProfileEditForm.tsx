@@ -2,6 +2,7 @@
 
 import { useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
+import { useSession } from 'next-auth/react'
 import { User, Globe, Bell, Save, X, Upload } from 'lucide-react'
 import { Twitter } from '@/components/icons/BrandIcons'
 import Link from 'next/link'
@@ -26,6 +27,7 @@ export default function ProfileEditForm({ user }: ProfileEditFormProps) {
   const t = useTranslations('profile')
   const tCommon = useTranslations('common')
   const router = useRouter()
+  const { update: updateSession } = useSession()
   const [loading, setLoading] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [error, setError] = useState('')
@@ -73,6 +75,7 @@ export default function ProfileEditForm({ user }: ProfileEditFormProps) {
 
       setFormData(prev => ({ ...prev, avatarUrl: result.avatarUrl }))
       toast.success(t('avatarSuccess'))
+      await updateSession() // the sidebar reads the avatar from the session (#2556)
       router.refresh() // Tell Next.js to re-fetch data for the current page
     } catch (err) {
       toast.error(err instanceof Error ? err.message : t('avatarError'))

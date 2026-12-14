@@ -34,6 +34,16 @@ const log = createLogger('evidence-second-opinion')
  * Detector 2: pure SQL, no model calls — same-source stance drift over time.
  */
 
+/**
+ * How long one second-opinion call waits for the Oracul (daatan#2542). The stronger model is
+ * slower than the extractor: on its first run on Gemini 3.1 Pro, 5 of 10 articles needed more
+ * than the Oracul's usual 35 s an article. The Oracul now gives a request with a body `model`
+ * 75 s an article inside its 90 s `/forecast` budget, so this waits past that budget. The calls
+ * run at once, so the route's time is one call's time: it has to stay under nginx's 120 s
+ * `proxy_read_timeout` and the workflow's `curl --max-time 280`.
+ */
+export const SECOND_OPINION_TIMEOUT_MS = 100_000
+
 /** Mirrors retro's `evidence_window_lookback_days` default (config.py) — see
  *  Daatan/docs decisions.md 2026-08-19 "Gate 0". */
 export const GATE0_LOOKBACK_DAYS = 30
@@ -184,6 +194,7 @@ async function secondOpinion(
         },
       ],
       model: expensiveModel(),
+      timeoutMs: SECOND_OPINION_TIMEOUT_MS,
       claimDirection: row.claim_direction,
       claimDeadline: row.claim_deadline,
       claimCreatedAt: row.created_at,
@@ -205,7 +216,7 @@ interface ModelDisagreementFinding {
  * One expensive-model call per candidate, run CONCURRENTLY — they're independent
  * (different articles/predictions), and the cost guard is the SQL LIMIT on
  * `findCandidates`, not serialization. Sequential would risk the cron route's own
- * timeout at MAX_REEXTRACTIONS_PER_RUN x FORECAST_TIMEOUT_MS (up to 5 minutes).
+ * timeout at MAX_REEXTRACTIONS_PER_RUN x SECOND_OPINION_TIMEOUT_MS (over 16 minutes).
  */
 async function runDetector1(
   candidates: CandidateRow[],

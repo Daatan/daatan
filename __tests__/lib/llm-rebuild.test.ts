@@ -2,10 +2,9 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 /**
  * The main LLM service builds a cross-vendor fallback chain
- *   Gemini → Oracul (Bedrock/Nova) → OpenRouter → Ollama
+ *   Gemini → OpenRouter → Ollama
  * where each leg registers ONLY when it's configured:
  *   - Gemini:     GEMINI_API_KEY set
- *   - Oracul:     getOracleConfig() non-null (ORACLE_URL + ORACLE_API_KEY)
  *   - OpenRouter: getOpenRouterKey() non-empty — BOTH editions. Self-host uses the
  *                 admin-chosen model; SaaS uses the free NON-Google backstop model.
  *   - Ollama:     OLLAMA_BASE_URL set (no implicit localhost default)
@@ -40,9 +39,6 @@ vi.mock('@/lib/llm/providers/ollama', () => ({
 }))
 vi.mock('@/lib/llm/providers/openrouter', () => ({
   OpenRouterProvider: class { kind = 'openrouter'; model: string; constructor(c: { modelName: string }) { this.model = c.modelName } },
-}))
-vi.mock('@/lib/llm/providers/oracle', () => ({
-  OracleProvider: class { kind = 'oracle'; model: string; constructor(_c: unknown, model: string) { this.model = model } },
 }))
 
 type Built = { kind: string; model?: string; baseUrl?: string }
@@ -110,14 +106,10 @@ describe('buildProviders / rebuildLlmService', () => {
     expect(kinds()).not.toContain('openrouter')
   })
 
-  it('registers the Oracul (nova-pro) only when the Oracul is configured', async () => {
-    await load()
-    expect(kinds()).not.toContain('oracle')
-
+  it('has no Oracul leg, even when the Oracul is configured (dropped 2026-12-13, platform#69)', async () => {
     oracleConfigured = true
     await load()
-    expect(kinds()).toContain('oracle')
-    expect(find('oracle')?.model).toBe('bedrock/amazon.nova-pro-v1:0')
+    expect(kinds()).not.toContain('oracle')
   })
 
   it('registers Ollama only when OLLAMA_BASE_URL is set (no implicit localhost)', async () => {
@@ -130,14 +122,14 @@ describe('buildProviders / rebuildLlmService', () => {
     expect(find('ollama')?.baseUrl).toBe('http://localhost:11434')
   })
 
-  it('orders the full chain Gemini → Oracul → OpenRouter → Ollama when all are configured', async () => {
+  it('orders the full chain Gemini → OpenRouter → Ollama when all are configured', async () => {
     process.env.GEMINI_API_KEY = 'g-key'
     oracleConfigured = true
     orKey = 'sk-or-key'
     mockEnv.DAATAN_EDITION = 'saas'
     process.env.OLLAMA_BASE_URL = 'http://ollama'
     await load()
-    expect(kinds()).toEqual(['gemini', 'oracle', 'openrouter', 'ollama'])
+    expect(kinds()).toEqual(['gemini', 'openrouter', 'ollama'])
   })
 
   it('rebuildLlmService picks up a key that becomes available (live, no restart)', async () => {

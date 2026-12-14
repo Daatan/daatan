@@ -1257,8 +1257,8 @@ export function notifyDeadlineApproaching(
  * (deduped via deadlinePassedAlertAt in temporal-clock.ts).
  */
 /**
- * A latched forecast whose published number has walked away from the value its
- * settlement pin published (daatan#1490). Clean channel: it is a decision, not a
+ * A latched forecast is held at its pin (daatan#2558); this fires when the evidence pool
+ * underneath has walked away from that pin (daatan#1490). Clean channel: it is a decision, not a
  * reading — either the number is wrong and the forecast should be resolved, or the
  * pin was wrong and the latch should be cleared. Nothing else releases the latch;
  * the admin one-click is the only path back.
@@ -1272,9 +1272,9 @@ export function notifySettledDrift(
 
   const delta = Math.round(current - pin)
   const msg = [
-    `⚖️ <b>Settled forecast has drifted from its pin</b>`,
+    `⚖️ <b>Evidence has drifted from a settled forecast's pin</b>`,
     `"${truncate(prediction.claimText, 120)}"`,
-    `Pinned at ${Math.round(pin)}%, now ${Math.round(current)}% (${delta > 0 ? '+' : ''}${delta}pt). Flagged back into Awaiting Resolution — resolve it, or clear the settled latch if the pin was a false positive.`,
+    `Held at its pin of ${Math.round(pin)}%; the evidence pool now reads ${Math.round(current)}% (${delta > 0 ? '+' : ''}${delta}pt). Flagged back into Awaiting Resolution — resolve it, or clear the settled latch if the pin was a false positive.`,
     `<a href="${forecastUrl(prediction)}">View forecast →</a>`,
   ].join('\n')
 
@@ -1461,6 +1461,9 @@ export function notifyMarketClosedWhileOpen(
   sendChannelNotification(msg, 'noisy')
 }
 
+/** Forecasts listed by name under the requote summary's conflict line; the rest are counted. */
+const REQUOTE_SUMMARY_MAX_CONFLICTS = 8
+
 /** Daily fleet digest for the requote cron — only sent when something moved. */
 export function notifyRequoteSummary(s: {
   glided: number
@@ -1476,15 +1479,30 @@ export function notifyRequoteSummary(s: {
   poolUnavailable?: number
   deferred?: number
   errors?: number
+  /** Forecasts whose settlement pin is blocked by settled votes in both directions
+   *  (retro#1223). Listed daily until someone excludes the wrong vote. */
+  settlementConflicts?: { id: string; slug: string | null; claimText: string }[]
 }): void {
   if (isDevEnv()) return
 
+  const conflicts = s.settlementConflicts ?? []
   const msg = [
     `🕐 <b>Requote summary</b>`,
     `Glided: ${s.glided} · Pinned: ${s.pinned} · Max Δ: ${s.maxDeltaPts}pt${s.divergences ? ` · Divergences: ${s.divergences}` : ''}`,
     ...(s.unlatchedPins ? [`⚠️ Settlement pins without a latch: ${s.unlatchedPins} — skipped, not glided (#1498)`] : []),
     ...(s.poolUnavailable || s.deferred || s.errors
       ? [`⚠️ Not recomputed, number stands: Oracul unavailable ${s.poolUnavailable ?? 0} · out of time ${s.deferred ?? 0} · errors ${s.errors ?? 0}`]
+      : []),
+    ...(conflicts.length
+      ? [
+          `⚖️ Pin blocked by settled votes in both directions: ${conflicts.length}. One vote is likely a misread: check the minority vote and exclude it.`,
+          ...conflicts
+            .slice(0, REQUOTE_SUMMARY_MAX_CONFLICTS)
+            .map((c) => `• <a href="${forecastUrl(c)}">${truncate(c.claimText, 80)}</a>`),
+          ...(conflicts.length > REQUOTE_SUMMARY_MAX_CONFLICTS
+            ? [`… and ${conflicts.length - REQUOTE_SUMMARY_MAX_CONFLICTS} more`]
+            : []),
+        ]
       : []),
   ].join('\n')
 

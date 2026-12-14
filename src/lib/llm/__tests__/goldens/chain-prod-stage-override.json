@@ -23,22 +23,6 @@
     ]
   },
   {
-    "leg": "oracle",
-    "url": "/llm",
-    "body": {
-      "model": "bedrock/amazon.nova-pro-v1:0",
-      "messages": [
-        {
-          "role": "user",
-          "content": "<prompt>"
-        }
-      ],
-      "temperature": 0,
-      "timeoutMs": 60000
-    },
-    "timers": []
-  },
-  {
     "leg": "openrouter",
     "url": "https://openrouter.ai/api/v1/chat/completions",
     "body": {

@@ -21,7 +21,7 @@ const PRE_CREATION_RESULTS_CAP = 5
 const TOTAL_RESULTS_CAP = 20
 // The verdict's model and timeout (gemini-2.5-pro, 75 s) are its registry entry: registry.ts.
 
-// The Oracul leg has no native schema mode, so a verdict can arrive without a field.
+// A fallback leg may have no native schema mode, so a verdict can arrive without a field.
 const verdictSchema = z.object({
   outcome: z.enum(['correct', 'wrong', 'void', 'unresolvable']),
   correctOptionId: z.string().nullish().transform((id) => id ?? undefined),

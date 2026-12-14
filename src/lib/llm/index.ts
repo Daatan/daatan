@@ -2,13 +2,11 @@ import { GeminiProvider } from './providers/gemini'
 import { VertexProvider, vertexEnv } from './providers/vertex'
 import { OllamaProvider } from './providers/ollama'
 import { OpenRouterProvider } from './providers/openrouter'
-import { OracleProvider } from './providers/oracle'
 import { ResilientLLMService } from './service'
 import type { LLMProvider } from './types'
 import { createLogger } from '@/lib/logger'
 import { isSelfHosted } from '@/lib/edition'
 import { getOpenRouterKey, getOpenRouterModel } from '@/lib/services/settings'
-import { getOracleConfig } from '@/lib/services/oracleClient'
 import { CHAIN, chainModel, EVIDENCE_SECOND_OPINION } from './registry'
 import { LLM_STAGES, stageModel, stageModelSource } from './stageModels'
 
@@ -19,7 +17,7 @@ const geminiApiKey = process.env.GEMINI_API_KEY || ''
 
 // The main service's legs, in the registry's chain order (registry.ts `CHAIN`). Each leg
 // registers only when it's configured, so a call is never single-vendor in practice. The
-// OpenRouter/Oracul keys are read at build time from admin settings (DB) → env, so
+// OpenRouter key is read at build time from admin settings (DB) → env, so
 // re-running this after the settings cache warms (or after the admin saves a key) picks
 // it up without a restart — see rebuildLlmService().
 function buildProviders(): LLMProvider[] {
@@ -42,10 +40,6 @@ function buildProviders(): LLMProvider[] {
           'disabled. Only fallback providers will be used.',
         )
       }
-    } else if (leg.provider === 'oracle') {
-      // The Oracul's /llm — a no-op on self-host installs that don't reach Daatan's Oracul.
-      const oracleConfig = getOracleConfig()
-      if (oracleConfig) providers.push(new OracleProvider(oracleConfig, leg.model))
     } else if (leg.provider === 'openrouter') {
       // Both editions, whenever a key is configured (admin setting → env). Self-host runs
       // it as a user-facing provider on the admin-chosen model (a documented runtime

@@ -28,7 +28,7 @@ vi.mock('@/lib/logger', () => ({
 }))
 
 import { prisma } from '@/lib/prisma'
-import { notifyHighConfidence } from '@/lib/services/telegram'
+import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
 import {
   recordEstimate,
   saveOracleSnapshotOnly,
@@ -146,6 +146,7 @@ describe('recordEstimate — the single estimate writer', () => {
       probability: 97,
       settled: true,
       oracleSnapshot: settledPool(),
+      meanEvidenceAgeDays: null,
     })
     expect(updateData()).toMatchObject({ settled: true })
 
@@ -172,6 +173,7 @@ describe('recordEstimate — the single estimate writer', () => {
       probability: 97,
       settled: true,
       oracleSnapshot: settledPool(),
+      meanEvidenceAgeDays: null,
     })
 
     expect(logError).toHaveBeenCalledTimes(1)
@@ -189,6 +191,7 @@ describe('recordEstimate — the single estimate writer', () => {
       probability: 97,
       settled: true,
       oracleSnapshot: settledPool(),
+      meanEvidenceAgeDays: null,
     })
 
     // an origin that cannot settle never asked, so a false row is not a discrepancy
@@ -324,8 +327,6 @@ describe('Awaiting Resolution dismissal (daatan#1659)', () => {
   })
 
   it('a latched forecast stays in the queue when an unpinned write lands inside the band', async () => {
-    // The stranded-latch case: pinned at 97, later evidence publishes 70 with no pin.
-    // The level band alone said "not awaiting" and the latch vanished from the queue.
     findUnique.mockResolvedValue({ confidence: 97, claimText: 'Claim', slug: 'claim', settled: true } as never)
     await recordEstimate({
       predictionId: 'pred-1', origin: 'news-indexer', probability: 70, ciLow: 60, ciHigh: 80,
@@ -334,20 +335,19 @@ describe('Awaiting Resolution dismissal (daatan#1659)', () => {
     expect(updateData().awaitingAiResolution).toBe(true)
   })
 
-  it('reads the latch itself for an origin that does not load the previous row', async () => {
-    findUnique.mockResolvedValue({ settled: true } as never)
+  it('keeps a latched forecast in the queue on an origin that sends no alerts', async () => {
+    findUnique.mockResolvedValue({ confidence: 97, claimText: 'Claim', slug: 'claim', settled: true } as never)
     await recordEstimate({
       predictionId: 'pred-1', origin: 'clock', probability: 55,
       oracleSnapshot: { mean: 55, sources: [] },
     })
-    expect(findUnique).toHaveBeenCalledWith({ where: { id: 'pred-1' }, select: { settled: true } })
     expect(updateData().awaitingAiResolution).toBe(true)
   })
 
   it('a human dismissal still takes a latched forecast out of the queue', async () => {
     findUnique.mockResolvedValue({
-      confidence: 70, claimText: 'Claim', slug: 'claim', settled: true,
-      awaitingDismissedAt: new Date('2026-11-19T10:00:00.000Z'), awaitingDismissedConfidence: 70,
+      confidence: 97, claimText: 'Claim', slug: 'claim', settled: true,
+      awaitingDismissedAt: new Date('2026-11-19T10:00:00.000Z'), awaitingDismissedConfidence: 97,
     } as never)
     await recordEstimate({
       predictionId: 'pred-1', origin: 'news-indexer', probability: 72, ciLow: 60, ciHigh: 80,
@@ -688,6 +688,7 @@ describe('the settlement bar — a pin must be backed by its pool (#1525)', () =
       probability: 97,
       settled: true,
       oracleSnapshot: oracleSnapshot as never,
+      meanEvidenceAgeDays: null,
     })
 
   it('latches a unanimous pool, however small — 2 of 2 is the strongest evidence there is', async () => {
@@ -796,5 +797,121 @@ describe('the settlement bar — a pin must be backed by its pool (#1525)', () =
       expect.anything(),
       expect.stringContaining('settlement pin rejected'),
     )
+  })
+})
+
+describe('a latched forecast keeps its pin (daatan#2558)', () => {
+  const latched = (confidence = 97) =>
+    findUnique.mockResolvedValue({ confidence, claimText: 'Claim', slug: 'claim', settled: true } as never)
+  /** The newest latching write published `pin`; null when no snapshot records one. */
+  const pinOnRecord = (pin: number | null) =>
+    findFirst.mockImplementation((async (args: { where?: { publishCause?: string } }) =>
+      args?.where?.publishCause === 'pin' && pin !== null ? { publishedProbability: pin } : null) as never)
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: true }] as never)
+    pinOnRecord(97)
+  })
+
+  const unpinned = (over: Partial<Parameters<typeof recordEstimate>[0]> = {}) =>
+    recordEstimate({
+      predictionId: 'pred-1', origin: 'news-indexer', probability: 70, ciLow: 60, ciHigh: 80,
+      oracleSnapshot: { mean: 70, sources: [] }, meanEvidenceAgeDays: 4, ...over,
+    })
+
+  it('an unpinned pool does not move the number, and the row says what the pool read', async () => {
+    latched(97)
+    await unpinned()
+    expect(updateData()).toMatchObject({ confidence: 97 })
+    expect(updateData()).not.toHaveProperty('aiCiLow')
+    expect(snapshotData()).toMatchObject({
+      externalProbability: 70,
+      publishedProbability: 97,
+      publishCause: 'held',
+      meta: { latchHold: { pool: 70, pin: 97 } },
+    })
+    expect(notify).not.toHaveBeenCalled()
+  })
+
+  it('puts a forecast that drifted before the hold back on its pin, without the stale band', async () => {
+    latched(11)
+    pinOnRecord(3)
+    await unpinned({ probability: 11 })
+    expect(updateData()).toMatchObject({ confidence: 3, aiCiLow: null, aiCiHigh: null })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 3, publishCause: 'held' })
+  })
+
+  it('leaves the standing number when no snapshot records the pin', async () => {
+    latched(97)
+    pinOnRecord(null)
+    await unpinned()
+    expect(updateData()).toMatchObject({ confidence: 97 })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 97, publishCause: 'held' })
+  })
+
+  it('a backed pin on the other side replaces the held number and pages', async () => {
+    latched(97)
+    await recordEstimate({
+      predictionId: 'pred-1', origin: 'news-indexer', probability: 3, settled: true,
+      oracleSnapshot: { mean: 3, sources: [{ settled: true, outletName: 'a' }, { settled: true, outletName: 'b' }] },
+      meanEvidenceAgeDays: 1,
+    })
+    expect(updateData()).toMatchObject({ confidence: 3, settled: true })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 3, publishCause: 'pin' })
+    expect(vi.mocked(notifySettled)).toHaveBeenCalledTimes(1)
+  })
+
+  it('a pin the pool does not back cannot move a held number', async () => {
+    latched(97)
+    await recordEstimate({
+      predictionId: 'pred-1', origin: 'news-indexer', probability: 3, settled: true,
+      oracleSnapshot: { mean: 3, sources: [{ settled: true }, ...Array.from({ length: 40 }, () => ({ settled: false }))] },
+      meanEvidenceAgeDays: 1,
+    })
+    expect(updateData()).toMatchObject({ confidence: 97 })
+    expect(updateData()).not.toHaveProperty('settled')
+  })
+
+  it('an operator republish does not release it either', async () => {
+    latched(97)
+    await unpinned({ origin: 'republish' })
+    expect(updateData()).toMatchObject({ confidence: 97 })
+  })
+
+  it('an unlatched forecast is untouched by any of this', async () => {
+    findUnique.mockResolvedValue({ confidence: 97, claimText: 'Claim', slug: 'claim', settled: false } as never)
+    await unpinned()
+    expect(updateData()).toMatchObject({ confidence: 70, aiCiLow: 60, aiCiHigh: 80 })
+    expect(snapshotData()).toMatchObject({ publishedProbability: 70, publishCause: 'evidence' })
+  })
+})
+
+describe('only a pool aggregate may set the latch (daatan#2558)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: true }] as never)
+    findUnique.mockResolvedValue({ confidence: 64, claimText: 'Claim', slug: 'claim', settled: false } as never)
+    findFirst.mockResolvedValue(null as never)
+  })
+
+  it('a single-run fallback publishes its pin but does not latch', async () => {
+    // 12 of 15 settling: clears the share bar, as the two runs on prod did.
+    await recordEstimate({
+      predictionId: 'pred-1', origin: 'backfill', probability: 97, settled: true,
+      oracleSnapshot: settledPool(12, 15),
+    })
+    expect(updateData()).toMatchObject({ confidence: 97 })
+    expect(updateData()).not.toHaveProperty('settled')
+    expect(snapshotData()).toMatchObject({ publishedProbability: 97, publishCause: 'evidence' })
+    expect(vi.mocked(notifySettled)).not.toHaveBeenCalled()
+  })
+
+  it('the same pin from the pool aggregate latches', async () => {
+    await recordEstimate({
+      predictionId: 'pred-1', origin: 'backfill', probability: 97, settled: true,
+      oracleSnapshot: settledPool(12, 15), meanEvidenceAgeDays: null,
+    })
+    expect(updateData()).toMatchObject({ confidence: 97, settled: true })
   })
 })

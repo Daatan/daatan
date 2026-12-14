@@ -120,7 +120,19 @@ The central table (`Prediction`). Field groups:
 - **Settlement latch**: `settled`/`settledAt` — set when the Oracul reports the
   outcome as an accomplished fact (≥2 independent sources). **One-way**: only
   ever set true by the funnel; a later unsettled run does not clear it; human
-  resolution supersedes. As of PR #1020, `settled` no longer locks commitments
+  resolution supersedes. **The latch holds the published number** (daatan#2558):
+  while `settled` is true, a write that is not itself a backed pin leaves
+  `confidence` at the pin (`getHeldPinProbability`: what the newest latching write
+  published) and records the row as `publishCause = 'held'` with
+  `meta.latchHold = { pool, pin }`. The row's `externalProbability` is still the
+  pool's own number. The newest backed pin wins, so one on the other side replaces
+  the held number and sends the settled alert again. Only `clearSettledLatch`
+  releases the number: excluding pool rows and re-publishing does not. For a false
+  pin the order is exclude the rows, clear the latch, then re-publish; clearing first
+  lets the next push latch it again from the same rows. **Only a whole-pool aggregate sets the latch**: a single-run fallback
+  (`resolvePooledEstimate` outcomes `pool-unavailable` / `single-run`) publishes its
+  number but cannot latch, since a run of a dozen fresh articles clears the share bar
+  that the forecast's pool does not. As of PR #1020, `settled` no longer locks commitments
   by itself — only a passed `resolveByDatetime` or an impossibility pin (a
   `claimDeadline` that has passed and agrees with `resolveByDatetime` within
   `DEADLINE_AGREEMENT_TOLERANCE_MS`) blocks new commitments (see
@@ -139,7 +151,10 @@ The central table (`Prediction`). Field groups:
   settled latch) records the number the human saw; the flag stays false while the
   new estimate is within `AWAITING_DISMISSAL_STICKY_PTS` (5) of it, and the
   dismissal is forgotten on a larger move. The temporal clock's drift / unlatched-pin
-  alerts skip dismissed forecasts. Resolution clears both columns.
+  alerts skip dismissed forecasts. Resolution clears both columns. On a **latched**
+  forecast the number is held at its pin (daatan#2558), so it never makes that larger
+  move: a dismissal there stands until the forecast is resolved, the latch is cleared,
+  or a backed pin lands on the other side.
 - **Temporal-model metadata** (glide; retro `TEMPORAL_MODEL_PLAN.md`):
   `claimDeadline` (parsed from claim *text* — deliberately distinct from
   `resolveByDatetime`; the two diverging triggers the divergence rule),
@@ -167,9 +182,9 @@ The central table (`Prediction`). Field groups:
 - **Alert dedup timestamps**: `deadlinePassedAlertAt`, `deadlineHeadsUpAlertAt` (daatan#1854), `teffProvisionalAlertAt`,
   `divergenceAlertAt` (requote cron), `marketDivergenceAlertAt` (market-sync
   cron) — single-shot alerts re-arm by timestamp comparison, not NULL checks.
-  `settledDriftAlertAt` (daatan#1490: a latched forecast's published probability
-  has walked `SETTLED_DRIFT_PTS` away from the value its settlement pin published —
-  the requote cron flags it back into Awaiting Resolution) and
+  `settledDriftAlertAt` (daatan#1490: the newest evidence write's pool reads
+  `SETTLED_DRIFT_PTS` or more away from the pin a latched forecast is held at,
+  daatan#2558 — the requote cron flags it back into Awaiting Resolution) and
   `unlatchedPinAlertAt` (daatan#1498: the latest evidence snapshot asserts
   settlement while `settled` is false) use the `marketDivergenceAlertAt` idiom
   instead: set when the condition first holds, cleared once it stops, so a
@@ -1353,6 +1368,12 @@ the token, single-use via `acceptedAt`) and `settings` (key/value overrides of
 (daatan#2203). It is written only by `PATCH /api/user/preferences` on an explicit tag toggle or
 clear, and applied by `ForecastFeed` (every feed URL) when the URL carries no `?tags=`. Guests keep the same filter in
 `localStorage` (`daatan_feed_tags`). Unknown tags are dropped on read.
+
+**Avatars: `users.image` vs `users.avatar_url` (daatan#2556).**
+- `image` holds the sign-in provider's picture. `avatar_url` holds an uploaded avatar (`POST /api/profile/avatar`).
+- The app's Prisma client (`src/lib/prisma.ts`) returns `user.image` as `avatarUrl || image` on every read, nested relations and transactions included. Every surface therefore shows the upload: profile, OG image, JSON-LD, leaderboards, comments, forecast authors, and API responses.
+- Writes and raw SQL see the stored columns. Nothing in the app needs the provider's URL on its own.
+- Because of that extension, an interactive transaction's client is `TransactionClient` from `@/lib/prisma`, not `Prisma.TransactionClient`.
 
 ## Social & i18n
 
