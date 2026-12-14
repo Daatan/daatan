@@ -187,8 +187,8 @@
     },
     "temporal-classifier": {
       "version": "v2",
-      "hash": "9ff23cef1422658d",
-      "chars": 3055,
+      "hash": "71b6514f4b17a0f0",
+      "chars": 2604,
       "schema": "temporalClassifierSchema",
       "schema_hash": "828ef7790960178e",
       "schema_chars": 718
