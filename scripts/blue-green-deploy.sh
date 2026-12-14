@@ -316,6 +316,12 @@ fi
 # for buffers/sharp while holding the worst case inside the box.
 RESOURCE_ARGS=(--memory 2g --memory-swap 2g --memory-reservation 1g)
 
+# Avatar uploads (#2507): STORAGE_DRIVER=local writes under /data/uploads, which is a named volume
+# per environment so the files outlive the blue-green swap and a rollback. On GCE the volume sits
+# on the boot disk, which the daily snapshots cover (platform gcp/compute.tf, 7 kept).
+UPLOADS_VOLUME="daatan-uploads-${ENVIRONMENT}"
+STORAGE_ARGS=(-v "${UPLOADS_VOLUME}:/data/uploads")
+
 # Ship the app's stdout/stderr to CloudWatch Logs so it survives this script's
 # `docker rm -f` of the previous container (daatan#1788: the old container's logs
 # were deleted with it — #1725 forensics, the 2026-10-04 publish failures).
@@ -409,6 +415,8 @@ ENV_ARGS+=(-e "GOOGLE_VERTEX_PRIVATE_KEY=${GOOGLE_VERTEX_PRIVATE_KEY}")
 # Optional model overrides (#1800); empty = default (env.ts emptyStringAsUndefined).
 ENV_ARGS+=(-e "LLM_STAGE_MODELS=${LLM_STAGE_MODELS:-}")
 ENV_ARGS+=(-e "EVIDENCE_SECOND_OPINION_MODEL=${EVIDENCE_SECOND_OPINION_MODEL:-}")
+# Uploads go to the volume above (#2507). The env bundle may override it (s3/minio).
+ENV_ARGS+=(-e "STORAGE_DRIVER=${STORAGE_DRIVER:-local}")
 
 if [ "$ENVIRONMENT" = "staging" ]; then
     ENV_ARGS+=(-e "DATABASE_URL=postgresql://daatan:${POSTGRES_PASSWORD}@postgres-staging:5432/daatan_staging")
@@ -451,6 +459,7 @@ docker run -d \
     --restart unless-stopped \
     "${LOG_ARGS[@]}" \
     "${RESOURCE_ARGS[@]}" \
+    "${STORAGE_ARGS[@]}" \
     "${ENV_ARGS[@]}" \
     "$IMAGE_NAME"
 
@@ -685,6 +694,7 @@ else
             --restart unless-stopped \
             --log-opt max-size=10m --log-opt max-file=3 \
             "${RESOURCE_ARGS[@]}" \
+            "${STORAGE_ARGS[@]}" \
             "${ENV_ARGS[@]}" \
             "$OLD_IMAGE"
         docker network connect --alias $SERVICE_ALIAS "$EDGE_NETWORK" $CONTAINER

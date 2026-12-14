@@ -467,7 +467,9 @@ Update notification preferences.
 Update profile (name, username, bio, etc.).
 
 ### `POST /api/profile/avatar` — Auth
-Upload avatar image. Accepts multipart form with `file` field.
+Upload an avatar image as a multipart form with an `avatar` field (an image, at most 5 MB; nginx allows 6 MB on this path).
+- The route converts it to a 256×256 WebP, stores it through the storage driver and returns `{ avatarUrl }`.
+- On daatan.com the driver is `local` (daatan#2507), so `avatarUrl` is an absolute URL on this site, `<app URL>/api/uploads/avatars/<userId>/<hash>.webp`.
 
 ### `PATCH /api/profile/language` — Auth
 Set preferred display language.
