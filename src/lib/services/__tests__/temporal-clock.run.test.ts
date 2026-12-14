@@ -12,7 +12,8 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('@/lib/services/context', () => ({
   saveClockSnapshot: vi.fn(),
-  getSettlementPinProbability: vi.fn(),
+  getHeldPinProbability: vi.fn(),
+  getLatestPoolNumber: vi.fn(),
   latestEvidenceAssertsSettlement: vi.fn(),
 }))
 
@@ -39,7 +40,8 @@ vi.mock('@/lib/services/telegram', () => ({
 import { prisma } from '@/lib/prisma'
 import {
   saveClockSnapshot,
-  getSettlementPinProbability,
+  getHeldPinProbability,
+  getLatestPoolNumber,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
 import { recomputeFromPool, type PoolRecompute } from '@/lib/services/evidence-pool'
@@ -71,7 +73,8 @@ const divergenceAlert = vi.mocked(notifyDeadlineDivergence)
 const summaryAlert = vi.mocked(notifyRequoteSummary)
 const highConfidenceAlert = vi.mocked(notifyHighConfidence)
 const settledDriftAlert = vi.mocked(notifySettledDrift)
-const getPin = vi.mocked(getSettlementPinProbability)
+const getPin = vi.mocked(getHeldPinProbability)
+const getPool = vi.mocked(getLatestPoolNumber)
 const unlatchedPinAlert = vi.mocked(notifyUnlatchedPin)
 const assertsSettlement = vi.mocked(latestEvidenceAssertsSettlement)
 
@@ -156,6 +159,7 @@ describe('runRequote', () => {
     saveClock.mockResolvedValue(undefined)
     classify.mockResolvedValue(null)
     getPin.mockResolvedValue(null)
+    getPool.mockResolvedValue(null)
     assertsSettlement.mockResolvedValue(null)
   })
 
@@ -765,12 +769,12 @@ describe('runRequote', () => {
     })
   })
 
-  describe('settled forecasts that have drifted off their pin', () => {
+  describe('the evidence pool drifting off a held pin (#1490, #2558)', () => {
     const latched = (overrides: Record<string, unknown> = {}) => ({
       id: 'pred-settled-1',
       slug: 'settled-slug',
       claimText: 'The treaty has been signed',
-      confidence: 65,
+      confidence: 97,
       settledDriftAlertAt: null,
       ...overrides,
     })
@@ -778,6 +782,8 @@ describe('runRequote', () => {
     const runSweep = async (rows: unknown[]) => {
       findMany.mockResolvedValueOnce([]) // #1185 stuck-PENDING sweep
       findMany.mockResolvedValueOnce(rows as never) // settled-drift sweep
+      // The number is held at the pin, so the sweep reads what the pool says under it.
+      getPool.mockImplementation(async (id: string) => (rows as { id: string; pool?: number }[]).find((r) => r.id === id)?.pool ?? 65)
       return runRequote({ archetypes: [], now: NOW })
     }
 
@@ -798,7 +804,7 @@ describe('runRequote', () => {
     it('leaves a drift under the threshold alone — 97 next to 92 still tells one story', async () => {
       getPin.mockResolvedValue(97)
 
-      const summary = await runSweep([latched({ confidence: 92 })])
+      const summary = await runSweep([latched({ pool: 92 })])
 
       expect(update).not.toHaveBeenCalled()
       expect(settledDriftAlert).not.toHaveBeenCalled()
@@ -818,7 +824,7 @@ describe('runRequote', () => {
     it('re-arms once the gap closes, so a later re-crossing pages again', async () => {
       getPin.mockResolvedValue(97)
 
-      await runSweep([latched({ confidence: 95, settledDriftAlertAt: new Date('2026-05-30T00:00:00.000Z') })])
+      await runSweep([latched({ pool: 95, settledDriftAlertAt: new Date('2026-05-30T00:00:00.000Z') })])
 
       expect(update).toHaveBeenCalledWith({
         where: { id: 'pred-settled-1' },
@@ -830,7 +836,7 @@ describe('runRequote', () => {
     it('skips a forecast whose pin was never recorded in a snapshot', async () => {
       getPin.mockResolvedValue(null)
 
-      const summary = await runSweep([latched({ confidence: 20 })])
+      const summary = await runSweep([latched({ pool: 20 })])
 
       expect(update).not.toHaveBeenCalled()
       expect(settledDriftAlert).not.toHaveBeenCalled()

@@ -3,7 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import {
   saveClockSnapshot,
-  getSettlementPinProbability,
+  getHeldPinProbability,
+  getLatestPoolNumber,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
 import { recomputeFromPool } from '@/lib/services/evidence-pool'
@@ -497,6 +498,11 @@ async function alertPendingPastDeadline(now: Date, summary: RequoteSummary): Pro
  * within 0.4pp, so on this population the pin is the stale artefact and freezing the
  * number to it would publish what the evidence contradicts.
  *
+ * daatan#2558 (2026-12-14) took (3) after all, on newer numbers: since the share bar
+ * (daatan#1525) 14 of 14 latched forecasts resolved on the pin's side, while unpinned
+ * recomputes took correct pins off 97 or 3 eight times in 30 days. The published number
+ * is now held at the pin, and this sweep watches the pool under it instead.
+ *
  * Re-verification here means the queue a human actually works from: the forecast
  * goes back into Awaiting Resolution (`/api/forecasts?awaitingAiResolution`) and
  * pages once. That flag used to be recomputed on every estimate write from the
@@ -526,13 +532,16 @@ async function reverifyDriftedSettled(now: Date, summary: RequoteSummary): Promi
 
   for (const p of latched) {
     try {
-      const pin = await getSettlementPinProbability(p.id)
+      // A latched forecast is held at its pin (daatan#2558), so the published number no
+      // longer drifts. What can still walk away is the evidence pool underneath it, and
+      // that is the signal for a human to look: resolve, or clear a false latch.
+      const [pin, pool] = await Promise.all([getHeldPinProbability(p.id), getLatestPoolNumber(p.id)])
       // No snapshot carries the pin (pre-#1053 latch, or a backfilled one). Nothing
       // to compare against, and inventing a baseline from the current number would
       // define the drift away.
-      if (pin === null) continue
+      if (pin === null || pool === null) continue
 
-      const drift = Math.abs(pin - (p.confidence as number))
+      const drift = Math.abs(pin - pool)
       if (drift < SETTLED_DRIFT_PTS) {
         // Re-arm: the gap closed, so a later re-crossing pages again.
         if (p.settledDriftAlertAt !== null) {
@@ -549,7 +558,7 @@ async function reverifyDriftedSettled(now: Date, summary: RequoteSummary): Promi
         where: { id: p.id },
         data: { awaitingAiResolution: true, settledDriftAlertAt: now },
       })
-      notifySettledDrift({ id: p.id, claimText: p.claimText, slug: p.slug }, pin, p.confidence as number)
+      notifySettledDrift({ id: p.id, claimText: p.claimText, slug: p.slug }, pin, pool)
       summary.settledDriftAlerts++
     } catch (err) {
       summary.errors++

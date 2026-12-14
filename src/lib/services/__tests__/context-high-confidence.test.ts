@@ -100,6 +100,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: {
         sources: [
           { sourceName: 'wire-a', settled: true, publishedAt: '2026-10-01T10:00:00Z' },
@@ -121,6 +122,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ sourceName: 'wire-a', settled: true }, { sourceName: 'wire-b', settled: true }] },
     })
     expect(notifySettledMock).toHaveBeenCalledTimes(1)
@@ -131,6 +133,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(3),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ sourceName: 'wire-a', settled: true }, { sourceName: 'wire-b', settled: true }] },
     })
     expect(notifySettledMock).toHaveBeenCalledWith(expect.anything(), 3, expect.objectContaining({ direction: 'NO' }))
@@ -141,6 +144,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ sourceName: 'wire-a', settled: true }, { sourceName: 'wire-b', settled: true }] },
     })
     expect(notifySettledMock).not.toHaveBeenCalled()
@@ -152,6 +156,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ sourceName: 'wire-a', settled: true }, { sourceName: 'Wire-A ', settled: true }] },
     })
     expect(notifySettledMock).not.toHaveBeenCalled()
@@ -164,6 +169,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: {
         sources: [
           { outletName: 'Reuters', sourceName: 'reuters.com', settled: true },
@@ -184,6 +190,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ source: 'wire-a', settled: true }, { source: 'wire-b', settled: true }] },
     })
     expect(notifySettledMock).not.toHaveBeenCalled()
@@ -194,6 +201,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(70),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ sourceName: 'wire-a', settled: true }, { sourceName: 'wire-b', settled: true }] },
     })
     expect(notifySettledMock).not.toHaveBeenCalled()
@@ -206,6 +214,7 @@ describe('high-confidence crossing alert', () => {
     await saveNewsIndexerMatch({
       ...matchInput(97),
       settled: true,
+      meanEvidenceAgeDays: null,
       oracleSnapshot: { sources: [{ sourceName: 'wire-a', settled: true }, { sourceName: 'color', settled: null }] },
     })
     expect(notify).not.toHaveBeenCalled()
@@ -213,7 +222,7 @@ describe('high-confidence crossing alert', () => {
 
   it('a settlement pin without its snapshot does not alert (daatan#1248)', async () => {
     mockPrevious(70)
-    await saveNewsIndexerMatch({ ...matchInput(97), settled: true })
+    await saveNewsIndexerMatch({ ...matchInput(97), settled: true, meanEvidenceAgeDays: null })
     expect(notify).not.toHaveBeenCalled()
   })
 
@@ -272,6 +281,7 @@ describe('high-confidence crossing alert', () => {
       aiCiLow: 94,
       aiCiHigh: 99,
       settled: true,
+      meanEvidenceAgeDays: null,
     })
     expect(notifySettledMock).toHaveBeenCalledWith(
       expect.anything(),
@@ -302,7 +312,7 @@ describe('settled persistence', () => {
 
   it('saveNewsIndexerMatch writes settled+settledAt when settled', async () => {
     mockPrevious(70)
-    await saveNewsIndexerMatch({ ...matchInput(97), oracleSnapshot: settledPool, settled: true })
+    await saveNewsIndexerMatch({ ...matchInput(97), oracleSnapshot: settledPool, settled: true, meanEvidenceAgeDays: null })
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ settled: true, settledAt: expect.any(Date) }),
@@ -327,6 +337,7 @@ describe('settled persistence', () => {
       aiCiLow: 94,
       aiCiHigh: 99,
       settled: true,
+      meanEvidenceAgeDays: null,
     })
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -348,6 +359,7 @@ describe('settled persistence', () => {
       aiCiLow: 94,
       aiCiHigh: 99,
       settled: true,
+      meanEvidenceAgeDays: null,
       now: new Date('2026-07-04T00:00:00Z'),
     })
     expect(update).toHaveBeenCalledWith(

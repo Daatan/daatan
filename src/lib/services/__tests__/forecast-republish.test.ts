@@ -7,7 +7,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 vi.mock('@/lib/services/evidence-pool', () => ({ countUsableEvidence: vi.fn() }))
 vi.mock('@/lib/services/pooled-estimate', () => ({ resolvePooledEstimate: vi.fn() }))
-vi.mock('@/lib/services/context', () => ({ recordEstimate: vi.fn() }))
+vi.mock('@/lib/services/context', () => ({ recordEstimate: vi.fn(), getHeldPinProbability: vi.fn() }))
 vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
@@ -15,13 +15,14 @@ vi.mock('@/lib/logger', () => ({
 import { prisma } from '@/lib/prisma'
 import { countUsableEvidence } from '@/lib/services/evidence-pool'
 import { resolvePooledEstimate } from '@/lib/services/pooled-estimate'
-import { recordEstimate } from '@/lib/services/context'
+import { getHeldPinProbability, recordEstimate } from '@/lib/services/context'
 import { republishForecasts } from '../forecast-republish'
 
 const mockPredictions = vi.mocked(prisma.prediction.findMany)
 const mockCount = vi.mocked(countUsableEvidence)
 const mockResolve = vi.mocked(resolvePooledEstimate)
 const mockRecord = vi.mocked(recordEstimate)
+const mockHeldPin = vi.mocked(getHeldPinProbability)
 
 const PRED = {
   id: 'p1',
@@ -137,6 +138,24 @@ describe('republishForecasts', () => {
     const r = await republishForecasts(['p1'], false)
 
     expect(r.forecasts[0]).toMatchObject({ status: 'ok', confidenceBefore: 66, confidenceAfter: 45 })
+  })
+
+  it('reports the held pin on a latched forecast, whatever its pool says (daatan#2558)', async () => {
+    mockPredictions.mockResolvedValue([{ ...PRED, settled: true, confidence: 97 }] as never)
+    mockHeldPin.mockResolvedValue(97)
+
+    const r = await republishForecasts(['p1'], false)
+
+    expect(r.forecasts[0]).toMatchObject({ status: 'unchanged', confidenceBefore: 97, confidenceAfter: 97 })
+  })
+
+  it('reports the pin a drifted latched forecast goes back to', async () => {
+    mockPredictions.mockResolvedValue([{ ...PRED, settled: true, confidence: 11 }] as never)
+    mockHeldPin.mockResolvedValue(3)
+
+    const r = await republishForecasts(['p1'], false)
+
+    expect(r.forecasts[0]).toMatchObject({ status: 'ok', confidenceBefore: 11, confidenceAfter: 3 })
   })
 
   it('reports a re-publish that reproduces the published number as unchanged — and still writes it', async () => {
