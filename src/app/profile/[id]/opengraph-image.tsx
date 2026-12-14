@@ -1,6 +1,7 @@
 import { ImageResponse } from 'next/og'
 import { prisma } from '@/lib/prisma'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
+import { ogAvatarSrc } from '@/lib/og-avatar'
 
 
 export const alt = 'DAATAN User Profile'
@@ -29,6 +30,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
   if (!user) return new Response('Not Found', { status: 404 })
 
   const initial = (user.name ?? '?').charAt(0).toUpperCase()
+  const avatarSrc = user.image ? await ogAvatarSrc(user.image) : null
 
   return new ImageResponse(
     (
@@ -53,9 +55,9 @@ export default async function Image({ params }: { params: Promise<{ id: string }
         {/* Profile row */}
         <div style={{ display: 'flex', alignItems: 'center', flex: 1 }}>
           {/* Avatar */}
-          {user.image ? (
+          {avatarSrc ? (
             <img
-              src={user.image}
+              src={avatarSrc}
               style={{ width: '160px', height: '160px', borderRadius: '50%', marginRight: '48px', border: '4px solid #1C3A5A' }}
               alt=""
             />

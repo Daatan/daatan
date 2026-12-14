@@ -1,5 +1,5 @@
 import type { Prisma } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 import { calculateEloUpdates, replayEloHistory } from '@/lib/services/elo'
 import { glicko2Update, replayGlicko2History } from '@/lib/services/expertise'
 import { replayPunditEloHistory, replayPunditGlickoHistory } from '@/lib/services/pundit-rating'
@@ -97,7 +97,7 @@ export type TagRatingPreState =
 // Returns the pre-update state of every row it writes, for the resolution snapshot
 // (daatan#2077), taken from the same read the update is computed from.
 export async function updateTagRatingsInTx(
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   tags: { id: string }[],
   commitments: CommitmentResult[],
 ): Promise<TagRatingPreState[]> {

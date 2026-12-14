@@ -5,6 +5,7 @@
  * required, and fires the embedding job. Throws on stake-transaction failure so
  * the caller can log and bail.
  */
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { embedAndStoreForecast } from '@/lib/services/embedding'
@@ -19,7 +20,7 @@ import { type BotWithUser, randomInt } from './shared'
 
 const log = createLogger('bot-stake')
 
-type PredictionCreateData = Parameters<typeof prisma.prediction.create>[0]['data']
+type PredictionCreateData = Prisma.PredictionCreateArgs['data']
 
 /**
  * Create + publish a bot forecast, staking when approval isn't required.

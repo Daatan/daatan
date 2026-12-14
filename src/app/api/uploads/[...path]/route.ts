@@ -2,9 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { promises as fs } from 'fs'
 import path from 'path'
 import { env } from '@/env'
-
-
-const DEFAULT_LOCAL_PATH = '/data/uploads'
+import { localUploadPath } from '@/lib/services/storage'
 
 const MIME_BY_EXT: Record<string, string> = {
   '.webp': 'image/webp',
@@ -27,12 +25,11 @@ export async function GET(
     return new NextResponse('Not found', { status: 404 })
   }
 
-  const base = path.resolve(/*turbopackIgnore: true*/ env.STORAGE_LOCAL_PATH || DEFAULT_LOCAL_PATH)
   const { path: segments } = await params
-  const resolved = path.resolve(base, ...segments)
+  const resolved = localUploadPath(segments)
 
-  // Guard against path traversal — the resolved path must stay under base.
-  if (resolved !== base && !resolved.startsWith(base + path.sep)) {
+  // Guard against path traversal — the resolved path must stay under the uploads directory.
+  if (!resolved) {
     return new NextResponse('Forbidden', { status: 403 })
   }
 

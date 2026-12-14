@@ -442,7 +442,7 @@ Not wired up in this change.
 - **Where the files go:** `blue-green-deploy.sh` sets `STORAGE_DRIVER=local` (an env bundle may override it). It mounts the named volume `daatan-uploads-<environment>` at `/data/uploads` in the new container and in the rollback container.
 - **How they are served:** `/api/uploads/[...path]` serves them.
   - The stored `avatarUrl` is an absolute URL on this site, so surfaces that need one can use it as is. `toAvatarSrc` turns it back into a path for `next/image`, so neither `images.remotePatterns` nor the CSP (`img-src 'self'`) needs another host.
-  - Only the user's own sidebar, through the session, and the edit form show `avatarUrl`. Public surfaces still read the Google `image` (daatan#2556).
+  - Every surface shows the upload: the Prisma client returns `user.image` as `avatarUrl || image` (daatan#2556, `docs/DATABASE.md`).
 - **Ownership:** the image creates `/data/uploads` owned by `nodejs`. Docker seeds a new named volume from it, so the first deploy needs no step on the VM.
 - **Upload size:** nginx allows 6 MB on `/api/profile/avatar`, above the route's 5 MB limit. The default is 1 MB.
 - **Backup:** the volume lives on the VM's boot disk, so the daily disk snapshots cover it (platform `gcp/compute.tf`, 7 kept).

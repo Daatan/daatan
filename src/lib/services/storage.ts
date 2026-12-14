@@ -84,6 +84,16 @@ class LocalStorageDriver implements StorageDriver {
 }
 
 /**
+ * Absolute path of an object the local driver wrote, from its key's path segments, or null when
+ * the segments would leave the uploads directory.
+ */
+export function localUploadPath(segments: string[]): string | null {
+  const base = path.resolve(/*turbopackIgnore: true*/ env.STORAGE_LOCAL_PATH || DEFAULT_LOCAL_PATH)
+  const resolved = path.resolve(base, ...segments)
+  return resolved === base || resolved.startsWith(base + path.sep) ? resolved : null
+}
+
+/**
  * Return the configured storage driver. Defaults to S3 (preserving SaaS
  * behavior) — note an unset STORAGE_DRIVER falls through to the `default` case,
  * which matters in tests where SKIP_ENV_VALIDATION bypasses the zod default.
