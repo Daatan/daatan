@@ -113,6 +113,10 @@ COPY --from=builder --chown=nodejs:nodejs /app/node_modules/pg-types ./node_modu
 # Verify @prisma/adapter-pg and its deps are present (fails build if missing)
 RUN node -e "require('./node_modules/@prisma/adapter-pg')" && echo "Prisma adapter OK"
 
+# Local uploads (STORAGE_DRIVER=local, #2507). The deploy mounts a named volume here; Docker seeds
+# a new, empty named volume from the image's directory, ownership included, so nodejs can write.
+RUN mkdir -p /data/uploads && chown nodejs:nodejs /data/uploads
+
 USER nodejs
 
 EXPOSE 3000

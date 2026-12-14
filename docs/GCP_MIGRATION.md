@@ -438,8 +438,14 @@ backups, can keep working without long-lived keys during the move:
 
 Not wired up in this change.
 
-**Uploads today.** `UPLOADS_BUCKET_NAME` is not in `blue-green-deploy.sh`'s `ENV_ARGS` or
-the compose env, so the S3 driver has no bucket name in the running container and an
-avatar upload fails with `Uploads bucket is not configured`. The driver no longer derives
-a name from `AWS_ACCOUNT_ID`: the AWS uploads buckets it pointed at held no objects and
-are removed (Daatan/platform#76).
+**Uploads (avatars).** Since daatan#2507 the app uses the `local` storage driver.
+- **Where the files go:** `blue-green-deploy.sh` sets `STORAGE_DRIVER=local` (an env bundle may override it). It mounts the named volume `daatan-uploads-<environment>` at `/data/uploads` in the new container and in the rollback container.
+- **How they are served:** `/api/uploads/[...path]` serves them.
+  - The stored `avatarUrl` is an absolute URL on this site, so surfaces that need one can use it as is. `toAvatarSrc` turns it back into a path for `next/image`, so neither `images.remotePatterns` nor the CSP (`img-src 'self'`) needs another host.
+  - Only the user's own sidebar, through the session, and the edit form show `avatarUrl`. Public surfaces still read the Google `image` (daatan#2556).
+- **Ownership:** the image creates `/data/uploads` owned by `nodejs`. Docker seeds a new named volume from it, so the first deploy needs no step on the VM.
+- **Upload size:** nginx allows 6 MB on `/api/profile/avatar`, above the route's 5 MB limit. The default is 1 MB.
+- **Backup:** the volume lives on the VM's boot disk, so the daily disk snapshots cover it (platform `gcp/compute.tf`, 7 kept).
+- **Moving to another host:** copy the volume's directory. `docker volume inspect daatan-uploads-production` shows where it is on disk.
+
+Before this, the S3 driver had no bucket name in the container, and every upload failed with `Uploads bucket is not configured`. The AWS uploads buckets never held an object and are removed (Daatan/platform#76).
