@@ -14,6 +14,11 @@ Rules:
    - "arrival"  — the claim is true only if an event HAPPENS by the deadline
    - "survival" — the claim is true if the event does NOT happen / a state persists
    - "none"     — no temporal direction (definitional, retrospective, unclear)
+   Decide by meaning, not wording. A claim that a present state will END is
+   arrival even when it is worded with a negation: "X will no longer be
+   president by D", "X will not be the prime minister by D", "all conflicts
+   will cease by D". Survival is only for a claim that comes true if nothing
+   happens: "X will not die by D", "X will remain in office until D".
 4. archetype:
    - "diffuse"   — the event could occur on ANY day in the window (resignation,
                    ceasefire, invasion, filing, announcement)

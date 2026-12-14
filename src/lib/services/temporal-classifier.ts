@@ -10,7 +10,7 @@ import { forStage } from '@/lib/llm/stageModels'
 const log = createLogger('temporal-classifier')
 
 /** Bump whenever the prompt text materially changes, in the same change. */
-export const CLASSIFIER_VERSION = 'v1'
+export const CLASSIFIER_VERSION = 'v2'
 
 const CLASSIFY_TIMEOUT_MS = 15_000
 
