@@ -113,6 +113,8 @@ describe('checkEvidenceSecondOpinion — detector 1 candidate window (Gate-0 fix
     expect(oracleMock).toHaveBeenCalledTimes(1)
     expect(oracleMock.mock.calls[0][1]).toMatchObject({
       articles: [expect.objectContaining({ url: inWindow.url })],
+      // daatan#2542: the stronger model needs longer than the default 40 s wait.
+      timeoutMs: 100_000,
     })
   })
 
