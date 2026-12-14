@@ -48,8 +48,9 @@ export const POST = withAuth(async (request: NextRequest, user) => {
       contentType: 'image/webp',
       cacheControl: 'public, max-age=31536000', // 1 year cache
     })
-    // The local driver returns a path. The profile OG image and JSON-LD need an absolute URL, and
-    // toAvatarSrc serves this site's own URLs by path again (#2301, #2362).
+    // The local driver returns a path. Store an absolute URL on this site, as for the Daatan
+    // account's avatar (#2301), so surfaces that need one (OG image, JSON-LD; #2556) can use it as
+    // is; toAvatarSrc serves this site's own URLs by path again (#2362).
     const avatarUrl = stored.startsWith('/') ? `${getAppUrl()}${stored}` : stored
 
     // Update database

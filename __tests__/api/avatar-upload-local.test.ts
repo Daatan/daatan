@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
 // The local storage driver (#2507) returns a path; the route stores it as an absolute URL on this
-// site, which the profile OG image and JSON-LD need and toAvatarSrc turns back into a path.
+// site (as for the Daatan account's avatar, #2301), which toAvatarSrc turns back into a path.
 const { mockAuth, mockPrisma, mockPutObject } = vi.hoisted(() => ({
   mockAuth: vi.fn(),
   mockPrisma: { user: { update: vi.fn() } },
