@@ -559,11 +559,20 @@ Rules:
    ("by March", "this year", "before the election"), as an ISO date (YYYY-MM-DD).
    If the text names no deadline, null. Do NOT copy the platform resolution date —
    they legitimately differ (e.g. a claim says "in 2025" but resolveBy is 2027).
-3. direction:
-   - "arrival"  — the claim is true only if an event HAPPENS by the deadline
-   - "survival" — the claim is true if the event does NOT happen / a state persists
+3. direction: decide by which outcome needs an event, never by the wording. Ask:
+   if nothing changes between today and the deadline, how does the claim resolve?
+   - "arrival"  — it resolves NO: the claim is true only if an event HAPPENS or
+                  the present state CHANGES by the deadline. A negation does not
+                  make a claim survival: "X will no longer be president by D",
+                  "X will not be the prime minister by D" and "all conflicts
+                  will cease by D" each need a change, so each is arrival.
+   - "survival" — it resolves YES: the claim is true if the event does NOT happen
+                  or the present state persists ("X will not die by D", "X will
+                  remain in office until D", "no ceasefire by D").
    - "none"     — no temporal direction (definitional, retrospective, unclear)
-4. archetype:
+4. archetype: classify the event that decides the claim. For a survival claim
+   that is the event that would END the state (a withdrawal, a resignation, a
+   repeal), so "X will remain in office until D" is diffuse, not none.
    - "diffuse"   — the event could occur on ANY day in the window (resignation,
                    ceasefire, invasion, filing, announcement)
    - "scheduled" — the outcome is determined at a KNOWN moment (election, court
