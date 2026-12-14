@@ -1,7 +1,7 @@
 import { prisma } from '@/lib/prisma'
 import { countUsableEvidence } from '@/lib/services/evidence-pool'
 import { resolvePooledEstimate } from '@/lib/services/pooled-estimate'
-import { recordEstimate } from '@/lib/services/context'
+import { getHeldPinProbability, recordEstimate } from '@/lib/services/context'
 import { isGlideCandidate, quotePoolWrite } from '@/lib/services/evidence-glide'
 import { stanceToPercent, stanceStdToPercent } from '@/lib/services/oracle-snapshot'
 import { createLogger } from '@/lib/logger'
@@ -150,8 +150,11 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
       const ciHigh = stanceToPercent(resolved.ciHigh)
       // An open-ended forecast publishes its pool glided by the pool's evidence age
       // (daatan#2525): report the number the page would show, as recordEstimate decides it.
-      const published =
-        isGlideCandidate(p) && resolved.meanEvidenceAgeDays !== undefined && !resolved.settled
+      // A latched forecast keeps its pin whatever the pool says (daatan#2558): a re-publish
+      // does not release it, only clearing the latch does.
+      const published = p.settled
+        ? ((await getHeldPinProbability(p.id)) ?? p.confidence)
+        : isGlideCandidate(p) && resolved.meanEvidenceAgeDays !== undefined && !resolved.settled
           ? quotePoolWrite(p, probability, resolved.meanEvidenceAgeDays, new Date()).published
           : probability
       base.confidenceAfter = published
