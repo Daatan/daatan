@@ -245,6 +245,25 @@ describe('auth.ts NextAuth callbacks', () => {
       expect(result.role).toBe('USER')
     })
 
+    it('refreshes a fresh cache when the client calls update() (avatar upload, #2556)', async () => {
+      mockUserFindUnique.mockResolvedValue({
+        role: 'USER', username: 'u', name: 'U', image: '/new.webp', avatarUrl: '/new.webp', rs: 1,
+      })
+      const { jwt } = await loadAuthCallbacks()
+
+      const result = await jwt({
+        token: { sub: 'u1', cachedAt: Date.now(), role: 'USER', picture: '/old.png' },
+        user: undefined,
+        trigger: 'update',
+        session: { user: { image: 'https://evil.example/x.png' } },
+        account: null,
+        profile: undefined,
+      })
+
+      expect(mockUserFindUnique).toHaveBeenCalled()
+      expect(result.picture).toBe('/new.webp')
+    })
+
     it('refreshes when the cache is stale even without a fresh sign-in', async () => {
       mockUserFindUnique.mockResolvedValue({
         role: 'ADMIN', username: 'a', name: 'A', image: null, avatarUrl: null, rs: 1,

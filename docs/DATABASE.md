@@ -1354,6 +1354,12 @@ the token, single-use via `acceptedAt`) and `settings` (key/value overrides of
 clear, and applied by `ForecastFeed` (every feed URL) when the URL carries no `?tags=`. Guests keep the same filter in
 `localStorage` (`daatan_feed_tags`). Unknown tags are dropped on read.
 
+**Avatars: `users.image` vs `users.avatar_url` (daatan#2556).**
+- `image` holds the sign-in provider's picture. `avatar_url` holds an uploaded avatar (`POST /api/profile/avatar`).
+- The app's Prisma client (`src/lib/prisma.ts`) returns `user.image` as `avatarUrl || image` on every read, nested relations and transactions included. Every surface therefore shows the upload: profile, OG image, JSON-LD, leaderboards, comments, forecast authors, and API responses.
+- Writes and raw SQL see the stored columns. Nothing in the app needs the provider's URL on its own.
+- Because of that extension, an interactive transaction's client is `TransactionClient` from `@/lib/prisma`, not `Prisma.TransactionClient`.
+
 ## Social & i18n
 
 `comments` (threaded via `parentId`, soft-deleted via `deletedAt`),

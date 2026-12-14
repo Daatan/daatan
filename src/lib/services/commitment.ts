@@ -1,4 +1,4 @@
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 import type { Prisma, PredictionOption, PredictionStatus } from '@prisma/client'
 import { notifyNewCommitment } from '@/lib/services/telegram'
 import { notifyForecastOwner } from '@/lib/services/daatan-author'
@@ -146,7 +146,7 @@ const commitmentInclude = {
 type CommitmentRow = Prisma.CommitmentGetPayload<{ include: typeof commitmentInclude }>
 
 const writeCommitmentInTx = async (
-  tx: Prisma.TransactionClient,
+  tx: TransactionClient,
   predictionId: string,
   prediction: CommitmentPrediction & { confidence: number | null },
   user: { id: string; rs: number },
@@ -294,7 +294,7 @@ export const emitCreateCommitmentSideEffects = (
 }
 
 export type CreateCommitmentOptions = {
-  tx?: Prisma.TransactionClient
+  tx?: TransactionClient
   /** Only a forecast this visitor may view (`forecast-visibility.ts`); any other is a 404, the same as an unknown id. */
   visibleTo?: VisitorContext
 }

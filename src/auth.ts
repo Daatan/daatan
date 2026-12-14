@@ -136,7 +136,9 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
       }
 
-      if ((isSignIn || stale) && token.sub) {
+      // `update()` from the client (after an avatar upload, #2556) re-reads the row now instead of
+      // waiting out the TTL. Its payload is ignored: everything below comes from the database.
+      if ((isSignIn || stale || trigger === 'update') && token.sub) {
         try {
           const dbUser = await prisma.user.findUnique({
             where: { id: token.sub },
