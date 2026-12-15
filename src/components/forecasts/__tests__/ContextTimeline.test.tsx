@@ -391,6 +391,36 @@ describe('ContextTimeline', () => {
     expect(screen.getByRole('link', { name: 'RFE/RL' })).toHaveAttribute('href', '/sources/rferl.org')
   })
 
+  it('labels a write that kept the pin as held, not as the time adjustment, and badges it settled (daatan#2558)', async () => {
+    mockFetch.mockResolvedValue({
+      ok: true,
+      json: () => Promise.resolve({
+        currentContext: 'Held context',
+        contextUpdatedAt: '2026-12-15T11:06:00Z',
+        snapshots: [
+          {
+            id: 's1',
+            summary: 'Held context',
+            sources: [],
+            createdAt: '2026-12-15T11:06:00Z',
+            externalProbability: 12,
+            publishedProbability: 3,
+            meta: { latchHold: { pool: 12, pin: 3 } },
+            externalReasoning: 'TruthMachine Oracle (calibrated multi-source estimate)',
+            oracleSnapshot: { mean: 12, std: 5, ciLow: 6, ciHigh: 20, articlesUsed: 2169, settled: false, sources: [] },
+          },
+        ],
+      }),
+    })
+
+    renderWithIntl(<ContextTimeline predictionId="p1" canAnalyze={false} commitmentsOpen={true} />)
+
+    const line = await screen.findByTestId('published-after-time')
+    expect(line).toHaveTextContent('Shown on the page: 3%, held at the settlement pin')
+    expect(line).not.toHaveTextContent('time left')
+    expect(screen.getByText(enMessages.context.settledBadge)).toBeInTheDocument()
+  })
+
   it('daatan#1718: hides the settled-pin note (but keeps the badge) while the forecast is still open to commitments', async () => {
     mockFetch.mockResolvedValue({
       ok: true,

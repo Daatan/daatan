@@ -31,6 +31,7 @@ import CommentThread, { type Comment } from '@/components/comments/CommentThread
 import ConfidenceSlider from '@/components/forecasts/ConfidenceSlider'
 import Speedometer from '@/components/forecasts/Speedometer'
 import ContextTimeline, { toAiEstimate, type AiEstimate, type Snapshot as ContextSnapshot } from '@/components/forecasts/ContextTimeline'
+import { isLatchHold } from '@/components/forecasts/latch-hold'
 import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks'
 import { RoleBadge } from '@/components/RoleBadge'
 import { UserLink } from '@/components/UserLink'
@@ -610,7 +611,9 @@ export default function ForecastDetailClient({
           // Same freshness rule as aiAbstained — an in-page analyze run's
           // aiEstimate overrides the server-prefetched latest snapshot.
           const latestOracul = initialContextSnapshots?.[0]?.oracleSnapshot ?? null
-          const aiSettled = !aiAbstained && (aiEstimate ? !!aiEstimate.settled : !!latestOracul?.settled)
+          const aiSettled = !aiAbstained && (aiEstimate
+            ? !!aiEstimate.settled
+            : !!latestOracul?.settled || isLatchHold(initialContextSnapshots?.[0]?.meta))
           const settlers = aiSettled ? settlingSources(latestOracul) : []
           // daatan#1718 — gates the settled-pin banner below
           const commitmentsOpen = prediction.status === 'ACTIVE' && !commitmentsLocked

@@ -141,6 +141,21 @@ describe('ForecastDetailClient — Oracul settlement-pin indicator (#1250, narro
     expect(notice).toHaveTextContent(enMessages.forecast.settledPinNotice)
   })
 
+  it('renders the pin notice on a write that kept the pin, though that pool is unpinned (daatan#2558)', async () => {
+    const closed = makePrediction({ resolveByDatetime: '2020-01-01T00:00:00.000Z', confidence: 3, settled: true })
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => closed })
+    await act(async () => {
+      render(wrap(
+        <ForecastDetailClient
+          initialData={closed as never}
+          initialContextSnapshots={makeSnapshots(false, { externalProbability: 12, publishedProbability: 3, meta: { latchHold: { pool: 12, pin: 3 } } })}
+        />,
+      ))
+    })
+
+    expect(screen.getByTestId('settled-pin-notice')).toHaveTextContent(enMessages.forecast.settledPinNotice)
+  })
+
   it('renders no notice when the latest snapshot is not settled', async () => {
     await act(async () => {
       render(wrap(
