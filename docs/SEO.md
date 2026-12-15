@@ -46,7 +46,12 @@ so add bots to the regex there rather than restating the list. Check with
 Payload: `initialContextSnapshots` is projected through `slimContextSnapshots`
 (`src/lib/slim-context-snapshots.ts`) before it reaches the client — the stored `oracleSnapshot`
 carries every source's `claimsDetail` shadow layer, which was ~1.4 MB of the 1.6 MB forecast page
-(daatan#1871). If a client component starts reading another `oracleSnapshot` field, add it there.
+(daatan#1871). Since daatan#2453 the page gets only what it draws: the newest snapshot with its
+settling sources, and each older one as a line of "previous updates" (no `meta`, reasoning or
+`oracleSnapshot`). The sources panel's roster goes through `toPanelSources`
+(`src/lib/panel-sources.ts`). If a client component starts reading another field, add it there: an
+in-page refresh gets the fuller API rows, so a missing field shows up only on first load.
+`GET /api/forecasts/[id]/context` is not affected.
 
 Both forecast routes (`/forecasts/[id]` and `/[locale]/forecasts/[id]`) load the forecast and every
 `ForecastDetailClient` prop through `src/app/forecasts/[id]/_forecast/detail-data.ts`. Only the

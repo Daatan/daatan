@@ -41,7 +41,7 @@ import { BotApprovalSection } from './_forecast/BotApprovalSection'
 import { SimilarForecasts } from './_forecast/SimilarForecasts'
 import { CommitmentsHistory } from './_forecast/CommitmentsHistory'
 import { ContributingSources } from '@/components/forecasts/ContributingSources'
-import type { ContributingSource } from '@/lib/services/forecast-sources'
+import type { PanelSource } from '@/lib/panel-sources'
 import { ExternalMarketLinkAdmin } from './_forecast/ExternalMarketLinkAdmin'
 import { MarketDeadlineNote } from './_forecast/MarketDeadlineNote'
 import { EstimateLegend, type AiLegendState } from './_forecast/EstimateLegend'
@@ -91,7 +91,7 @@ export default function ForecastDetailClient({
   initialContextSnapshots?: ContextSnapshot[]
   /** Chart series incl. kind='clock' glide requotes (the event timeline above excludes them). */
   initialProbabilityHistory?: { id: string; createdAt: string; externalProbability: number | null; kind: string }[]
-  initialContributingSources?: ContributingSource[]
+  initialContributingSources?: PanelSource[]
   /** Latest probability-update timestamp (server-computed, daatan#1295) — drives the
    *  visible question/answer copy's "as of" date and the FAQPage dateModified. */
   lastUpdatedISO?: string | null
