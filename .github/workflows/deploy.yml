@@ -1,10 +1,9 @@
 name: CI/CD Pipeline
 
 env:
-  # Google Cloud (Daatan/platform#71). The image jobs push each build to Artifact Registry as
-  # well as ECR: one build, one manifest, so the digest is the same in both registries and a
-  # GCE deploy runs exactly the bytes a v* tag later ships. The Workload Identity provider
-  # admits this repository only from refs/heads/main and refs/tags/v*.
+  # Google Cloud (Daatan/platform#71). The image jobs push each build to Artifact Registry once,
+  # and every deploy goes by digest, so staging runs exactly the bytes a v* tag later ships. The
+  # Workload Identity provider admits this repository only from refs/heads/main and refs/tags/v*.
   AR_REPO: europe-west3-docker.pkg.dev/daatan/daatan
   WIF_PROVIDER: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
   WIF_SERVICE_ACCOUNT: gha-deploy@daatan.iam.gserviceaccount.com
@@ -261,7 +260,7 @@ jobs:
           echo "version=$APP_VER" >> $GITHUB_OUTPUT
           echo "Using NEXT_PUBLIC_APP_VERSION=$APP_VER"
 
-  # Build and push the app image to ECR (skip on PRs to save ECR storage).
+  # Build and push the app image to Artifact Registry (not on PRs: nothing would deploy it).
   # Split from the migrations build below (daatan#1393) into its own job so
   # the two ~5min Docker builds run concurrently instead of back-to-back
   # (~10-11min sequential, daatan#1315). This is the only one of the pair
@@ -269,13 +268,13 @@ jobs:
   # can race/corrupt it, so build-migrations-image stays cache-from-only.
   # Images are built once per commit, on main (or a staging dispatch). A `v*` tag
   # never rebuilds: resolve-release promotes the digest this build pushed, after
-  # its staging deploy succeeded (daatan#1954 — tag rebuilds overwrote
-  # staging-latest and raced the main deploy, 3/3 times on 2026-10-18).
+  # its staging deploy succeeded (daatan#1954 — tag rebuilds overwrote the
+  # staging tag and raced the main deploy, 3/3 times on 2026-10-18).
   # Both image builds run in parallel with the tests rather than after `build`
   # (~110 s off every main deploy, daatan#1992), so they push only the
   # `sha-<short>` tags: an image whose tests failed must never carry a
-  # deployable name. deploy-staging adds X.Y.Z / staging-latest once `build`
-  # (the test gate) has passed.
+  # deployable name. deploy-staging adds X.Y.Z once `build` (the test gate) has
+  # passed.
   build-app-image:
     name: Build & Push App Image
     if: |
@@ -300,22 +299,12 @@ jobs:
         id: version
         run: echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
-
       # cleanup: false — the post-job "Removing builder" step cost 28 s here
       # (11 s on migrations) and buys nothing on an ephemeral runner (daatan#2001).
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: false
-
-      - name: Login to Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - name: Authenticate to Google Cloud
         # Writes gha-creds-*.json into the workspace; .dockerignore keeps it out of the image.
@@ -335,12 +324,11 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: |
-            ${{ steps.login-ecr.outputs.registry }}/daatan-app
             ${{ env.AR_REPO }}/daatan-app
           tags: |
             type=sha,format=short
 
-      - name: Build and push to ECR and Artifact Registry
+      - name: Build and push to Artifact Registry
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
@@ -357,15 +345,15 @@ jobs:
             NEXTAUTH_URL=https://daatan.com
             NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
 
-      - name: Confirm Artifact Registry holds the same digest
+      - name: Confirm Artifact Registry holds the digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           gcloud artifacts docker images describe "$AR_REPO/daatan-app@$DIGEST" --format='value(image_summary.digest)' >/dev/null ||
             { echo "::error::$AR_REPO/daatan-app@$DIGEST is not in Artifact Registry"; exit 1; }
-          echo "✅ daatan-app@$DIGEST is in ECR and Artifact Registry"
+          echo "✅ daatan-app@$DIGEST is in Artifact Registry"
 
-  # Build and push the migrations image to ECR, in parallel with
+  # Build and push the migrations image, in parallel with
   # build-app-image above. Read-only on the shared BuildKit cache
   # (cache-from only, no cache-to) — see the comment on build-app-image
   # for why only one side of this pair may write it.
@@ -394,20 +382,10 @@ jobs:
         id: version
         run: echo "version=$(jq -r .version package.json)" >> "$GITHUB_OUTPUT"
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
-
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         with:
           cleanup: false  # see build-app-image
-
-      - name: Login to Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@4e2d8e39d7a39068ab482ed3757ebcfbe06f5e47 # v2.2.1
 
       - name: Authenticate to Google Cloud
         # Writes gha-creds-*.json into the workspace; .dockerignore keeps it out of the image.
@@ -426,16 +404,14 @@ jobs:
         id: sha
         run: echo "short=${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
 
-      - name: Build and push migrations image to ECR and Artifact Registry
+      - name: Build and push migrations image to Artifact Registry
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           push: true
           target: migrations
-          tags: |
-            ${{ steps.login-ecr.outputs.registry }}/daatan-app:sha-${{ steps.sha.outputs.short }}-migrations
-            ${{ env.AR_REPO }}/daatan-migrations:sha-${{ steps.sha.outputs.short }}
+          tags: ${{ env.AR_REPO }}/daatan-migrations:sha-${{ steps.sha.outputs.short }}
           cache-from: type=gha
           build-args: |
             NEXT_PUBLIC_APP_VERSION=${{ steps.version.outputs.version }}
@@ -444,13 +420,13 @@ jobs:
             NEXTAUTH_URL=https://daatan.com
             NEXT_PUBLIC_VAPID_PUBLIC_KEY=${{ secrets.NEXT_PUBLIC_VAPID_PUBLIC_KEY }}
 
-      - name: Confirm Artifact Registry holds the same digest
+      - name: Confirm Artifact Registry holds the digest
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           gcloud artifacts docker images describe "$AR_REPO/daatan-migrations@$DIGEST" --format='value(image_summary.digest)' >/dev/null ||
             { echo "::error::$AR_REPO/daatan-migrations@$DIGEST is not in Artifact Registry"; exit 1; }
-          echo "✅ daatan-migrations@$DIGEST is in ECR and Artifact Registry"
+          echo "✅ daatan-migrations@$DIGEST is in Artifact Registry"
 
   # Integration tests (runs on all pushes and PRs, in parallel with build)
   integration:
@@ -508,42 +484,6 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
-
-      - name: Tag the tested images (X.Y.Z, staging-latest)
-        # The image jobs push only sha-<short> (they don't wait for the tests);
-        # this job runs only after `build` passed, so the deployable names go on
-        # here. Nothing deploys from ECR any more; the push and these tags go in #2570.
-        # Same manifest, new tag — --image-digest makes ECR refuse anything that
-        # isn't byte-identical.
-        if: github.ref == 'refs/heads/main'
-        env:
-          VERSION: ${{ needs.build.outputs.app_version }}
-          APP: ${{ needs.build-app-image.outputs.digest }}
-          MIG: ${{ needs.build-migrations-image.outputs.digest }}
-        run: |
-          retag() {
-            aws ecr batch-get-image --repository-name daatan-app --image-ids "imageDigest=$1" \
-              --accepted-media-types application/vnd.oci.image.index.v1+json application/vnd.docker.distribution.manifest.list.v2+json \
-                application/vnd.oci.image.manifest.v1+json application/vnd.docker.distribution.manifest.v2+json \
-              --output json > "$RUNNER_TEMP/img.json"
-            if ! aws ecr put-image --repository-name daatan-app --image-tag "$2" --image-digest "$1" \
-                --image-manifest "$(jq -r '.images[0].imageManifest' "$RUNNER_TEMP/img.json")" \
-                --image-manifest-media-type "$(jq -r '.images[0].imageManifestMediaType' "$RUNNER_TEMP/img.json")" \
-                > /dev/null 2> "$RUNNER_TEMP/err"; then
-              grep -q ImageAlreadyExistsException "$RUNNER_TEMP/err" || { cat "$RUNNER_TEMP/err"; return 1; }
-            fi
-            echo "daatan-app:$2 → $1"
-          }
-          retag "$APP" "$VERSION"
-          retag "$APP" staging-latest
-          retag "$MIG" "$VERSION-migrations"
-          retag "$MIG" staging-latest-migrations
-
       - name: Get source branch
         id: source_branch
         run: |
@@ -552,9 +492,8 @@ jobs:
           echo "name=${SOURCE:-main}" >> $GITHUB_OUTPUT
 
       # Staging runs on the GCE VM (Daatan/platform#71). The images are the ones build-app-image
-      # and build-migrations-image pushed to ECR and Artifact Registry in one push, so this deploys
-      # the exact digest a v* tag of this commit later ships (daatan#1954). The deploy verifies
-      # itself on the VM (hostnames pinned to 127.0.0.1 there), so it does not depend on where
+      # and build-migrations-image pushed to Artifact Registry, so this deploys the exact digest a
+      # v* tag of this commit later ships (daatan#1954). The deploy verifies itself on the VM (hostnames pinned to 127.0.0.1 there), so it does not depend on where
       # public DNS points. The VM stays on until its nightly 03:00 UTC stop.
       - name: Authenticate to Google Cloud
         uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
@@ -566,9 +505,10 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Tag the tested images in Artifact Registry (X.Y.Z)
-        # The same gate as the ECR X.Y.Z above: only a commit that passed `build` carries a version
-        # tag, and the GCE production deploy refuses an image without one (platform#83 item 1). In
-        # Artifact Registry the migrations image is its own package, so its tag is plain X.Y.Z.
+        # The image jobs push only sha-<short> (they don't wait for the tests); this job runs only
+        # after `build` passed. So only a commit that passed the tests carries a version tag, and
+        # the GCE production deploy refuses an image without one (platform#83 item 1). The
+        # migrations image is its own package, so its tag is plain X.Y.Z.
         # `gcloud artifacts docker tags add` would move an existing tag without a word, so an
         # existing tag must already point at this digest. No release-* tag: the repository has no
         # cleanup policy, so nothing expires yet (platform#83 item 2).

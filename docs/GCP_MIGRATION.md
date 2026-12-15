@@ -16,9 +16,8 @@ Engine VM, how production does, and every place the app and its CI still depend 
 **Every merge to `main` deploys staging here.** `deploy.yml`'s `Deploy to Staging` job (same
 name as before, which `resolve-release` waits for) runs two composite actions,
 `.github/actions/gce-vm-up` and `.github/actions/gce-deploy`. It deploys the digest that its own
-`build-app-image` and `build-migrations-image` jobs pushed to ECR and Artifact Registry in one
-push, so a `v*` tag of that commit later ships the same bytes to production (daatan#1954).
-Production deploys to the GCE VM `daatan-prod` since 2026-12-07 (below). The AWS staging box is
+`build-app-image` and `build-migrations-image` jobs pushed to Artifact Registry, so a `v*` tag of
+that commit later ships the same bytes to production (daatan#1954). Production deploys to the GCE VM `daatan-prod` since 2026-12-07 (below). The AWS staging box is
 destroyed (Daatan/platform#76).
 
 `.github/workflows/deploy-gcp.yml` is the manual (`workflow_dispatch`) path to the same VM: it
@@ -29,7 +28,7 @@ share the concurrency group `deploy-staging`, so only one deploy reaches the VM 
    migrations images are built from the dispatched commit and pushed to
    Artifact Registry as `europe-west3-docker.pkg.dev/daatan/daatan/{daatan-app,daatan-migrations}:sha-<commit>`.
    The build args are the same as `deploy.yml`'s, and so is the BuildKit cache (read only).
-   Nothing is copied from ECR, so the workflow needs no AWS credentials at all.
+   The workflow needs no AWS credentials at all.
 2. **Authenticate.** GitHub OIDC is exchanged through Workload Identity Federation for the
    `gha-deploy` service account. The provider accepts this repository only from
    `refs/heads/main` and `refs/tags/v*`, so dispatch from `main` (or a `v*` tag). The first
@@ -383,7 +382,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 |---|---|---|---|
 | Container logs (CloudWatch `awslogs`) | `scripts/blue-green-deploy.sh` `awslogs_args`, `docker-compose.{staging,prod}.yml` | Container start fails | `gcplogs`, done for staging here |
 | Env blob (Secrets Manager) | `scripts/fetch-secrets.sh` | Old `.env` or none | Secret Manager, done for staging here |
-| Images (ECR) | `deploy.yml` | Not reachable | Artifact Registry, done. `deploy.yml` still pushes every main build to both registries, but nothing deploys from ECR; the push and the repository go in daatan#2570 |
+| ~~Images (ECR)~~ | `deploy.yml` | — | **Done:** Artifact Registry. Nothing is pushed to ECR since daatan#2570, which also removes the repository |
 | ~~SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`)~~ | — | — | **Done in Daatan/platform#108:** the app reads both from env only; `src/lib/aws/secrets.ts` is gone |
 | ~~Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1)~~ | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | — | **Done in daatan#2458:** every member runs on Vertex (three on Vertex MaaS, Gemini on Vertex), so no panel call needs AWS credentials |
 | ~~Avatar uploads (S3)~~ | `src/lib/services/storage.ts` | — | **Done in daatan#2507:** a local volume on the VM; see "Uploads (avatars)" below |
@@ -405,7 +404,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 | Workflow or action | What it does on AWS |
 |---|---|
-| `deploy.yml` | ECR push and retag, unused; goes in daatan#2570. The AWS deploy is gone (daatan#2564) |
+| `deploy.yml` | None since daatan#2570 (the ECR push; the AWS deploy went in daatan#2564) |
 | `rollback.yml`, `backup.yml` | None since daatan#2564 |
 | `watchdog.yml` | CloudWatch alarms. Backup and strip freshness read GCS through gha-deploy's list-only grant on the bucket (S3 only while `PROD_PLATFORM` is unset); the staging gate reads the GCE VM since daatan#2463 |
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |

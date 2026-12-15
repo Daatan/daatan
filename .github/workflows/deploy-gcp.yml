@@ -3,14 +3,13 @@ name: Deploy to Google Cloud (manual)
 # Daatan/platform#71: deploy the daatan app to the `daatan-staging` VM on Google Compute
 # Engine, by hand. Every merge to main already deploys there: deploy.yml's "Deploy to Staging"
 # job runs the same two composite actions (.github/actions/gce-vm-up, gce-deploy) with the
-# digest its own build pushed to ECR and Artifact Registry. Use this to redeploy main without
+# digest its own build pushed to Artifact Registry. Use this to redeploy main without
 # a merge, or with a stop timer. The deploy is verified on the VM itself
 # (infra/gcp/vm-bootstrap.sh pins the hostnames to 127.0.0.1 there), so it does not depend on
 # where public DNS points. Runbook and what is not covered yet: docs/GCP_MIGRATION.md.
 #
-# Images are built here and pushed to Artifact Registry rather than copied from ECR: a copy
-# would need AWS credentials. The build reads the BuildKit cache deploy.yml's app build writes
-# (cache-from only; one writer per scope).
+# Images are built here and pushed to Artifact Registry. The build reads the BuildKit cache
+# deploy.yml's app build writes (cache-from only; one writer per scope).
 #
 # The Workload Identity provider admits this repository only from refs/heads/main and
 # refs/tags/v*, so dispatch it from main (or a v* tag): check-ref fails any other ref before
@@ -91,7 +90,7 @@ jobs:
         with:
           cleanup: false
 
-      # Build args match deploy.yml's build-app-image, so this is the same image ECR gets.
+      # Build args match deploy.yml's build-app-image, so this is the same image a merge builds.
       - name: Build and push to Artifact Registry
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
