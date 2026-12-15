@@ -2,8 +2,8 @@
 #
 # DAATAN System Health Watchdog
 # Checks CPU load and memory usage; alerts Telegram if above thresholds.
-# Executes ON the server: the EC2 box via AWS SSM from watchdog.yml, or the GCE VM from its
-# daatan-health-check.timer (Daatan/platform#74).
+# Executes ON the production VM daatan-prod, from its daatan-health-check.timer
+# (Daatan/platform#74).
 #
 
 set -e

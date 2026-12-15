@@ -19,8 +19,8 @@ Sent by `deploy.yml`, `backup.yml`, `rollback.yml`. **Production** events route 
 | Staging deploy failure | ❌ | noisy | `[staging] Deployment failed` — version, PR number+title, PR link + logs link |
 | Production deploy success | ✅ | clean | `[prod] Deployment successful` — version, PR number+title, PR link |
 | Production deploy failure | ❌ | clean | `[prod] Deployment failed` — version, PR number+title, PR link + logs link |
-| DB backup failure | 🚨 | clean | `DB Backup FAILED` — timestamp (backup verification is prod-only). Sent by `backup.yml` (manual runs, production on EC2 only: on GCE its check sends nothing, the run itself is the signal). The scheduled run (the VM's systemd timers on GCE; EventBridge on the AWS box) sends `DB Backup FAILED (scheduled run, exit N)` from the box itself (`scripts/backup-db.sh`, clean with noisy fallback) |
-| Snapshot strip failure | 🚨 | clean | `[production] Snapshot strip FAILED (exit N, cutoff …)` plus the script's last error. Sent from the box by `scripts/strip-snapshot-sources.sh` on the daily run with `STRIP_NOTIFY=1` (daatan#2434): on the GCE VM `daatan-snapshot-strip.timer` (`infra/gcp/host-job.sh strip`); on the AWS box the EventBridge run (`terraform/snapshot_strip_schedule.tf`, `DISABLED` since the 2026-12-07 cutover). A backup lock still held at 10:00 UTC counts as a failure |
+| DB backup failure | 🚨 | clean | `DB Backup FAILED (scheduled run, exit N)`, from the production VM itself (`scripts/backup-db.sh` on its systemd timers, clean with noisy fallback). `backup.yml` only checks freshness and sends nothing: the run itself is the signal |
+| Snapshot strip failure | 🚨 | clean | `[production] Snapshot strip FAILED (exit N, cutoff …)` plus the script's last error. Sent from the box by `scripts/strip-snapshot-sources.sh` on the daily run with `STRIP_NOTIFY=1` (daatan#2434), from `daatan-snapshot-strip.timer` (`infra/gcp/host-job.sh strip`). A backup lock still held at 10:00 UTC counts as a failure |
 | Snapshot strip done | 🧹 | noisy | `Snapshot strip: N rows archived and stripped, K skipped (cutoff …, <archive>)` plus table/DB sizes, or `nothing new before …`. One line per daily run, same sender |
 | Rollback success | 🔄 | clean (prod) / noisy (staging) | `[env] Rollback to vX complete` — reason, triggered-by |
 | Rollback failure | ❌ | clean (prod) / noisy (staging) | `[env] Rollback to vX FAILED. Manual intervention required` — reason, logs link |
@@ -38,7 +38,6 @@ Sent directly by `watchdog.yml` from the **GitHub Actions runner**. `production`
 | Any health check fails | 🚨 | clean (prod) / noisy (staging) | `[env] Health check FAILED` — list of failing checks, health endpoint link |
 | Staging version newer than prod | ⚠️ | clean | `[prod] Version drift: prod is running vX but staging has vY — consider deploying` |
 | CloudWatch alarm(s) firing | 🚨 | clean | `CloudWatch alarm(s) firing` — alarm name + state reason per line |
-| Prod SSM agent unreachable | 🔌 | clean | `[production] SSM agent unreachable` — instance id, PingStatus; re-fires every run while down (daatan#1726) |
 | CloudWatch alarm state change (push, not the watchdog poll) | 🔴/🟢/⚪ | clean (prod, oracle) / **noisy** (`staging-*`, `daatan-staging-*`) | `STATE: alarm-name (region)` + state reason. `daatan-infra-alerts` (eu-central-1) and `daatan-infra-alerts-us-east-1` SNS → `infra/telegram-alerts/index.mjs` Lambda (daatan#1726); prod and staging share the topic, the Lambda routes by alarm name (daatan#1980) |
 | Site down — `prod-daatan-com-down` (Route53 external probe of `https://daatan.com/api/health`, 30 s interval, 3 regions) | 🔴/🟢 | clean | Primary outage signal, ~3–4 min to page (daatan#1956). `terraform/monitoring.tf`; us-east-1 alarm → `daatan-infra-alerts-us-east-1` → same Lambda. The `watchdog.yml` "Any health check fails" row above is the secondary check |
 
@@ -59,17 +58,13 @@ Any unexpected redirect also counts as a failure (guards against redirect loops)
 
 **Version drift dedup:** at most one alert per production version. Once notified that prod=vX is behind, no further alerts fire until prod itself advances to a new version.
 
-**DB backup freshness (one alert per stale backup):** runs in `metric-alarm-watchdog` through `scripts/check-backup-freshness.sh`. Lists `gs://daatan-prod-backups-654644841675/backups/*.sql.gz` while the repository variable `PROD_PLATFORM` is `gce` (S3 is not asked; its bucket goes in Daatan/platform#76), `s3://daatan-db-backups-272007598366/backups/` only while it is unset (the AWS era), and, when the newest object is older than 14 h (backups run 04:00/16:00 UTC, mostly from EventBridge outside GitHub — #1957), posts `[production] DB backup is stale` to **clean** (noisy fallback). Deduped by an Actions cache key on the newest object's name, so it fires once per missed stretch, again only after a newer backup lands and goes stale. If the bucket can't be listed (e.g. missing `s3:ListBucket`), it posts a warning to **noisy**, at most once a day.
+**DB backup freshness (one alert per stale backup):** runs in `metric-alarm-watchdog` through `scripts/check-backup-freshness.sh`. Lists `gs://daatan-prod-backups-654644841675/backups/*.sql.gz` while the repository variable `PROD_PLATFORM` is `gce` (S3 is not asked; its bucket goes in Daatan/platform#76), `s3://daatan-db-backups-272007598366/backups/` only while it is unset (the AWS era), and, when the newest object is older than 14 h (backups run 04:00/16:00 UTC from the VM's own timers), posts `[production] DB backup is stale` to **clean** (noisy fallback). Deduped by an Actions cache key on the newest object's name, so it fires once per missed stretch, again only after a newer backup lands and goes stale. If the bucket can't be listed (e.g. missing `s3:ListBucket`), it posts a warning to **noisy**, at most once a day.
 
 **Snapshot-strip archive freshness (one alert per stale archive):** also in `metric-alarm-watchdog`, same script. Lists `s3://daatan-db-backups-272007598366/archive/context-snapshot-sources/` (and the same prefix on GCS once `PROD_PLATFORM` is `gce`). When the newest object is more than 72 h old it posts `[production] Snapshot strip: no new archive for 3 days` to **clean** (noisy fallback). A run with nothing new writes no archive, but hundreds of pooled snapshots land a day, so three empty days are worth a look too (daatan#2434). It is deduped by the newest object's name, like the backup check. If the prefix can't be listed, it posts a warning to **noisy**, at most once a day.
 
-**SSM connectivity check (no dedup):** runs in `disk-watchdog`, prod on AWS only (the job is skipped once `PROD_PLATFORM` is `gce`), before the SSM script steps below — `send-command` dispatches without awaiting delivery, so an unreachable agent otherwise leaves those steps silently exiting 0. Unlike version drift, this alerts on every run while the agent stays offline (there's no other signal it recovered).
+### Disk / CPU / Memory checks (production VM)
 
-### Disk / CPU / Memory checks (EC2)
-
-Sent by shell scripts **executing on the prod EC2 server** via SSM from `watchdog.yml`'s `disk-watchdog` job (production only: staging runs on a GCE VM, which SSM does not reach). Alerts use the server's `TELEGRAM_BOT_TOKEN` from `.env` — independent of GitHub Actions credentials.
-
-On the production GCE VM (Daatan/platform#74) the same scripts run from systemd timers, `daatan-disk-check` every 15 min and `daatan-health-check` every 5 min (`docs/GCP_MIGRATION.md`). There each alert repeats at most every 6 h while its condition lasts, and the host name stands in for the EC2 instance id. A check that fails outright is reported once per 6 h by `daatan-job-failed@`.
+Sent by shell scripts running **on the production GCE VM** `daatan-prod` from systemd timers: `daatan-disk-check` every 15 min and `daatan-health-check` every 5 min (`docs/GCP_MIGRATION.md`). Staging has none. Alerts use the server's `TELEGRAM_BOT_TOKEN` from `.env` — independent of GitHub Actions credentials. Each alert repeats at most every 6 h while its condition lasts, and names the host. A check that fails outright is reported once per 6 h by `daatan-job-failed@`.
 
 | Script | Event | Icon | Threshold |
 |---|---|---|---|
@@ -81,7 +76,7 @@ On the production GCE VM (Daatan/platform#74) the same scripts run from systemd 
 
 ## News-indexer watchdog (`news-indexer-watchdog.yml` — every 2h, even UTC hours)
 
-Monitors the **news-indexer** (`scrapper.daatan.com`) — free disk + DB / pipeline health — which `watchdog.yml`'s `disk-watchdog` does **not** cover (that targets the `daatan-backend` instances only). Runs from the **GitHub Actions runner** by probing the public `/health` (liveness) and then `/stats` (disk usage comes from `.disk.used_percent`, which reflects the EC2 root volume).
+Monitors the **news-indexer** (`scrapper.daatan.com`) — free disk + DB / pipeline health — which `watchdog.yml` does **not** cover (neither do the production VM's own disk and health timers). Runs from the **GitHub Actions runner** by probing the public `/health` (liveness) and then `/stats` (disk usage comes from `.disk.used_percent`, which reflects the news-indexer VM's root volume).
 
 ALERT-ONLY every 2 hours (even UTC hours, at :17) → 🚨 to **both** channels (clean + noisy); silent when healthy. Once a day at **08:00 UTC** it also posts a plain digest to the **noisy** channel (the digest hour must be even so an even-hour run lands on it).
 
@@ -135,7 +130,7 @@ Sent by the **production app process** via `GET /api/cron/heartbeat` (triggered 
 | Event | Icon | Message |
 |---|---|---|
 | Daily summary | 📊 | `Daily summary — vX.Y.Z · N new users · N forecasts · N commitments · N resolved · search U/T providers usable` (last 24h, from Prisma counts + Oracul `/search/health`) |
-| Backup restore failed | 🚨 | `DB Backup restore verification FAILED` — sent by `backup.yml`'s failure step, which now waits for the SSM verify command (daatan#1808). `scripts/verify-backup.sh` also posts `Backup Verification FAILED — reason` itself when it can read Telegram credentials from `~/app/.env`: the scheduled run sets `HOME=/home/ubuntu` (on the GCE VM `daatan-backup.service`; on the AWS box the EventBridge run, `terraform/backup_schedule.tf`, #1957), so there it does; in `backup.yml`'s SSM command it can't, so there the workflow message is the one you see. |
+| Backup restore failed | 🚨 | `Backup Verification FAILED — reason` — sent by `scripts/verify-backup.sh` itself, after the 04:00 UTC backup (`daatan-backup.service` on the VM), with the Telegram credentials from `~/app/.env`. `daatan-job-failed@` reports the failed unit too. |
 
 ---
 
@@ -234,7 +229,7 @@ All sent from `src/lib/services/temporal-clock.ts`, driven by `GET /api/cron/req
 | Deadline disagreement | ⚠️ | noisy | `notifyDeadlineDivergence()` | classifier `claimDeadline` and `resolveByDatetime` disagree beyond tolerance; glides toward the later date, hard pin suppressed |
 | Requote summary | 🕐 | noisy | `notifyRequoteSummary()` | daily fleet digest (glided / pinned / max Δ / divergences / unlatched pins, and forecasts not recomputed today: Oracul unavailable / out of time / errors) — only when something moved or was not recomputed. Also lists, by name (up to 8), every forecast whose settlement pin the Oracul suppressed as `settlement_conflict`: settled votes in both directions, usually one misread row (retro#1223). No dedup column: they are listed every day until someone excludes the wrong vote |
 
-> **EC2 alarms are not sent by this module.** Disk/CPU/memory (`check-disk-space.sh`, `check-system-health.sh`) and backup-verification (`verify-backup.sh`) alerts are curled to Telegram **directly from shell scripts on the production host** (systemd timers on the GCE VM; SSM on the AWS box) — see the [Watchdog](#disk--cpu--memory-checks-ec2) and [Daily summary](#daily-summary-heartbeatyml--daily-0900-utc) sections. The matching app exports (`notifyDiskSpaceLow`, `notifyMemoryPressure`, `notifyHighLoad`, `notifyBackupVerificationFailed`, plus back-compat `notifyAllSearchProvidersFailed` / `notifyOraculForecastRecovered`) are routed to **clean** in code but currently have no app caller. The shell scripts now post to `${TELEGRAM_CLEAN_CHAT_ID:-$TELEGRAM_CHAT_ID}`, so on prod (where `TELEGRAM_CLEAN_CHAT_ID` is set) the live EC2 alarms land on the **clean** channel and fall back to noisy elsewhere.
+> **Host alarms are not sent by this module.** Disk/CPU/memory (`check-disk-space.sh`, `check-system-health.sh`) and backup-verification (`verify-backup.sh`) alerts are curled to Telegram **directly from shell scripts on the production host** (its systemd timers) — see the [Watchdog](#disk--cpu--memory-checks-production-vm) and [Daily summary](#daily-summary-heartbeatyml--daily-0900-utc) sections. The matching app exports (`notifyDiskSpaceLow`, `notifyMemoryPressure`, `notifyHighLoad`, `notifyBackupVerificationFailed`, plus back-compat `notifyAllSearchProvidersFailed` / `notifyOraculForecastRecovered`) are routed to **clean** in code but currently have no app caller. The shell scripts now post to `${TELEGRAM_CLEAN_CHAT_ID:-$TELEGRAM_CHAT_ID}`, so on prod (where `TELEGRAM_CLEAN_CHAT_ID` is set) the live host alarms land on the **clean** channel and fall back to noisy elsewhere.
 
 ### Channel routing
 

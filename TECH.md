@@ -483,13 +483,13 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 
 | Workflow | Schedule | Purpose |
 |----------|----------|---------|
-| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, plus SSM disk/CPU/memory checks on the prod EC2 host (skipped once `PROD_PLATFORM=gce`; the VM's `daatan-disk-check` / `daatan-health-check` timers do it, `docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
+| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, backup freshness. Disk, CPU and memory are checked on the production VM by its `daatan-disk-check` / `daatan-health-check` timers (`docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
 | `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
 | `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger on the GCE VM is `daatan-market-sync.timer` (:47; a person turns it on, `docs/GCP_MIGRATION.md`); the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) is `DISABLED` since the 2026-12-07 cutover; this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |
-| `backup.yml` | manual (`workflow_dispatch`) | Production on GCE (`PROD_PLATFORM=gce`): checks that the newest backup in GCS is under 13 h old and takes none (the VM's timers do, daatan#2466). On EC2: a manual backup over SSM. See `docs/DEPLOYMENT.md` "DB backups (S3)" |
+| `backup.yml` | manual (`workflow_dispatch`) | Checks that the newest backup in GCS is under 13 h old and takes none (the production VM's timers do, daatan#2466). See `docs/DEPLOYMENT.md` "DB backups" |
 | `ai-panel.yml` | 04:43 + 16:43 daily | `/api/cron/ai-panel` — multi-model estimate panel |
 | `requote.yml` | 05:31 daily (starts 6–11 h late) | `/api/cron/requote` — temporal-model daily requote |
 | `topic-suggestions.yml` | 06:03 daily | `/api/admin/topic-suggestions` — forward questions from this week's topics, saved as private drafts in `/admin/approvals` (apply mode on production); a manual dispatch is dry-run by default (#2308, see `docs/RETRO_SIMULATIONS.md`) |
@@ -548,7 +548,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 
 **Deploy Stage (Production):**
 - Triggered by a version tag (`v*`); nothing is rebuilt
-- `resolve-release` waits for this commit's `main` run to finish `Deploy to Staging`, then `deploy-production-gce` checks Artifact Registry's `X.Y.Z` is the image built from the tagged commit and ships that exact digest to the VM `daatan-prod` over IAP (`PROD_PLATFORM=gce`). On the AWS box `deploy-production` did the same from ECR (#1961)
+- `resolve-release` waits for this commit's `main` run to finish `Deploy to Staging`, then `deploy-production-gce` checks Artifact Registry's `X.Y.Z` is the image built from the tagged commit and ships that exact digest to the VM `daatan-prod` over IAP
 - Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)
 
 ### Required Secrets
@@ -557,7 +557,7 @@ GitHub Actions secrets referenced by the workflows. Runtime app secrets (`POSTGR
 
 | Secret | Purpose |
 |--------|---------|
-| `AWS_ROLE_ARN` | OIDC role assumed for ECR, SSM and the report workflows (no static AWS keys); trusts only `main` and the `production` environment, `SendCommand` only to known hosts (#1962) |
+| `AWS_ROLE_ARN` | OIDC role assumed for ECR and the report workflows (no static AWS keys); trusts only `main` and the `production` environment (#1962) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push public key, baked into the image at build time |
 | `BOT_RUNNER_SECRET` | Shared secret for `POST /api/bots/run` and other cron endpoints called by workflows |
 | `STAGING_URL` | Staging base URL used by scheduled workflows |
@@ -643,7 +643,7 @@ docker run --rm --network host \
   -e DATABASE_URL=postgresql://daatan:<PASS>@localhost:5432/daatan \
   daatan-migrations:staging-latest npx prisma migrate status
 
-# Backup check before a release. On GCE it only checks GCS (daatan#2466); on EC2 it takes one over SSM
+# Backup check before a release: is the newest one in GCS fresh? It takes none (daatan#2466)
 gh workflow run backup.yml -R Daatan/daatan
 ```
 
@@ -663,21 +663,15 @@ The staging and production databases are **fully independent**. They share no da
 
 ### Automated Backups
 
-> **On the GCE VM since the 2026-12-07 cutover:** systemd timers `daatan-backup.timer` (04:00
-> UTC, backup + restore check) and `daatan-backup-dump.timer` (16:00 UTC, dump only) write to
-> `gs://daatan-prod-backups-654644841675`; `backup.yml` only checks their freshness. The S3 and
-> EventBridge details below are the AWS era. Current detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md)
-> "DB backups (S3)".
+- **Schedule:** **04:00 and 16:00 UTC** daily (RPO ≤ 12h), from systemd timers on the production VM: `daatan-backup.timer` (04:00, backup + restore check) and `daatan-backup-dump.timer` (16:00, dump only, because a daytime restore starved the site, daatan#2495)
+- **Backs up:** prod only (`daatan-postgres` → `daatan`) → `gs://daatan-prod-backups-654644841675/backups/<UTC timestamp>.sql.gz` (e.g. `20260703T172550Z.sql.gz`)
+- **Retention:** the bucket keeps every object 14 days and deletes `backups/` objects after 30
+- **Post-backup verification:** `scripts/verify-backup.sh` confirms the 04:00 dump restores cleanly (restore runs with `ON_ERROR_STOP`, then checks `users` has rows). It streams the dump into a throwaway `daatan-backup-verify` container (same pgvector image, 768 MB cgroup cap, no swap, no network, capped CPU), never touching the live `daatan-postgres`
+- **Failure alerting:** the scripts post to the clean Telegram channel themselves; `watchdog.yml` also alerts when the newest backup is older than 14 h
+- **Manual check:** `.github/workflows/backup.yml` takes no backup, it only checks that a fresh one exists (daatan#2466)
+- **Staging** has no automated DB backup
 
-- **Schedule:** **04:00 and 16:00 UTC** daily (RPO ≤ 12h)
-- **AWS-era trigger** (removed with the box, Daatan/platform#76): EventBridge Scheduler → SSM Run Command (#1957) runs `scripts/backup-db.sh` then `scripts/verify-backup.sh` from `~/app/scripts` on the prod box (shipped there by `deploy-production`)
-- **Manual trigger:** `.github/workflows/backup.yml` (`workflow_dispatch` only; its cron fallback was retired 2026-10-27), which ships the script inline over SSM. With production on GCE (`PROD_PLATFORM=gce`) it takes no backup and only checks GCS (daatan#2466). Both paths take the same box-side `flock`, so a run during a scheduled one is a no-op. Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "DB backups (S3)"
-- **Backs up:** prod only (`daatan-postgres` → `daatan`) → `s3://daatan-db-backups-272007598366/backups/`
-- **S3 filename format:** `<UTC timestamp>.sql.gz` (e.g. `20260703T172550Z.sql.gz`)
-- **Retention:** the script itself trims the `backups/` prefix to the newest 60 objects (30 days at 2/day) after every upload; an S3 lifecycle rule on the same prefix (`terraform/s3.tf`) expires objects after 30 days as a backstop in case the script's trim ever fails
-- **Post-backup verification:** `scripts/verify-backup.sh` confirms the dump restores cleanly (restore runs with `ON_ERROR_STOP`, then checks `users` has rows), waits for the result and fails the job on failure (daatan#1808). The restore streams the dump from S3 into a throwaway `daatan-backup-verify` container (same pgvector image, 768 MB cgroup cap, no swap, no network), never touching the live `daatan-postgres`; the cap also bounds the restore's page cache, so it no longer pushes the app into swap (it used to trip `prod-ec2-swap-high`). Takes ~5 min on AWS. On the GCE VM it runs only after the 04:00 backup, with a CPU cap (`VERIFY_CPUS`), a low CPU weight and lz4 TOAST compression; the 16:00 backup there skips it, because a daytime restore starved the site (daatan#2495)
-- **Failure alerting:** Telegram message to the clean/prod channel on any step failure (the scheduled path's scripts post it themselves); `watchdog.yml` also alerts when the newest backup is older than 14 h
-- **Staging bucket:** `daatan-db-backups-staging-*` and its 14-day lifecycle rule exist in Terraform but nothing currently populates it — staging has no automated DB backup today
+Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "DB backups".
 
 ---
 

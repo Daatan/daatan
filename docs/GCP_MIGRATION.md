@@ -4,9 +4,10 @@ Tracking: Daatan/platform#71 (staging on GCE) and #74 (production on GCE), under
 umbrella. This page covers the daatan repo only: how its staging deploys to a Google Compute
 Engine VM, how production does, and every place the app and its CI still depend on AWS.
 
-> **Status (2026-12-08):** staging has run on the GCE VM `daatan-staging` since 2026-12-04, and
+> **Status (2026-12-15):** staging has run on the GCE VM `daatan-staging` since 2026-12-04, and
 > **production on the GCE VM `daatan-prod` since the 2026-12-07 cutover window** (22:08–22:43
-> UTC), with `PROD_PLATFORM=gce`. The AWS prod box is stopped and kept for an EC2 rollback.
+> UTC), with `PROD_PLATFORM=gce`. The AWS prod box was destroyed on 2026-12-15 (daatan#2566), and
+> the workflows' AWS deploy paths are gone (daatan#2564): there is no way back to AWS.
 > Passages below written before the cutover (such as "the state until the window") describe the
 > plan as it was then.
 
@@ -17,8 +18,8 @@ name as before, which `resolve-release` waits for) runs two composite actions,
 `.github/actions/gce-vm-up` and `.github/actions/gce-deploy`. It deploys the digest that its own
 `build-app-image` and `build-migrations-image` jobs pushed to ECR and Artifact Registry in one
 push, so a `v*` tag of that commit later ships the same bytes to production (daatan#1954).
-Production deploys to the GCE VM `daatan-prod` since 2026-12-07 (below). The AWS staging box no
-longer receives deploys.
+Production deploys to the GCE VM `daatan-prod` since 2026-12-07 (below). The AWS staging box is
+destroyed (Daatan/platform#76).
 
 `.github/workflows/deploy-gcp.yml` is the manual (`workflow_dispatch`) path to the same VM: it
 builds the dispatched commit itself (step 1 below) and then runs the same two actions. The two
@@ -190,17 +191,17 @@ What else differs from staging:
   `vm-bootstrap.sh production` installs the units from `infra/gcp/systemd/` through
   `install-host-jobs.sh`:
 
-  | Timer | When (UTC) | Runs (`infra/gcp/host-job.sh`) | Mirrors |
-  |---|---|---|---|
-  | `daatan-backup.timer` | 04:00 | `backup-db.sh`, then `verify-backup.sh` | `terraform/backup_schedule.tf` |
-  | `daatan-backup-dump.timer` | 16:00 | `backup-db.sh` only: no restore check in the day (daatan#2495) | `terraform/backup_schedule.tf` |
-  | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` | `terraform/snapshot_strip_schedule.tf` |
-  | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` | `terraform/market_sync_schedule.tf` |
-  | `daatan-disk-check.timer` | every 15 min | `check-disk-space.sh production` | `watchdog.yml` disk-watchdog, over SSM |
-  | `daatan-health-check.timer` | every 5 min | `check-system-health.sh production`: memory and CPU alerts, and the app's memory-pressure restart | `watchdog.yml` disk-watchdog, over SSM |
+  | Timer | When (UTC) | Runs (`infra/gcp/host-job.sh`) |
+  |---|---|---|
+  | `daatan-backup.timer` | 04:00 | `backup-db.sh`, then `verify-backup.sh` |
+  | `daatan-backup-dump.timer` | 16:00 | `backup-db.sh` only: no restore check in the day (daatan#2495) |
+  | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` |
+  | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` |
+  | `daatan-disk-check.timer` | every 15 min | `check-disk-space.sh production` |
+  | `daatan-health-check.timer` | every 5 min | `check-system-health.sh production`: memory and CPU alerts, and the app's memory-pressure restart |
 
   - Each job runs as root with `HOME=/home/ubuntu` and `DEPLOY_PLATFORM=gcp`, from private
-    copies of the scripts, under the same time limit as its SSM command. market-sync calls
+    copies of the scripts, under its own time limit. market-sync calls
     `https://daatan.com`, which `/etc/hosts` points at the VM, with the cron secret on stdin.
   - **The backups yield the CPU to the site** (daatan#2495). The VM is an e2-medium: 2 vCPUs,
     one sustained. The first backups and verifies there (2026-12-07/08, ~35 min each) starved
@@ -227,10 +228,9 @@ What else differs from staging:
     sends one message, not 72. Each backup unit and the strip runs once a day, so each of
     their failures still posts; a failed manual re-run within 6 h of an alert goes to the
     journal only. An alert Telegram refuses starts no cooldown and fails the run, so
-    `daatan-job-failed@` posts it as plain text. On AWS, GitHub started the same checks hours
-    apart; here the memory-pressure restart (two `memory-pressure` readings in a row) acts within
-    ~10 minutes. Once `PROD_PLATFORM` is `gce`, `watchdog.yml` skips its SSM disk-watchdog job,
-    and reads backup and strip freshness from GCS as well as S3
+    `daatan-job-failed@` posts it as plain text. The memory-pressure restart (two
+    `memory-pressure` readings in a row) acts within ~10 minutes. `watchdog.yml` does not look at
+    the VM's disk or memory; it reads backup and strip freshness from GCS
     (`scripts/check-backup-freshness.sh`).
   - **The timers run only where production is live.** Without `/etc/daatan/gce-live` (standby,
     rehearsal) every deploy stops and disables them: a rehearsal holds a copy of real users, and
@@ -253,7 +253,7 @@ What else differs from staging:
     runs with `APPLY=1`, and both write to the production bucket. To watch `OnFailure=` work
     there, start `daatan-market-sync.service`: the rehearsal `.env` has no `BOT_RUNNER_SECRET`, so
     it fails before `curl`, and the handler prints its alert to the journal.
-  - **Taking production back to AWS after the timers are on:** removing the marker does not stop
+  - **Taking the VM out of production after the timers are on:** removing the marker does not stop
     them. Run `sudo systemctl disable --now daatan-backup.timer daatan-backup-dump.timer
     daatan-snapshot-strip.timer daatan-market-sync.timer daatan-disk-check.timer
     daatan-health-check.timer` first, or deploy
@@ -262,22 +262,25 @@ What else differs from staging:
 
 #### Which workflow run deploys what
 
-The repository variable **`PROD_PLATFORM`** says where production runs. It is unset until the
-window's W1, when it is set by hand (`gh variable set PROD_PLATFORM -R Daatan/daatan --body
-gce`); unsetting it is part of going back to AWS. The rule: `PROD_PLATFORM=gce` goes with the VM
+The repository variable **`PROD_PLATFORM`** is `gce` while `daatan-prod` serves production. It was
+set by hand in the cutover window (`gh variable set PROD_PLATFORM -R Daatan/daatan --body gce`).
+Unset it only while the VM is being rebuilt and is not production (Daatan/docs
+`runbooks/prod-restore-gce.md`). Older tags run their own workflow file, whose gate also needs
+`gce`, so a rollback needs the variable set too. The rule: `PROD_PLATFORM=gce` goes with the VM
 in mode `active`, and nothing else does. `infra/gcp/prod-deploy-gate.sh` holds the decisions
 (tested in `__tests__/scripts/prod-deploy-gate.test.ts`), and `deploy-on-vm.sh` refuses again on
 the VM if its mode is not the expected one (`EXPECT_MODE`), so a mode change between the job's
-read and the deploy fails the job instead of running the wrong mode.
+read and the deploy fails the job instead of running the wrong mode. Nothing is skipped quietly:
+a run that cannot deploy what it was asked to fails.
 
-| Run | `PROD_PLATFORM` | AWS job (`Deploy to Production`) | GCE job (`Deploy to Production (GCE)`) |
-|---|---|---|---|
-| `v*` tag push | unset | deploys, as before | VM running in `standby`: sync (pull, start nothing). Stopped, or in `rehearsal`: skipped with a warning. Any other state or failure: the job fails, but the release stays green (`continue-on-error`) and the noisy Telegram chat hears of it |
-| `v*` tag push | `gce` | skipped | the production deploy: the VM must be running in `active` |
-| dispatch, `target: ec2` (default) | unset | deploys the `version` input, as before | skipped |
-| dispatch, `target: ec2` | `gce` | only with `confirm: EC2-ROLLBACK`; resolve-release fails otherwise. The box is destroyed (Daatan/platform#76), so this now fails either way; removal: #2564 | skipped |
-| dispatch, `target: gce-standby` / `gce-rehearsal` | unset | skipped | the VM must be running in that mode |
-| dispatch, `target: gce-active` | `gce` | skipped | the VM must be running in `active` (the window's W4) |
+| Run | `PROD_PLATFORM` | What the job (`Deploy to Production (GCE)`) does |
+|---|---|---|
+| `v*` tag push | `gce` | the production deploy: the VM must be running in `active` |
+| `v*` tag push | unset | fails, nothing is deployed |
+| dispatch, `target: gce-active` (default) | `gce` | a redeploy or a rollback: the VM must be running in `active` |
+| dispatch, `target: gce-active` | unset | fails |
+| dispatch, `target: gce-standby` / `gce-rehearsal` | unset | the VM must be running in that mode |
+| dispatch, `target: gce-standby` / `gce-rehearsal` | `gce` | fails |
 
 A dispatch to the VM runs on the version's own tag, because `gha-prod` accepts only `v*` refs:
 
@@ -289,18 +292,18 @@ The GCE job deploys the image built from the tag's commit (`sha-<short>` in Arti
 and only if `daatan-app:X.Y.Z` and `daatan-migrations:X.Y.Z` point at the same digests.
 `deploy-staging` adds those tags after the tests pass, and never moves an existing one
 (Daatan/platform#83 item 1), so releases before the one carrying this have none and cannot be
-deployed to the VM. A `gce-*` dispatch skips the `build` job (dependency install, `npm audit`):
+deployed to the VM. A production dispatch skips the `build` job (dependency install, `npm audit`):
 the `X.Y.Z` tag already proves the tests passed, and a new advisory or a registry outage must not
 block a rollback or the cutover deploy. `gha-prod` cannot start the VM: start it by hand before the
 rehearsal. A tag push refuses a downgrade on the box; a dispatch does not (it is how a deliberate
 one is done).
-Telegram: `active` results go to the clean chat like the AWS deploy; a standby or rehearsal
-failure goes to the noisy chat; a skip and a standby success send nothing.
+Telegram: a production result goes to the clean chat, and so does a release that failed before a
+mode was decided; a standby or rehearsal failure goes to the noisy chat, and its success sends
+nothing.
 
-**The AWS fence is only as old as this workflow file.** A dispatch or a re-run on a tag released
-before this change still runs the old AWS job, which knows nothing of `PROD_PLATFORM`. The hard
-fence is on the AWS side: after the cutover the AWS box is stopped (the AWS job's SSM ping check
-then fails it), and decommissioning removes the AWS deploy role.
+**Tags released before daatan#2564 still carry the AWS job.** A run on such a tag uses that tag's
+own workflow file. Its AWS job is skipped on a tag push while `PROD_PLATFORM=gce` (tags older than
+the GCE job do not know the variable); where it does run, it fails: there is no server left.
 
 **A dropped session does not stop a deploy halfway**, on either VM. `deploy-on-vm.sh` ignores
 SIGHUP and writes its output through `tee -p` into `/var/log/daatan-deploy.log` (one older copy
@@ -345,7 +348,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
   - `watchdog.yml` and `cert-expiry.yml` read this VM's state through Workload Identity
     (`compute.viewer`) and probe staging only while it is `RUNNING` (daatan#2463). GitHub runs
     them a few times a day, so the deploy's own checks on the VM remain the main signal. The
-    disk-watchdog's on-box checks cover production only.
+    on-box disk and memory timers are on the production VM only.
   - `rollback.yml` refuses `environment: staging`. It points at `deploy-gcp.yml --ref v<version>`,
     which works from `v1.94.0` on.
   - A pending `shutdown -h +N` or the 03:00 UTC stop can fire during a deploy. The AWS path
@@ -364,8 +367,8 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 ### Not covered yet
 
 - Production on GCE: monitoring and alerts beyond the host jobs' own (platform#74 step 1d), and
-  the S3 → GCS sync of the strip archive. Deploy and rollback are in place: with
-  `PROD_PLATFORM=gce`, `rollback.yml` dispatches `deploy.yml` on the older
+  the S3 → GCS sync of the strip archive. Deploy and rollback are in place:
+  `rollback.yml` dispatches `deploy.yml` on the older
   version's tag (`docs/ROLLBACK.md`). Backup, restore verification, the snapshot strip and the
   market sync have systemd timers on the VM, installed off until the cutover (above).
 - Alerts.
@@ -380,7 +383,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 |---|---|---|---|
 | Container logs (CloudWatch `awslogs`) | `scripts/blue-green-deploy.sh` `awslogs_args`, `docker-compose.{staging,prod}.yml` | Container start fails | `gcplogs`, done for staging here |
 | Env blob (Secrets Manager) | `scripts/fetch-secrets.sh` | Old `.env` or none | Secret Manager, done for staging here |
-| Images (ECR) | `deploy.yml`, `rollback.yml`, `scripts/cleanup-docker-images.sh` | Not reachable | Artifact Registry. `deploy.yml` pushes every main build to both registries in one push, so the digest is the same in each (Daatan/platform#71) |
+| Images (ECR) | `deploy.yml` | Not reachable | Artifact Registry, done. `deploy.yml` still pushes every main build to both registries, but nothing deploys from ECR; the push and the repository go in daatan#2570 |
 | ~~SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`)~~ | — | — | **Done in Daatan/platform#108:** the app reads both from env only; `src/lib/aws/secrets.ts` is gone |
 | ~~Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1)~~ | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | — | **Done in daatan#2458:** every member runs on Vertex (three on Vertex MaaS, Gemini on Vertex), so no panel call needs AWS credentials |
 | Avatar uploads (S3) | `src/lib/services/storage.ts` | No bucket configured | GCS (S3-compatible XML API with HMAC, or `@google-cloud/storage`). The AWS uploads buckets were empty and are removed (Daatan/platform#76); see below |
@@ -402,12 +405,9 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 | Workflow or action | What it does on AWS |
 |---|---|
-| `deploy.yml` | ECR push and retag; EC2 lookup; SSM deploy to production until `PROD_PLATFORM=gce` (staging deploys to GCE; production also syncs the GCE VM, see "Which workflow run deploys what") |
-| `rollback.yml` | ECR lookup; SSM deploy to production until `PROD_PLATFORM=gce`, then it dispatches `deploy.yml` on the older tag (the staging path refuses to run) |
-| `staging-wake` and `staging-stop-timer` actions | EC2 start and stop through SSM; only `rollback.yml`'s refused staging path still names them |
-| `ssm-deploy` action | Polls the SSM command |
-| `backup.yml` | SSM to prod until `PROD_PLATFORM=gce`; then it checks GCS only and takes no backup (daatan#2466) |
-| `watchdog.yml` | SSM disk/system checks on prod until `PROD_PLATFORM=gce` (then the VM's own timers), CloudWatch alarms, backup and strip freshness on S3 (and GCS once `PROD_PLATFORM=gce`, through gha-deploy's list-only grant on the bucket); the staging gate reads the GCE VM since daatan#2463 |
+| `deploy.yml` | ECR push and retag, unused; goes in daatan#2570. The AWS deploy is gone (daatan#2564) |
+| `rollback.yml`, `backup.yml` | None since daatan#2564 |
+| `watchdog.yml` | CloudWatch alarms. Backup and strip freshness read GCS through gha-deploy's list-only grant on the bucket (S3 only while `PROD_PLATFORM` is unset); the staging gate reads the GCE VM since daatan#2463 |
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
 | `oracle-jev-watchdog.yml` | Deleted (Daatan/platform#76). The checks run from retro's `oracle-watchdog.yml` against the GCE VM |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |

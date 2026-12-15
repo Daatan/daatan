@@ -17,8 +17,8 @@ const log = createLogger('cron-external-market-sync')
  * Read-only against each provider's API; best-effort (never throws). Hourly is
  * plenty — prices move slowly relative to the chart's resolution.
  *
- * Triggered hourly at :47 by EventBridge Scheduler → SSM
- * (terraform/market_sync_schedule.tf, daatan#2325).
+ * Triggered hourly at :47 by daatan-market-sync.timer on the production VM
+ * (infra/gcp/systemd, daatan#2325).
  * .github/workflows/external-market-sync.yml is a manual trigger only.
  */
 export async function GET(request: NextRequest) {

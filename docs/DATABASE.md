@@ -14,7 +14,7 @@ collation-version incident: text btree indexes silently corrupt on OS upgrades �
 [DEPLOYMENT.md](./DEPLOYMENT.md) (backups: on the GCE VM since 2026-12-07, systemd timers at
 04:00/16:00 UTC → GCS `daatan-prod-backups-654644841675`, RPO ≤ 12 h, `backup.yml` a freshness
 check only; the AWS era used an EventBridge schedule → S3 `daatan-db-backups-272007598366`; see
-"DB backups (S3)").
+"DB backups").
 
 ## Conventions
 

@@ -1,5 +1,5 @@
 # Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
-# The 16:00 UTC run of terraform/backup_schedule.tf, without the restore check: backup-db.sh
+# The 16:00 UTC backup, without the restore check: backup-db.sh
 # alone, on GCS. The restore check runs once a day, at 04:00 in daatan-backup.service; in the
 # day it starved the live site (daatan#2495). backup-db.sh still checks that every dump
 # decompresses to a complete pg_dump before it becomes the newest backup.

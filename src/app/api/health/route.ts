@@ -8,10 +8,11 @@ import { memoryUsageMb, toMb } from '@/lib/memory'
 // #1725 proposal 5: recycle the container on sustained memory pressure before the 2 GiB
 // cgroup limit (docker-compose.prod.yml / blue-green-deploy.sh) SIGKILLs it mid-request.
 // This alone does nothing — Docker's `--restart unless-stopped` restarts on process *exit*,
-// not on a failed healthcheck — the watchdog.yml disk-watchdog job is what turns a sustained
-// 503 here into a `docker restart daatan-app`. 1600 MB sits below the 2048 MB cgroup limit
-// with margin for the restart's own grace period, and above the ~1.4 GB day-old plateau
-// PR#1727 observed after capping the V8 heap at 1280 MB.
+// not on a failed healthcheck — daatan-health-check.timer on the production VM
+// (scripts/check-system-health.sh) is what turns a sustained 503 here into a
+// `docker restart daatan-app`. 1600 MB sits below the 2048 MB cgroup limit with margin for the
+// restart's own grace period, and above the ~1.4 GB day-old plateau PR#1727 observed after
+// capping the V8 heap at 1280 MB.
 const MEMORY_PRESSURE_RSS_MB = 1600
 
 export async function GET() {

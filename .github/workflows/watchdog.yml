@@ -7,24 +7,15 @@ name: Health Watchdog
 #     Makes HTTP requests to daatan.com / staging.daatan.com from GitHub's network.
 #     Telegram alerts sent here originate FROM GitHub Actions, not from the server.
 #     If GitHub Actions has an outage, this job stops silently.
-#     → Complemented by heartbeat.yml: the EC2 app process sends its own daily
-#       Telegram ping so you know the server is alive even if GH Actions is down.
-#
-#   disk-watchdog job (disk, CPU, memory):
-#     Starts on a GitHub Actions runner, then issues AWS SSM commands to EC2.
-#     The shell scripts (check-disk-space.sh, check-system-health.sh) EXECUTE ON
-#     the EC2 instance. Telegram alerts from those scripts are sent FROM the server
-#     using the TELEGRAM_BOT_TOKEN in the server's .env file — independent of GH.
-#     Production only: staging runs on a GCE VM (Daatan/platform#71), which SSM
-#     cannot reach. Skipped once the repository variable PROD_PLATFORM is `gce`
-#     (set at the cutover's W1, Daatan/platform#74): on the GCE VM the same two
-#     scripts run from systemd timers on the box (infra/gcp/systemd/daatan-disk-check
-#     and daatan-health-check, daatan#2466), every 15 and 5 minutes.
 #
 #   metric-alarm-watchdog job (CloudWatch alarms, backup and strip-archive freshness):
 #     Freshness comes from scripts/check-backup-freshness.sh: GCS alone while PROD_PLATFORM
 #     is `gce` (S3 is never asked: its bucket goes in Daatan/platform#76), S3 only while it is
 #     unset (the AWS era).
+#
+#   Disk, CPU and memory are not checked here: the production VM checks itself from systemd timers
+#     (infra/gcp/systemd/daatan-disk-check every 15 min, daatan-health-check every 5 min,
+#     daatan#2466) and sends its own Telegram alerts, independent of GitHub.
 #
 #   Staging (watchdog job): the VM `daatan-staging` is normally off (#2089). Its state is
 #     read from Google Cloud (Workload Identity, read-only `compute.viewer`) and it is
@@ -134,7 +125,7 @@ jobs:
             # Retries once (after RETRY_DELAY) before recording a failure — a
             # single transient network blip between the runner and the target
             # (2026-07-26 10:21 UTC: all 6 checks timed out for ~2 min with no
-            # app restart, no nginx errors, and no gap in the SSM-side disk
+            # app restart, no nginx errors, and no gap in the box's own disk
             # check) shouldn't page the clean channel. A real outage still
             # fails both attempts.
             for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
@@ -362,145 +353,8 @@ jobs:
           path: /tmp/drift-notified
           key: version-drift-notified-${{ hashFiles('drift-key.txt') }}
 
-  disk-watchdog:
-    name: Disk Check ${{ matrix.env.name }}
-    # AWS only. Once production runs on GCE these checks run on the VM itself, and the EC2 box
-    # here is the fenced old one: probing it would post "[production]" alerts about a box that
-    # no longer serves anything, and "SSM agent unreachable" once it is stopped.
-    if: vars.PROD_PLATFORM != 'gce'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      id-token: write
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        env:
-          - name: production
-            tag: prod
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
-
-      # SSM's own send-command dispatches without awaiting delivery: if the agent is
-      # unreachable, the two script steps below still exit 0 having done nothing (this
-      # is exactly what happened during the 2026-09-04 outage — the watchdog run just
-      # "failed" with no diagnostic). Alerts on every run while down, not only on the
-      # transition, since SSM's own console gives no other signal an agent went dark.
-      - name: Check SSM agent connectivity (prod)
-        if: matrix.env.tag == 'prod'
-        run: |
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=prod" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
-
-          if [[ -z "$INSTANCE_ID" || "$INSTANCE_ID" == "None" ]]; then
-            echo "⚠️ No prod instance found — skipping SSM connectivity check"
-            exit 0
-          fi
-
-          PING_STATUS=$(aws ssm describe-instance-information \
-            --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
-            --query "InstanceInformationList[0].PingStatus" \
-            --output text)
-
-          echo "SSM PingStatus for $INSTANCE_ID: $PING_STATUS"
-
-          if [ "$PING_STATUS" != "Online" ]; then
-            CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
-            CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-            MSG="🔌 <b>[production] SSM agent unreachable</b>%0AInstance: <code>$INSTANCE_ID</code>%0APingStatus: <b>${PING_STATUS:-None}</b>%0ADisk/system-health checks below will silently no-op until this recovers."
-            curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-              -d "chat_id=$CHAT_ID" \
-              -d "text=$MSG" \
-              -d "parse_mode=HTML" \
-              -d "disable_web_page_preview=true"
-          fi
-
-      - name: Run Disk Check via SSM
-        run: |
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=${{ matrix.env.tag }}" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
-
-          if [[ -z "$INSTANCE_ID" || "$INSTANCE_ID" == "None" ]]; then
-            echo "⚠️ No instance found for ${{ matrix.env.name }}"
-            exit 0
-          fi
-
-          echo "Found Instance: $INSTANCE_ID"
-
-          # Ship the script's own content — already on this runner via actions/checkout
-          # — instead of having the box curl it back from GitHub with a token embedded
-          # in the SSM command. That token was readable to anyone with ssm:ListCommands
-          # (daatan#1726); the script itself carries no secrets (it sources .env on the
-          # box for Telegram creds), so shipping its source is safe to expose.
-          SCRIPT_B64=$(base64 -w 0 scripts/check-disk-space.sh)
-          # SSM runs as root, so a bare ~ is /root: the script then found no .env, could
-          # not alert, and prod sat at 92-99% for days in silence (daatan#2168). Same
-          # HOME/cwd as the EventBridge backup command (terraform/backup_schedule.tf).
-
-          aws ssm send-command \
-            --document-name "AWS-RunShellScript" \
-            --targets "Key=instanceids,Values=$INSTANCE_ID" \
-            --comment "Disk Check ${{ matrix.env.name }}" \
-            --parameters commands='[
-              "set -e",
-              "export HOME=/home/ubuntu",
-              "mkdir -p /home/ubuntu/app/scripts",
-              "cd /home/ubuntu/app",
-              "echo '"$SCRIPT_B64"' | base64 -d > scripts/check-disk-space.sh",
-              "chmod +x scripts/check-disk-space.sh",
-              "./scripts/check-disk-space.sh '"${{ matrix.env.name }}"'"
-            ]' \
-            --output text
-
-      - name: Run System Health Check via SSM
-        run: |
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=${{ matrix.env.tag }}" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
-
-          if [[ -z "$INSTANCE_ID" || "$INSTANCE_ID" == "None" ]]; then
-            echo "⚠️ No instance found for ${{ matrix.env.name }}"
-            exit 0
-          fi
-
-          echo "Found Instance: $INSTANCE_ID"
-
-          # See "Run Disk Check via SSM" above: ship the script's own content instead
-          # of a GH-token-bearing curl, so nothing secret sits in an SSM parameter.
-          SCRIPT_B64=$(base64 -w 0 scripts/check-system-health.sh)
-
-          aws ssm send-command \
-            --document-name "AWS-RunShellScript" \
-            --targets "Key=instanceids,Values=$INSTANCE_ID" \
-            --comment "System Health Check ${{ matrix.env.name }}" \
-            --parameters commands='[
-              "set -e",
-              "mkdir -p ~/app/scripts",
-              "cd ~/app",
-              "echo '"$SCRIPT_B64"' | base64 -d > scripts/check-system-health.sh",
-              "chmod +x scripts/check-system-health.sh",
-              "./scripts/check-system-health.sh '"${{ matrix.env.name }}"'"
-            ]' \
-            --output text
-
   # Polls CloudWatch alarms (prefix: daatan-) and posts to Telegram if any are
-  # ALARM. Independent of SSM and the EC2 instance — so it still fires when the
-  # SSM agent is dead, which is exactly the OOM state the existing
-  # check-system-health.sh can't detect (because that script runs on the box
-  # via SSM dispatch-without-await).
+  # ALARM. These cover what is still in AWS, not the production VM.
   metric-alarm-watchdog:
     name: CloudWatch Alarm Check
     runs-on: ubuntu-latest
@@ -568,10 +422,10 @@ jobs:
         continue-on-error: true
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
-      # Backup freshness (#1957). The scheduled backups (EventBridge on AWS, the
-      # daatan-backup and daatan-backup-dump timers on the GCE VM) alert on their own failures from the box; this
-      # catches the case where no backup lands at all (schedule or timer off, SSM agent
-      # down, scripts missing). Backups run at 04:00/16:00 UTC, so a newest object older
+      # Backup freshness (#1957). The scheduled backups (the daatan-backup and
+      # daatan-backup-dump timers on the production VM) alert on their own failures from
+      # the box; this catches the case where no backup lands at all (timer off, VM down,
+      # scripts missing). Backups run at 04:00/16:00 UTC, so a newest object older
       # than 14 h means at least one slot was missed. One alert per stale newest backup
       # (cache key below), not every run.
       - name: Check DB backup freshness
@@ -594,17 +448,12 @@ jobs:
         env:
           STATE: ${{ steps.backup_fresh.outputs.state }}
           DETAIL: ${{ steps.backup_fresh.outputs.detail }}
-          PROD_PLATFORM: ${{ inputs.freshness_platform || vars.PROD_PLATFORM }}
         run: |
           if [ "$STATE" = stale ]; then
             # Missing backups are page-worthy → clean channel (fallback to noisy)
             CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
             CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-            if [ "$PROD_PLATFORM" = gce ]; then
-              WHERE='Check daatan-backup.timer (04:00) and daatan-backup-dump.timer (16:00) on the VM daatan-prod: systemctl list-timers daatan-backup*; journalctl -u daatan-backup.service -u daatan-backup-dump.service.'
-            else
-              WHERE='Check the EventBridge schedule daatan-prod-db-backup and the SSM command history.'
-            fi
+            WHERE='Check daatan-backup.timer (04:00) and daatan-backup-dump.timer (16:00) on the VM daatan-prod: systemctl list-timers daatan-backup*; journalctl -u daatan-backup.service -u daatan-backup-dump.service.'
             MSG=$(printf '🚨 <b>[production] DB backup is stale</b>\nNewest: %s\nExpected one every 12 h (04:00/16:00 UTC). %s' "$DETAIL" "$WHERE")
           else
             CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
@@ -624,8 +473,8 @@ jobs:
           path: /tmp/backup-freshness-alerted
           key: ${{ steps.backup_fresh.outputs.alert_key }}
 
-      # Snapshot-strip archive freshness (daatan#2434). The daily strip (EventBridge on
-      # AWS, daatan-snapshot-strip.timer on the GCE VM, 10:00 UTC) alerts on its own
+      # Snapshot-strip archive freshness (daatan#2434). The daily strip
+      # (daatan-snapshot-strip.timer on the production VM, 10:00 UTC) alerts on its own
       # failures from the box; this catches it never running at all. Hundreds of pooled
       # snapshots land a day, so 3 days with no new archive means either the strip isn't
       # running or the Oracul wrote no pools: worth a look either way. One alert per stale
@@ -650,16 +499,11 @@ jobs:
         env:
           STATE: ${{ steps.strip_fresh.outputs.state }}
           DETAIL: ${{ steps.strip_fresh.outputs.detail }}
-          PROD_PLATFORM: ${{ inputs.freshness_platform || vars.PROD_PLATFORM }}
         run: |
           if [ "$STATE" = stale ]; then
             CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
             CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-            if [ "$PROD_PLATFORM" = gce ]; then
-              WHERE='Check daatan-snapshot-strip.timer on the VM daatan-prod: systemctl list-timers daatan-snapshot-strip.timer; journalctl -u daatan-snapshot-strip.service.'
-            else
-              WHERE='Check the EventBridge schedule daatan-prod-snapshot-strip and the SSM command history (comment "Daily snapshot strip").'
-            fi
+            WHERE='Check daatan-snapshot-strip.timer on the VM daatan-prod: systemctl list-timers daatan-snapshot-strip.timer; journalctl -u daatan-snapshot-strip.service.'
             MSG=$(printf '🚨 <b>[production] Snapshot strip: no new archive for 3 days</b>\nNewest: %s\nExpected daily (10:00 UTC). %s' "$DETAIL" "$WHERE")
           else
             CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"

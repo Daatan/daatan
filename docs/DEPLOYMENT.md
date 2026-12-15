@@ -70,10 +70,9 @@ git push origin vX.Y.Z
 The tag push does **not** rebuild anything, re-run the tests (they passed on `main`, #1990) or redeploy staging. Instead:
 1. `resolve-release` waits for this commit's `main` run to finish `Deploy to Staging`
    successfully (up to 30 min)
-2. `deploy-production-gce` (with `PROD_PLATFORM=gce`, i.e. since 2026-12-07) checks that
-   Artifact Registry's `X.Y.Z` app and migrations images are the ones built from this commit
-   (`sha-<short>` digests) and runs the full blue-green deploy on the VM `daatan-prod`. On the
-   AWS box, `deploy-production` did the same against ECR's `X.Y.Z` / `X.Y.Z-migrations`.
+2. `deploy-production-gce` checks that Artifact Registry's `X.Y.Z` app and migrations images are
+   the ones built from this commit (`sha-<short>` digests) and runs the full blue-green deploy on
+   the VM `daatan-prod`
 
 So tag a `main` commit whose staging deploy succeeded — normally the current HEAD. A commit
 whose `main` build was cancelled by a newer merge was never on staging and cannot be released.
@@ -115,8 +114,7 @@ lint ────────┤
 unit-test* ──┼──► build ──┬──► build-app-image ────────┬──► deploy-staging   (push to main)
 integration ─┘ (Build &   └──► build-migrations-image ─┘
                 Test)
-                  build ─────► resolve-release ──┬──► deploy-production-gce   (tag push v*; PROD_PLATFORM=gce)
-                                                 └──► deploy-production       (AWS box: tag push only without PROD_PLATFORM=gce)
+                  build ─────► resolve-release ─────► deploy-production-gce   (tag push v*)
 
 unit-test*  = `unit-test` on PRs (related tests only, scripts/run-related-tests.sh)
               or `unit-test-full` on push/tag (full suite, 4 shards)
@@ -126,7 +124,7 @@ integration = `npm run test:integration` against the dockerized test postgres
 ```
 
 `build` ("Build & Test") is the required status check. It runs whenever the workflow wasn't
-cancelled (except a GCE production dispatch, `target: gce-*`, which deploys an already tested
+cancelled (except a production dispatch, which deploys an already tested
 image: see `docs/GCP_MIGRATION.md`) and its first step fails it unless typecheck, lint, integration and the unit job
 for the event all succeeded — a skipped required check would count as passing on GitHub, so
 it must fail instead of skipping.
@@ -177,14 +175,16 @@ always names an image whose tests passed.
 
 ### `resolve-release` job (tag / production dispatch)
 
-1. Resolve the version from the tag (or the required `version` input on a production dispatch)
+1. Resolve the version from the tag. A production dispatch must run on the version's own tag; a
+   `version` input, if given, must name the same one
 2. **Tag only:** refuse a tag **lower** than the version live on `https://daatan.com/api/health`
    (daatan#2188: a stale `v1.67.10` tag pushed after `v1.67.11` silently downgraded prod). An
    equal version passes, so re-running the live tag still restores it. Deliberate downgrades
    use the Rollback workflow or a manual production dispatch, which are not gated. Fails open
    (warning only) if the live version can't be read. The rules live in
-   `scripts/refuse-downgrade.sh`, and the check runs twice more later on (see `deploy-production`
-   below), because this one runs before the job queues for the deploy slot (daatan#2304).
+   `scripts/refuse-downgrade.sh`, and the check runs once more on the VM right before the swap
+   (Phase 4a below), because this one runs before the job queues for the deploy slot. On
+   2026-11-24 `v1.84.0` waited behind `v1.85.0`, ran after it and downgraded prod (daatan#2304).
 3. **Tag only:** wait (up to 30 min) for this commit's `main` run to finish `Deploy to Staging`
    successfully. Fails if it failed, was cancelled or superseded by a newer merge — tag the
    current `main` HEAD instead. Does not touch staging itself, so releases work while staging
@@ -192,9 +192,11 @@ always names an image whose tests passed.
 
 ### `deploy-production-gce` job ("Deploy to Production (GCE)", `environment: production`)
 
-With `PROD_PLATFORM=gce` this is the production deploy. It runs on a `v*` tag push, or on a
-dispatch with `target` `gce-standby` / `gce-rehearsal` / `gce-active` on the version's own tag
-(`--ref vX.Y.Z`). See `.github/workflows/deploy.yml` and `docs/GCP_MIGRATION.md`, "Which workflow
+The only production deploy. It runs on a `v*` tag push, or on a dispatch with `target`
+`gce-active` (the default), `gce-standby` or `gce-rehearsal` on the version's own tag
+(`--ref vX.Y.Z`). A tag push needs the repository variable `PROD_PLATFORM=gce` and fails without
+it. `rollback.yml` finds this job by its name, in runs of older tags too, so the name must not
+change. See `.github/workflows/deploy.yml` and `docs/GCP_MIGRATION.md`, "Which workflow
 run deploys what".
 
 1. Refuse unless the run is on `refs/tags/vX.Y.Z` and `package.json` at that commit says `X.Y.Z`;
@@ -205,33 +207,6 @@ run deploys what".
    must be equal, i.e. the tested image built from this very commit.
 4. Deploy through `.github/actions/gce-deploy` (`infra/gcp/deploy-on-vm.sh` on the VM), with
    downgrade refusal on a tag push and none on a dispatch.
-
-### `deploy-production` job (`environment: production`)
-
-> **AWS box only, now dead code.** With `PROD_PLATFORM=gce` this job does not run on a tag push; a
-> dispatch reaches it only with `target: ec2` and `confirm: EC2-ROLLBACK`. The box was destroyed in
-> Daatan/platform#76, so it has no target; its removal is #2564.
-
-1. **Tag only:** read the live version again and refuse a downgrade (`scripts/refuse-downgrade.sh`).
-   The job waits for the `deploy-production` concurrency slot. On 2026-11-24 `v1.84.0` waited behind
-   `v1.85.0`, ran after it and downgraded prod, because the only check had passed before the wait
-   (daatan#2304). Cancelling the queued run did not stop it.
-2. Configure AWS credentials (the OIDC role trusts only `main` and this environment; the
-   `production` environment itself accepts deployments only from `main` and `v*` tags)
-3. Look up the ECR digests of `X.Y.Z` and `X.Y.Z-migrations`; on a tag, require they equal
-   `sha-<commit>` / `sha-<commit>-migrations` (i.e. the images built from this very commit)
-4. Check EC2 SSM health (`Environment=prod` instance)
-5. SSM command:
-   - Pull the app and migrations images by those digests
-   - Run `blue-green-deploy.sh production` with `EXPECTED_VERSION` set, plus `REFUSE_DOWNGRADE=1`
-     on tag runs (Phase 4a)
-6. Poll + verify (via `.github/actions/ssm-deploy`)
-7. Send Telegram notification (to `TELEGRAM_CLEAN_CHAT_ID`, falling back to `TELEGRAM_CHAT_ID`)
-
-### Composite action: `.github/actions/ssm-deploy`
-
-Eliminates the duplicate SSM polling loop and health check used by both deploy jobs.
-Inputs: `command-id`, `health-url`, `app-version`.
 
 ---
 
@@ -270,7 +245,7 @@ Phase 8  Auth ✓      curl https://staging.daatan.com/api/auth/providers
 ```
 
 Every phase header in the deploy log carries the elapsed time (`[+83s] 🏥 Phase 4: …`),
-so the SSM command output shows where a slow deploy spent its time (daatan#1992).
+so the log shows where a slow deploy spent its time (daatan#1992).
 
 **Why a separate `daatan-edge` network (daatan#1998).** nginx reaches the app by the service
 alias (`app` / `app-staging` / `app-next`), and Docker can only give a running container an
@@ -334,36 +309,18 @@ the container still sees another inode or other content than the host file, and 
 host file passes `nginx -t` inside the running container; the first GCE deploy after #2491
 does this once.
 
-**Swap (proposal 2)**: `terraform/ec2.tf`'s prod `user_data` now provisions a 2 GiB
-swapfile on first boot — a shock absorber, not a leak fix, so `prod-ec2-swap-high`
-(≥25% for 15 min, `terraform/monitoring.tf`) gets a chance to fire as an early warning
-instead of the box going straight from healthy to OOM-killed. `ignore_changes = [ami,
-user_data]` on that resource means this never touches the already-running prod
-instance — to add swap on that (AWS-era, now stopped) box, run this once over SSM (`aws ssm send-command`,
-document root or the `/ssm` skill):
-
-```bash
-if [ ! -f /swapfile ]; then
-  sudo fallocate -l 2G /swapfile
-  sudo chmod 600 /swapfile
-  sudo mkswap /swapfile
-  sudo swapon /swapfile
-  echo '/swapfile none swap sw 0 0' | sudo tee -a /etc/fstab
-fi
-free -m
-```
+**Swap (proposal 2)**: the VM has a 2 GB swapfile, created by `gcp/startup-base.sh` in
+Daatan/platform — a shock absorber, not a leak fix.
 
 **Recycle on sustained memory pressure (proposal 5)**: `/api/health` returns HTTP 503
 with `status: "memory-pressure"` once RSS crosses 1600 MB (`src/app/api/health/route.ts`)
 — below the 2048 MB cgroup limit, above the ~1.4 GB day-old plateau. This alone changes
 nothing: Docker's `--restart unless-stopped` restarts on process *exit*, not on a failed
-healthcheck. `.github/workflows/watchdog.yml`'s disk-watchdog job (scheduled every 5 min; GitHub runs it a few times a day; production only) is what
-closes the loop — it runs `scripts/check-system-health.sh` over SSM, which reads
+healthcheck. `daatan-health-check.timer` on the production VM (every 5 minutes,
+`docs/GCP_MIGRATION.md`) is what closes the loop — it runs `scripts/check-system-health.sh`, which reads
 `/api/health` from inside the app container (`docker exec … wget`; the app has no published
 host port) and, after **2 consecutive** `memory-pressure` readings, issues
-`docker restart daatan-app` (`daatan-app-staging` on staging) and posts to Telegram. On the
-GCE VM (Daatan/platform#74) `daatan-health-check.timer` runs the same script every 5 minutes
-instead (`docs/GCP_MIGRATION.md`), so there the restart follows within ~10 minutes. A
+`docker restart daatan-app` and posts to Telegram, so the restart follows within ~10 minutes. A
 restart sends SIGTERM (graceful, drains in-flight requests) before SIGKILL, well ahead of
 the cgroup's hard 2 GiB limit. A plain `degraded` (DB) status never triggers a restart.
 
@@ -431,14 +388,11 @@ unreachable) dumps first:
   (daatan#2434) would trip on a dump that was fine.
 - **Cost:** the status check is one short container run (seconds). The dump itself only
   happens on migration deploys; on prod it took about 9.5 min in v1.66.38 and grows with
-  the DB. On the AWS box it ran inside the 25 min wait in `.github/actions/ssm-deploy`; if a
-  deploy outlasted that wait, the run reported failure while the host kept going: check
-  the SSM command's own result, and if it succeeded add the skipped `release-X.Y.Z` ECR
-  tags by hand (see the "Mark images as released" step in `deploy.yml`). On the GCE VMs the
-  same dump runs inside the `gce-deploy` session (`infra/gcp/deploy-on-vm.sh`).
+  the DB. It runs inside the `gce-deploy` session (`infra/gcp/deploy-on-vm.sh`), under the
+  production job's 30 min limit.
 
 These are separate from, and do not replace, the twice-daily backups (on GCE, the VM's
-timers write them to GCS; see [DB backups (S3)](#db-backups-s3)).
+timers write them to GCS; see [DB backups](#db-backups)).
 
 **Restoring** (writes made between the dump and the restore are lost; prefer a forward
 fix or a hand-written down-migration when the data is intact). On the host, production names
@@ -464,29 +418,12 @@ docker exec daatan-postgres psql -U daatan -d daatan -c "SELECT count(*) FROM us
 
 Then bring back the version that matches the restored schema.
 
-- **GCE (production and staging today):** run the **Rollback** workflow for `X.Y.Z`
-  (`docs/ROLLBACK.md`). Its `rollback-gce` job deploys `X.Y.Z` from its own tag, and
-  `deploy-on-vm.sh` pulls that version's migrations image by digest and tags it
-  `daatan-migrations:latest` before Phase 5 (`infra/gcp/deploy-on-vm.sh`), so there is no
-  manual re-tag. For staging, `rollback.yml` refuses; dispatch `deploy-gcp.yml --ref vX.Y.Z`
-  instead (`docs/ROLLBACK.md`, Option A).
-- **AWS box only** (`PROD_PLATFORM` not `gce`): **first re-point the local migrations tag at
-  that version** — the AWS Rollback path does not pull a migrations image, so its Phase 5 would
-  run the newer `daatan-migrations:latest` and re-apply the very migrations you just rolled back
-  (the dump's `_prisma_migrations` doesn't list them):
-
-```bash
-ECR=272007598366.dkr.ecr.eu-central-1.amazonaws.com
-aws ecr get-login-password --region eu-central-1 | docker login --username AWS --password-stdin $ECR
-docker pull $ECR/daatan-app:release-X.Y.Z-migrations     # the version you are rolling back to
-docker tag  $ECR/daatan-app:release-X.Y.Z-migrations daatan-migrations:latest
-```
-
-(AWS-era staging: pull `X.Y.Z-migrations` — `release-` tags exist only for prod releases — and
-tag it `daatan-migrations:staging-latest`.)
-
-then run the **Rollback** workflow for `X.Y.Z` (`docs/ROLLBACK.md`). On either path, Phase 4b/5
-then find the schema up to date. If a collation-sensitive index looks wrong afterwards, see
+Run the **Rollback** workflow for `X.Y.Z` (`docs/ROLLBACK.md`). Its `rollback-gce` job deploys
+`X.Y.Z` from its own tag, and `deploy-on-vm.sh` pulls that version's migrations image by digest
+and tags it `daatan-migrations:latest` before Phase 5 (`infra/gcp/deploy-on-vm.sh`), so there is
+no manual re-tag. For staging, `rollback.yml` refuses; dispatch `deploy-gcp.yml --ref vX.Y.Z`
+instead (`docs/ROLLBACK.md`, Option A). Phase 4b/5 then find the schema up to date. If
+a collation-sensitive index looks wrong afterwards, see
 `docs/DATABASE_COLLATION.md`.
 
 ---
@@ -561,27 +498,18 @@ build — the standalone runner is the only place this bites.
 > On Google Cloud (Daatan/platform#71, #74): staging has been the GCE VM `daatan-staging` since
 > 2026-12-04 and production the GCE VM `daatan-prod` since 2026-12-07, both reached over IAP +
 > OS Login. How they deploy and the full list of AWS dependencies are in
-> [GCP_MIGRATION.md](./GCP_MIGRATION.md). The EC2 table below is the AWS era: the prod box is
-> stopped and kept for an EC2 rollback; the staging box is destroyed.
+> [GCP_MIGRATION.md](./GCP_MIGRATION.md). The old EC2 boxes are destroyed (Daatan/platform#76).
 
-### EC2 Instances
-
-| Role        | Instance ID             | IP               | Tag                   | IAM Role                    |
-|-------------|-------------------------|------------------|-----------------------|-----------------------------|
-| Production (destroyed with its EIP, Daatan/platform#76) | `i-04ea44d4243d35624`   | —  | `Environment=prod`    | `daatan-ec2-role-prod`      |
-| Staging (destroyed with its EIP, Daatan/platform#76) | `i-0406d237ca5d92cdf` | — | `Environment=staging` | `daatan-ec2-role-staging` |
-
-- **Access**: AWS SSM only — port 22 is closed
-- **SSL**: Each instance has its own Let's Encrypt certificate via `certbot/dns-route53`. The GCE
-  VMs renew over HTTP-01 through nginx's `/.well-known/acme-challenge/` instead
-  (`docker-compose.prod.gcp.yml`).
+- **Access**: IAP + OS Login only; the firewall admits port 22 from IAP's range alone
+- **SSL**: each VM has its own Let's Encrypt certificate, renewed over HTTP-01 through nginx's
+  `/.well-known/acme-challenge/` (`docker-compose.prod.gcp.yml`)
 
 ### Staging is normally off
 
 Staging runs only when something needs it (#2089). It is the GCE VM `daatan-staging`
 (Daatan/platform#71). Its static address survives every stop, and so do the disk and database.
 `staging.daatan.com` and `next.daatan.com` point at it (`terraform/route53.tf`). The old AWS
-staging box no longer receives deploys and stays off.
+staging box is destroyed.
 
 **To use it, run one command:**
 
@@ -603,8 +531,7 @@ latest `main`, because every merge deploys there.
 - **`watchdog.yml` and `cert-expiry.yml`** read the GCE VM's state (daatan#2463) and probe staging
   only while it is `RUNNING` (the page probes after 5 minutes of uptime). GitHub runs both a few
   times a day, so most staging sessions get no outside probe: the deploy's own health check on the
-  VM is still the main signal. The on-box disk/CPU/memory checks cover production only (SSM does
-  not reach the VM). Every deploy also starts the `certbot` renewal loop.
+  VM is still the main signal. The on-box disk/CPU/memory checks cover production only. Every deploy also starts the `certbot` renewal loop.
 - **Rollback:** `rollback.yml` refuses `environment: staging`. To put staging on an older
   version, dispatch `deploy-gcp.yml` from that version's tag (`v1.94.0` or later; older tags
   have no `deploy-gcp.yml`).
@@ -615,115 +542,73 @@ latest `main`, because every merge deploys there.
 - **Releases are unaffected.** A tag waits for that commit's `Deploy to Staging` to succeed, and
   that job starts the VM.
 
-### DB backups (S3)
-
-> **Production backs up on the GCE VM since the 2026-12-07 cutover.** The systemd timers
-> `daatan-backup.timer` (04:00 UTC, backup + restore check) and `daatan-backup-dump.timer`
-> (16:00 UTC, dump only) write to `gs://daatan-prod-backups-654644841675` ("On the GCE VM"
-> below, and `docs/GCP_MIGRATION.md`, "Scheduled host jobs"); `backup.yml` only checks their
-> freshness. The S3 bucket, the EventBridge schedule (now `DISABLED` in
-> `terraform/backup_schedule.tf`) and the SSM paths described first are the AWS era, kept for an
-> EC2 rollback.
+### DB backups
 
 The prod database is dumped twice a day, at **04:00 and 16:00 UTC** (RPO ≤ 12 h), to
-`s3://daatan-db-backups-272007598366/backups/<UTC timestamp>.sql.gz`; the newest 60 are
-kept, and every backup is restore-verified in a throwaway, memory-capped container. On the GCE
-VM (below) only the 04:00 backup is (daatan#2495).
+`gs://daatan-prod-backups-654644841675/backups/<UTC timestamp>.sql.gz`. The VM `daatan-prod` takes
+the backups itself, from systemd timers (`infra/gcp/systemd/`, through `infra/gcp/host-job.sh`;
+`docs/GCP_MIGRATION.md`, "Scheduled host jobs"):
 
-- **AWS-era trigger: EventBridge Scheduler → SSM Run Command** (`terraform/backup_schedule.tf`,
-  schedule `daatan-prod-db-backup`, #1957; `DISABLED` since the cutover). It runs `scripts/backup-db.sh` and then
-  `scripts/verify-backup.sh` from `~/app/scripts` on the prod box. Those copies are shipped
-  by `deploy-production` (`DEPLOY_FILES` in `deploy.yml`), so a change to either script
-  reaches the scheduled run only with the next `v*` release. GitHub's cron fired 4–5 h late
-  on average, which is why the schedule moved off it.
-- **With production on GCE (`PROD_PLATFORM=gce`), `backup.yml` takes no backup** (daatan#2466).
-  It runs from `main`, which has no access to the prod VM on purpose (Daatan/platform#84). Its
-  `check-gce` job signs in as `gha-deploy` (list-only on the bucket) and runs
-  `ONLY_GCS=1 scripts/check-backup-freshness.sh backup`: green when the newest
-  `backups/*.sql.gz` in GCS is younger than the `max_age_hours` input (13 by default), red when
-  it is older or the listing fails. A red run's summary has the command that takes a backup on
-  the VM: `daatan-backup-dump.service`, the dump alone, about 9 min. That is a production action.
-  S3 is not asked: nothing there is a backup of the live database any more. The SSM job below
-  runs only while the variable is unset.
-- **Manual path: `backup.yml`** (`workflow_dispatch` only). Its cron fallback was retired on
-  2026-10-27 after 12/12 on-time EventBridge runs: the late cron found the lock free and took
-  a second full backup each time, so keep-newest-60 covered ~12.5 days instead of ~30. It ships
-  the script inline from the checkout, so it does not depend on what is on the box.
-- **Streamed, nothing staged on disk.** `backup-db.sh` pipes `pg_dump | gzip | aws s3 cp -`
-  straight to S3 (daatan#2168: staging the ~4 GB dump in `/tmp` failed every backup for ~42 h
-  once the root disk filled). A failed `pg_dump` fails the run and the partial object is
-  removed; so is a result under 256 KiB, or one that, read back from S3, does not decompress to
-  pg_dump's closing `-- PostgreSQL database dump complete` comment. Until v1.93.7 the check was
-  "under half the newest existing backup" instead. After the 2026-12-01 snapshot strip
-  (daatan#2434) took the dump from 7.3 GB to 0.7 GB, that rule threw away the 2026-12-02 04:00
-  backup as incomplete. The deleted object stays as a noncurrent version under Object Lock.
-  `backup.yml` waits up to 25 min for the dump and 55 min for the restore verification, and
-  fails if either runs out. Each wait runs on its own 60-min AWS session: the job re-assumes
-  the role before the verify step, because the role's `MaxSessionDuration` is 3600 s and the
-  two waits together run longer. Keep the verify wait under 60 min. On 2026-11-26 a single
-  session expired mid-wait: the job failed and alerted, and the restore check passed 3 min later.
-- **Time limits (daatan#2303).** The scheduled SSM command may run 120 min
-  (`db_backup_execution_timeout` in `backup_schedule.tf`). It exports `VERIFY_DEADLINE`, and
-  `verify-backup.sh` gives the restore whatever is left of it (50 min on manual runs, which pass
-  no deadline; the 50-min default does not cap scheduled runs). A restore that runs out of
-  budget stops and alerts. Before this, SSM's limit
-  SIGKILLed the run mid-restore: no trap ran, nothing alerted, and every scheduled verification
-  from 2026-11-20 ended `TimedOut` for days. Each successful run logs seconds per GiB of dump,
-  the number to watch as the DB grows.
-- **No double runs.** Both scripts take the same box-side `flock`
+- `daatan-backup.timer`, 04:00: `scripts/backup-db.sh`, then `scripts/verify-backup.sh`, which
+  restores the dump into a throwaway, memory-capped container;
+- `daatan-backup-dump.timer`, 16:00: the dump alone. A daytime restore check starved the site
+  (daatan#2495).
+
+`gce-deploy` ships the scripts to `~/app/scripts` on the VM, so a change to one reaches the
+scheduled run only with the next `v*` release.
+
+- **Streamed, nothing staged on disk.** `backup-db.sh` pipes `pg_dump | gzip` straight to the
+  bucket (daatan#2168: staging the ~4 GB dump in `/tmp` failed every backup for ~42 h once the root
+  disk filled).
+- **A failed dump never becomes the newest backup.** The bucket keeps every object 14 days and
+  refuses to delete it (retention policy). So the dump goes to `backups/incoming/<timestamp>.sql.gz`,
+  is checked there, and only then is copied server-side to `backups/<timestamp>.sql.gz`. The checks:
+  `pg_dump` exited 0, the result is at least 256 KiB, and, read back, it decompresses to pg_dump's
+  closing `-- PostgreSQL database dump complete` comment. A failed one stays in `incoming/` and
+  expires. Until v1.93.7 the check was "under half the newest existing backup" instead; after the
+  2026-12-01 snapshot strip (daatan#2434) took the dump from 7.3 GB to 0.7 GB, that rule threw away
+  a good backup. `verify-backup.sh` lists `backups/*.sql.gz`, which matches only objects directly
+  under `backups/`, so it never restores a dump still in `incoming/`.
+- **Retention:** the bucket's lifecycle rule deletes `backups/` objects, `incoming/` included, after
+  30 days. `archive/` is kept. Another bucket: `GCS_BACKUP_BUCKET`.
+- **The backups yield the CPU to the site:** a low CPU weight and quota, and the verify container
+  has its own CPU cap (`VERIFY_CPUS`, default 0.5).
+- **Time limits (daatan#2303).** `host-job.sh` exports `VERIFY_DEADLINE`, and `verify-backup.sh`
+  gives the restore whatever is left of it (50 min on a run by hand, which passes no deadline). A
+  restore that runs out of budget stops and alerts. Before this, the runner's limit SIGKILLed the
+  run mid-restore: no trap ran, nothing alerted, and every scheduled verification from 2026-11-20
+  ended `TimedOut` for days. Each successful run logs seconds per GiB of dump, the number to watch
+  as the DB grows.
+- **No double runs.** Both scripts take the same `flock` on the VM
   (`/var/lock/daatan-db-backup.lock`). Whichever run comes second exits 0 with
-  `BACKUP_SKIPPED` / `VERIFY_SKIPPED`; `backup.yml` reports that as a green no-op and skips its
-  own verify step.
-- **Alerts.** On the scheduled path the scripts alert Telegram themselves (credentials from
-  `~/app/.env`): `backup-db.sh` because the run sets `BACKUP_ALERT_ON_FAILURE=1`,
-  `verify-backup.sh` always. `backup.yml` keeps its own failure step. Independently,
-  `watchdog.yml` (`metric-alarm-watchdog` job) alerts the clean channel when the newest
-  `backups/` object is older than 14 h — this catches a schedule that never fires.
-- **Object Lock (GOVERNANCE, 14 d default retention)** since 2026-10-27 (#1957 B1,
-  `aws_s3_bucket_object_lock_configuration.backups` in `terraform/s3.tf`). Every backup
-  version is undeletable for 14 days except by a principal holding
-  `s3:BypassGovernanceRetention` — so a compromised box or CI role cannot wipe the history.
-  The keep-60 prune (`aws s3 rm`, no version id) still works: it only adds a delete marker.
-  Uploads must carry a checksum header, which AWS CLI v2 ≥ 2.23 sends by default. Enabling
-  Object Lock on a bucket is permanent; the retention rule itself can be changed or removed.
-  Staging's bucket is not locked. No cross-region copy (B2/B3 not chosen).
-- **The lock has one more user.** The daily snapshot-pool strip at 10:00 UTC
-  (`terraform/snapshot_strip_schedule.tf`, daatan#2434; on the GCE VM the
-  `daatan-snapshot-strip.timer`, enabled only once the S3 archive is synced to GCS,
-  `docs/GCP_MIGRATION.md`) takes the same lock, and so do its
-  manual runs. A backup that fires during one skips its slot, so start manual runs well clear of
-  04:00 and 16:00. The strip writes to `archive/context-snapshot-sources/` in this bucket. The
-  lifecycle rule doesn't touch that prefix; only `backups/` objects expire. Runbook: `docs/DATABASE.md`
-  "Stripping superseded snapshot pools".
-- **Run one now:** on EC2, `gh workflow run backup.yml -R Daatan/daatan`. On GCE that only checks; take one on the VM with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'` (the dump alone, about 9 min; prescribed by `backup.yml`). `daatan-backup.service` is the heavier option: its restore check slows the site for about half an hour (daatan#2495). Either is a production action. To confirm it worked, look in `journalctl -u daatan-backup-dump.service` for `Uploaded gs://daatan-prod-backups-654644841675/backups/<ts>.sql.gz` timestamped after the start: a run that finds another backup holding the lock prints `BACKUP_SKIPPED` and exits 0 (`scripts/backup-db.sh`), and a green `backup.yml` only means some backup is under 13 h old.
-- **Checking the schedule:** on the GCE VM, `systemctl list-timers 'daatan-*'` and
+  `BACKUP_SKIPPED` / `VERIFY_SKIPPED`. The daily snapshot-pool strip (`daatan-snapshot-strip.timer`,
+  10:00 UTC, daatan#2434) takes the same lock, and so do its manual runs: start those well clear of
+  04:00 and 16:00. Runbook: `docs/DATABASE.md` "Stripping superseded snapshot pools".
+- **Alerts.** The scripts alert Telegram themselves (credentials from `~/app/.env`), and a failed
+  unit alerts from its `OnFailure=` handler. Independently, `watchdog.yml` (`metric-alarm-watchdog`
+  job) alerts the clean channel when the newest `backups/` object is older than 14 h
+  (`scripts/check-backup-freshness.sh`): this catches a timer that never fires.
+- **`backup.yml` takes no backup** (daatan#2466). It runs from `main`, which has no access to the
+  prod VM on purpose (Daatan/platform#84). It signs in as `gha-deploy` (list-only on the bucket) and
+  is green when the newest `backups/*.sql.gz` is younger than the `max_age_hours` input (13 by
+  default), red when it is older or the listing fails. A red run's summary has the command below.
+- **Run one now** (a production action): `gcloud compute ssh daatan-prod --project daatan --zone
+  europe-west3-a --tunnel-through-iap --command 'sudo systemctl start daatan-backup-dump.service'`
+  (the dump alone, about 9 min). `daatan-backup.service` is the heavier option: its restore check
+  slows the site for about half an hour (daatan#2495). To confirm it worked, look in
+  `journalctl -u daatan-backup-dump.service` for
+  `Uploaded gs://daatan-prod-backups-654644841675/backups/<ts>.sql.gz` timestamped after the start:
+  a run that finds another backup holding the lock prints `BACKUP_SKIPPED` and exits 0, and a green
+  `backup.yml` only means some backup is under 13 h old.
+- **Checking the schedule:** on the VM, `systemctl list-timers 'daatan-*'` and
   `journalctl -u daatan-backup.service` (or `daatan-backup-dump.service`), and the newest
-  `backups/` objects in GCS. AWS era: the 04:00/16:00 objects in S3 and the SSM command history
-  for comment "Scheduled DB backup (EventBridge, #1957)". A missed run also trips the watchdog's
-  14 h freshness alert (`scripts/check-backup-freshness.sh`: S3, and also GCS once
-  `PROD_PLATFORM=gce`).
-- **On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74).** Both scripts, and the snapshot
-  strip (`docs/DATABASE.md`), also work against
-  GCS: `gs://daatan-prod-backups-654644841675` by default, another bucket via `GCS_BACKUP_BUCKET`.
-  Without the variable they run exactly as above. They stay single self-contained files, because
-  `backup.yml` ships `backup-db.sh` alone. On GCS:
-  - The bucket keeps every object 14 days and refuses to delete it (retention policy). So
-    `backup-db.sh` streams the dump to `backups/incoming/<timestamp>.sql.gz`, runs the same
-    checks on it there, and only then copies it server-side to `backups/<timestamp>.sql.gz`. A
-    failed dump never becomes the newest backup; it stays in `incoming/` and expires.
-  - There is no keep-60 prune: the bucket's lifecycle rule deletes `backups/` objects, `incoming/`
-    included, after 30 days. `archive/` is kept.
-  - Both scripts list `backups/*.sql.gz`, which matches only objects directly under `backups/`,
-    so `verify-backup.sh` never restores a dump still in `incoming/`.
-  - The failure alert points to the VM's journal instead of SSM.
-  - `gce-deploy` ships all three scripts to `~/app/scripts` on the VM. There the systemd timer
-    `daatan-backup.timer` runs backup and verify at 04:00 UTC and `daatan-backup-dump.timer` the
-    backup alone at 16:00 (daatan#2495: a daytime restore check starved the site), through
-    `infra/gcp/host-job.sh` with the same environment and time limit as the SSM command, and a
-    failed run alerts from its `OnFailure=` unit. Both run with a low CPU weight and quota, the
-    verify container with its own CPU cap (`VERIFY_CPUS`, default 0.5). The timers are installed
-    off and are turned on by hand in the cutover window (`docs/GCP_MIGRATION.md`, "Scheduled host
-    jobs"); on production they take the backups described at the top of this section.
+  `backups/` objects in the bucket.
+
+**The old S3 bucket.** Until the 2026-12-07 cutover the backups went to
+`s3://daatan-db-backups-272007598366/backups/`, from EventBridge Scheduler over SSM. Nothing writes
+there now and nothing there is a backup of the live database. Its Object Lock (GOVERNANCE, 14 days)
+keeps the last objects until 2026-12-21; the bucket goes after that, in Daatan/platform#76. Without
+`DEPLOY_PLATFORM=gcp` the scripts still use S3, and that mode goes with the bucket.
 
 ---
 
@@ -790,9 +675,7 @@ tag with `target: gce-active`:
 gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-active
 ```
 
-The AWS box (`target: ec2`, the input's default) is destroyed (Daatan/platform#76), so an `ec2`
-dispatch has nothing to deploy to; removing that path is #2564. See `docs/GCP_MIGRATION.md`,
-"Which workflow run deploys what".
+`gce-active` is the default target. See `docs/GCP_MIGRATION.md`, "Which workflow run deploys what".
 
 ### Rollback production
 

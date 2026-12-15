@@ -1,15 +1,13 @@
 #!/bin/bash
 # One scheduled host job on the production GCE VM (Daatan/platform#74), run by its systemd unit
-# in infra/gcp/systemd/. Each job runs the same commands the AWS box gets from EventBridge over
-# SSM, with DEPLOY_PLATFORM=gcp so the scripts use the GCS bucket:
+# in infra/gcp/systemd/. Each job sets DEPLOY_PLATFORM=gcp so the scripts use the GCS bucket:
 #
-#   host-job.sh backup        DB backup, then restore verification   terraform/backup_schedule.tf (04:00)
-#   host-job.sh backup-dump   DB backup only (daatan#2495)            terraform/backup_schedule.tf (16:00)
-#   host-job.sh strip         snapshot strip with APPLY=1            terraform/snapshot_strip_schedule.tf
-#   host-job.sh market-sync   linked Polymarket/Kalshi price sync    terraform/market_sync_schedule.tf
-#   host-job.sh disk-check    disk space alert                       watchdog.yml disk-watchdog (SSM)
-#   host-job.sh health-check  memory/CPU alerts, memory-pressure     watchdog.yml disk-watchdog (SSM)
-#                             restart of daatan-app
+#   host-job.sh backup        DB backup, then restore verification (04:00 UTC)
+#   host-job.sh backup-dump   DB backup only (16:00 UTC, daatan#2495)
+#   host-job.sh strip         snapshot strip with APPLY=1
+#   host-job.sh market-sync   linked Polymarket/Kalshi price sync
+#   host-job.sh disk-check    disk space alert
+#   host-job.sh health-check  memory/CPU alerts, memory-pressure restart of daatan-app
 #
 # The two checks ran from GitHub over SSM on AWS, a few times a day at best (GitHub's cron runs
 # hours late). Here they run on their timers, so their alerts repeat at most once per
@@ -37,7 +35,7 @@ private_copies() {
 
 backup() {
   # Taken first, so the deadline counts the backup's time too: 60 s short of the unit's time
-  # limit, for the alert and container cleanup (the SSM command does the same).
+  # limit, for the alert and container cleanup.
   [ -n "${JOB_TIMEOUT:-}" ] || die "JOB_TIMEOUT is unset: the unit sets it to its TimeoutStartSec"
   export VERIFY_DEADLINE=$(($(date +%s) + JOB_TIMEOUT - 60))
   private_copies backup-db.sh verify-backup.sh

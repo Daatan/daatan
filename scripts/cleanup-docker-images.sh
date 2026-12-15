@@ -6,7 +6,7 @@
 # running container, because `docker rmi` fails loudly on those.
 #
 # Usage: cleanup-docker-images.sh [KEEP_COUNT]
-# Designed to run on the EC2 host via SSM, before a pull.
+# Designed to run on the server, before a pull.
 #
 
 set -u

@@ -1,9 +1,8 @@
 name: News-Indexer Watchdog
 #
 # Monitors the news-indexer (scrapper.daatan.com) — free disk space + DB / pipeline
-# health — by polling its public /stats endpoint. The news-indexer EC2 is NOT covered
-# by watchdog.yml's disk-watchdog (that targets the daatan-backend instances only), so
-# this fills that gap.
+# health — by polling its public /stats endpoint. Neither watchdog.yml nor the production
+# VM's own disk and health timers look at the news-indexer VM, so this fills that gap.
 #
 #   • Runs every 2 hours, on even UTC hours. ALERT-ONLY: posts a 🚨 to BOTH Telegram
 #     channels (clean + noisy) when something looks suspicious, and stays silent

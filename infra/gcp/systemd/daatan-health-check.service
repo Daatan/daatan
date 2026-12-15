@@ -1,5 +1,4 @@
 # Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
-# On AWS, watchdog.yml's disk-watchdog job ran this check over SSM, a few times a day.
 [Unit]
 Description=daatan memory/CPU check, and the app's memory-pressure restart
 OnFailure=daatan-job-failed@%n.service
