@@ -13,9 +13,9 @@ name: Backfill Embeddings
 #   That is how the Feb-May 2026 rows in #1371 stranded. See #1369.
 #
 # WHERE THIS RUNS:
-#   A GitHub Actions runner makes the HTTP request; the EC2 app process does the work
-#   (Gemini embed -> pgvector write). Same mechanism as heartbeat.yml /
-#   external-market-sync.yml — NOT an EC2 crontab, despite what this route's docstring
+#   A GitHub Actions runner makes the HTTP request; the app on the production VM
+#   does the work (Gemini embed -> pgvector write). Same mechanism as heartbeat.yml /
+#   external-market-sync.yml — NOT a crontab on the server, despite what this route's docstring
 #   claimed until #1369. There is no crontab on the prod box at all.
 #
 # FAILURE MODES:

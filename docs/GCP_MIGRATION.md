@@ -386,8 +386,8 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Images (ECR) | `deploy.yml` | Not reachable | Artifact Registry, done. `deploy.yml` still pushes every main build to both registries, but nothing deploys from ECR; the push and the repository go in daatan#2570 |
 | ~~SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`)~~ | — | — | **Done in Daatan/platform#108:** the app reads both from env only; `src/lib/aws/secrets.ts` is gone |
 | ~~Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1)~~ | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | — | **Done in daatan#2458:** every member runs on Vertex (three on Vertex MaaS, Gemini on Vertex), so no panel call needs AWS credentials |
-| Avatar uploads (S3) | `src/lib/services/storage.ts` | No bucket configured | GCS (S3-compatible XML API with HMAC, or `@google-cloud/storage`). The AWS uploads buckets were empty and are removed (Daatan/platform#76); see below |
-| Nova Pro, Sonnet second opinion (via the Oracul) | `src/lib/llm/registry.ts` | Unaffected: it is an HTTPS call to the Oracul | Moves with the Oracul |
+| ~~Avatar uploads (S3)~~ | `src/lib/services/storage.ts` | — | **Done in daatan#2507:** a local volume on the VM; see "Uploads (avatars)" below |
+| ~~Nova Pro leg of the LLM chain (Bedrock, via the Oracul)~~ | `src/lib/llm/registry.ts` | — | **Done:** dropped on 2026-12-13 (Daatan/platform#69) |
 
 **Host scripts:**
 
@@ -397,9 +397,9 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Snapshot strip (`aws s3`) | `scripts/strip-snapshot-sources.sh` | **Done:** with `DEPLOY_PLATFORM=gcp` it keeps the archive in `gs://<GCS_BACKUP_BUCKET>/archive/context-snapshot-sources/` with `gcloud storage`; without it nothing changes. `gce-deploy` ships it to the VM. **Before its first run on GCE, sync `archive/` from S3 and compare object counts and sizes:** the archive is the only copy of what the strip removed, and a restore reads only from the platform's own bucket |
 | Operator scripts: `restore_secrets.sh` (Secrets Manager), `rollback.sh` (ECR), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
 | EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | **Done:** the EC2 path with `curl -f`, the host name anywhere else. Both run from timers on the VM (`daatan-disk-check`, `daatan-health-check`) |
-| EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | `terraform/backup_schedule.tf`, `snapshot_strip_schedule.tf`, `market_sync_schedule.tf` (prod only) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Installed off; turned on by hand in the cutover window |
-| EventBridge staging stop, 03 UTC | `terraform/staging_schedule.tf` | systemd timer, done here |
-| Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | HTTP-01 webroot, as staging already does, or a Cloud DNS plugin after the DNS move |
+| EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | Deleted from `terraform/` (daatan#2566) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Turned on by hand in the cutover window |
+| EventBridge staging stop, 03 UTC | Deleted from `terraform/` | **Done:** systemd timer |
+| Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | **Done:** HTTP-01 through nginx, as on staging (`docker-compose.prod.gcp.yml`) |
 
 **CI / GitHub Actions.** These use the AWS OIDC role `AWS_ROLE_ARN`:
 
@@ -420,7 +420,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 - the SES SMTP IAM users;
 - CloudWatch alarms, then SNS, then the `infra/telegram-alerts` Lambda;
 - Budgets;
-- the S3 uploads and backups buckets;
+- the S3 backups bucket;
 - the Terraform state bucket and lock tables.
 
 Outbound app mail uses Resend, so it does not depend on AWS. Despite its name,

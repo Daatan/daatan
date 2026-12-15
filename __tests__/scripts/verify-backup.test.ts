@@ -161,7 +161,7 @@ describe('verify-backup.sh on GCS (DEPLOY_PLATFORM=gcp)', () => {
   })
 })
 
-// backup.yml ships this script from main to the AWS box, so its AWS path is live at merge.
+// The AWS-era path: nothing runs it since 2026-12-07. It goes with the S3 bucket (Daatan/platform#76).
 describe('verify-backup.sh on S3 (DEPLOY_PLATFORM unset)', () => {
   it('restores the newest backup from s3://<bucket>/backups/ and never calls gcloud', () => {
     const r = run(
