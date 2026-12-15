@@ -96,18 +96,9 @@ resource "aws_iam_role_policy" "github_actions_ssm" {
   policy = jsonencode({
     Version = "2012-10-17"
     Statement = [
-      {
-        # SendCommand is authorized on both the document and the target instance,
-        # so listing them here limits CI to running shell commands on these hosts
-        # only (platform#34; it was Resource "*": any instance, any document).
-        Sid    = "SendCommandToKnownHosts"
-        Effect = "Allow"
-        Action = ["ssm:SendCommand"]
-        Resource = [
-          "arn:aws:ssm:eu-central-1::document/AWS-RunShellScript",
-          aws_instance.production.arn,
-        ]
-      },
+      # SendCommandToKnownHosts (ssm:SendCommand on AWS-RunShellScript and the prod box,
+      # platform#34) went with the box (Daatan/platform#76): no instance is left to target.
+      # The read-only grants below stay until the workflows' EC2 paths are removed.
       {
         # No resource-level permissions for these (read-only).
         Effect = "Allow"

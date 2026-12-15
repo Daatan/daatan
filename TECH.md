@@ -282,7 +282,7 @@ src/
 ```
 terraform/
 ├── main.tf                     # Provider configuration
-├── ec2.tf                      # EC2 instances (production + staging) + user data
+├── ec2.tf                      # Notes only: both EC2 boxes destroyed in the AWS exit (Daatan/platform#76)
 ├── vpc.tf                      # VPC, subnets, routing
 ├── security_groups.tf          # Firewall rules
 ├── route53.tf                  # DNS records
@@ -295,15 +295,11 @@ terraform/
 ├── ses.tf / iam_smtp.tf        # SES domain, mail forwarding, SMTP users
 ├── monitoring.tf               # CloudWatch alarms, SNS topics, budgets
 ├── telegram_alerts.tf          # Lambda forwarding infra alerts to Telegram (#1726)
-├── staging_schedule.tf         # EventBridge Scheduler daily backstop stop for staging (#2089)
-├── backup_schedule.tf          # EventBridge Scheduler → SSM: primary prod DB backup trigger, 04:00/16:00 UTC (#1957)
-├── market_sync_schedule.tf     # EventBridge Scheduler → SSM: hourly :47 linked-market price sync (#2325)
 ├── logging.tf                  # CloudWatch log group for app/nginx/postgres container logs (#1788)
 ├── variables.tf                # Input variables
 ├── outputs.tf                  # Output values
 ├── backend-staging.hcl         # Staging backend config (partial configuration)
 ├── backend-prod.hcl            # Production backend config (partial configuration)
-├── scripts/check-no-replace.sh # Pre-apply guard against instance replacement
 ├── terraform.tfvars            # Variable values (gitignored)
 └── terraform.tfvars.example    # Example variables
 ```
@@ -372,9 +368,9 @@ tests/
 ## Infrastructure
 
 > **Production runs on the GCE VM `daatan-prod` since 2026-12-07** (Daatan/platform#74), staging
-> on `daatan-staging` since 2026-12-04. The prod EC2 instance below is stopped and kept for
-> rollback; the EventBridge backup, strip and market-sync schedules are `DISABLED` in Terraform
-> since the cutover; their GCE counterparts are systemd timers on the VM (`infra/gcp/systemd/`,
+> on `daatan-staging` since 2026-12-04. Both AWS EC2 boxes, their EIPs and the EventBridge
+> backup, strip and market-sync schedules were destroyed in the AWS exit (Daatan/platform#76);
+> their GCE counterparts are systemd timers on the VM (`infra/gcp/systemd/`,
 > [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md)). This AWS section is not yet rewritten
 > (daatan#2503).
 
@@ -382,15 +378,11 @@ tests/
 
 | Resource | Type | Details |
 |----------|------|---------|
-| EC2 Instance (prod) | t3.medium | Ubuntu 24.04, 4GB RAM |
-| EC2 Instance (staging) | t3.small | **Out of service since 2026-12-04** (staging runs on the GCE VM `daatan-staging`, e2-small); kept stopped until the AWS exit deletes it (Daatan/platform#76) |
-| Elastic IP | Static | Assigned to EC2 |
+| EC2 Instances + Elastic IPs | — | **Destroyed** in the AWS exit (Daatan/platform#76): staging ran on t3.small until 2026-12-04, prod on t3.medium until 2026-12-07 |
 | Route 53 | Hosted Zone | daatan.com |
 | S3 Bucket | Production DB backups | `daatan-db-backups-272007598366` |
 | S3 Bucket | Staging DB backups | `daatan-db-backups-staging-272007598366` |
 | ECR | Container registry | `daatan-app` repository (app + `-migrations` images) |
-| EventBridge Scheduler | Staging backstop stop | Stops the old EC2 staging box at 03:00 UTC every day (`terraform/staging_schedule.tf`, #2089). The GCE VM stops itself at 03:00 UTC (`infra/gcp/vm-bootstrap.sh`) |
-| EventBridge Scheduler | Hourly market sync | At :47 every hour, sends SSM `AWS-RunShellScript` to prod, which curls `/api/cron/external-market-sync` with the cron secret from `~/app/.env` (`terraform/market_sync_schedule.tf`, #2325). Reuses the `daatan-backup-scheduler` role |
 | Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
 | IAM Role | EC2 Profile (prod) | `daatan-ec2-role-prod` — SSM + S3 backup/upload access (prod buckets) + Secrets Manager (`daatan-env-prod`) |
 | IAM Role | EC2 Profile (staging) | `daatan-ec2-role-staging` — SSM + S3 backup/upload access (staging buckets) + Secrets Manager (`daatan-env-staging`) |
@@ -425,9 +417,7 @@ tests/
 
 ```hcl
 # Key resources managed by Terraform
-aws_instance.production        # Prod EC2 (both instances live in the prod state)
-aws_instance.staging           # Staging EC2 — never blanket-apply
-aws_eip.production / .staging  # Elastic IPs
+# (aws_instance / aws_eip production + staging: destroyed, Daatan/platform#76)
 data.aws_route53_zone.main     # DNS zone (data source, not managed)
 aws_route53_record.*           # DNS records
 aws_s3_bucket.backups          # Prod backup bucket
@@ -451,19 +441,16 @@ terraform init -reconfigure -backend-config=backend-staging.hcl
 terraform plan  -var="environment=staging" -target=<resource>
 terraform apply -var="environment=staging" -target=<resource>
 
-# Production — run terraform/scripts/check-no-replace.sh first, see terraform/README.md
+# Production
 terraform init -reconfigure -backend-config=backend-prod.hcl
 terraform plan  -var="environment=prod" -target=<resource>
 terraform apply -var="environment=prod" -target=<resource>
 ```
 
-**Note:** both instances have `lifecycle { ignore_changes = [ami, user_data]; prevent_destroy = true }` to prevent accidental recreation. Never run a blanket `apply`: always `-target=<resource>`, and read the whole plan, not just the resource count (e.g. the staging scheduler resources are applied by name — see the header of `terraform/staging_schedule.tf`). `var.environment` defaults to `"prod"`, so omitting `-var` from a staging run writes prod resources from the staging state (`docs/SECRETS.md`, "Adding a secret"). This directory holds the AWS stacks; the Google Cloud side is in Daatan/platform (`gcp/`, state in GCS).
+**Note:** no EC2 instance is left in this Terraform: the AWS staging and prod boxes were destroyed in Daatan/platform#76 (both run on GCE VMs). Never run a blanket `apply`: always `-target=<resource>`, and read the whole plan, not just the resource count. `var.environment` defaults to `"prod"`, so omitting `-var` from a staging run writes prod resources from the staging state (`docs/SECRETS.md`, "Adding a secret"). This directory holds the AWS stacks; the Google Cloud side is in Daatan/platform (`gcp/`, state in GCS).
 
-**Before any apply touching `aws_instance.production`/`aws_instance.staging`:** run
-`terraform/scripts/check-no-replace.sh`, which fails loudly if the plan would replace
-(destroy + recreate) either live instance instead of updating it in place — see
-`terraform/README.md` and daatan#1194 for why (`key_name` is immutable and
-`terraform/*.tfvars` are gitignored, so a local drift is invisible until apply time).
+`terraform/scripts/check-no-replace.sh` (the guard against an instance replacement from local
+tfvars drift, daatan#1194) went with the prod box: see `terraform/README.md`.
 
 ### Estimated Monthly Costs
 
@@ -471,11 +458,10 @@ EC2/Route53/S3 costs only — excludes LLM/Bedrock spend, which dominates actual
 
 | Service | Cost |
 |---------|------|
-| EC2 t3.medium (prod) | ~$30 |
-| EC2 t3.small (staging) | ~$17 while it ran; stopped since 2026-12-04 (staging is on GCE) |
+| EC2 (prod, staging) | none: both boxes destroyed (Daatan/platform#76) |
 | Route 53 | ~$0.50 |
 | S3 (backups) | ~$0.10 |
-| **Total (infra only)** | **~$48/month** |
+| **Total (infra only)** | Route 53 + S3 only |
 
 ---
 
@@ -684,7 +670,7 @@ The staging and production databases are **fully independent**. They share no da
 > "DB backups (S3)".
 
 - **Schedule:** **04:00 and 16:00 UTC** daily (RPO ≤ 12h)
-- **AWS-era trigger** (`DISABLED` since the cutover): EventBridge Scheduler → SSM Run Command (`terraform/backup_schedule.tf`, #1957) runs `scripts/backup-db.sh` then `scripts/verify-backup.sh` from `~/app/scripts` on the prod box (shipped there by `deploy-production`)
+- **AWS-era trigger** (removed with the box, Daatan/platform#76): EventBridge Scheduler → SSM Run Command (#1957) runs `scripts/backup-db.sh` then `scripts/verify-backup.sh` from `~/app/scripts` on the prod box (shipped there by `deploy-production`)
 - **Manual trigger:** `.github/workflows/backup.yml` (`workflow_dispatch` only; its cron fallback was retired 2026-10-27), which ships the script inline over SSM. With production on GCE (`PROD_PLATFORM=gce`) it takes no backup and only checks GCS (daatan#2466). Both paths take the same box-side `flock`, so a run during a scheduled one is a no-op. Full detail: [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) "DB backups (S3)"
 - **Backs up:** prod only (`daatan-postgres` → `daatan`) → `s3://daatan-db-backups-272007598366/backups/`
 - **S3 filename format:** `<UTC timestamp>.sql.gz` (e.g. `20260703T172550Z.sql.gz`)

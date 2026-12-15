@@ -275,7 +275,7 @@ read and the deploy fails the job instead of running the wrong mode.
 | `v*` tag push | unset | deploys, as before | VM running in `standby`: sync (pull, start nothing). Stopped, or in `rehearsal`: skipped with a warning. Any other state or failure: the job fails, but the release stays green (`continue-on-error`) and the noisy Telegram chat hears of it |
 | `v*` tag push | `gce` | skipped | the production deploy: the VM must be running in `active` |
 | dispatch, `target: ec2` (default) | unset | deploys the `version` input, as before | skipped |
-| dispatch, `target: ec2` | `gce` | only with `confirm: EC2-ROLLBACK`; resolve-release fails otherwise | skipped |
+| dispatch, `target: ec2` | `gce` | only with `confirm: EC2-ROLLBACK`; resolve-release fails otherwise. The box is destroyed (Daatan/platform#76), so this now fails either way; removal: #2564 | skipped |
 | dispatch, `target: gce-standby` / `gce-rehearsal` | unset | skipped | the VM must be running in that mode |
 | dispatch, `target: gce-active` | `gce` | skipped | the VM must be running in `active` (the window's W4) |
 

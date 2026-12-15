@@ -11,10 +11,10 @@ data "aws_route53_zone" "main" {
 # ====================================================================
 # The apex, `prod`, `api` and `elections` all answer with local.prod_ip: since the prod cutover
 # (Daatan/platform#74, step W5) the GCE VM daatan-prod's reserved static address, 35.198.68.225
-# (`daatan-prod-ip` in Daatan/platform's gcp module). Before it, the AWS prod box's EIP
-# (aws_eip.production, 3.126.238.216); a rollback flips this one value back, applied with -target
-# on these four records. Keep the value literal, as for staging below, so that a flip is a one-line
-# diff and no other change to this file can move prod DNS. Daatan/platform's Cloud DNS copy
+# (`daatan-prod-ip` in Daatan/platform's gcp module). Before it, the AWS prod box's EIP, released
+# when the box was destroyed (Daatan/platform#76), so there is no AWS address to flip back to.
+# Keep the value literal, as for staging below, so that a change is a one-line diff and no other
+# change to this file can move prod DNS. Daatan/platform's Cloud DNS copy
 # (gcp/dns.tf) must carry the same value and TTLs.
 locals {
   prod_ip = "35.198.68.225"

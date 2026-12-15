@@ -3,23 +3,8 @@ output "vpc_id" {
   value       = aws_vpc.main.id
 }
 
-# ====================================================================
-# PRODUCTION INSTANCE OUTPUTS
-# ====================================================================
-output "production_ec2_public_ip" {
-  description = "Production EC2 Elastic IP address (daatan.com)"
-  value       = aws_eip.production.public_ip
-}
-
-output "production_ec2_instance_id" {
-  description = "Production EC2 instance ID"
-  value       = aws_instance.production.id
-}
-
-output "production_ssh_command" {
-  description = "SSH command to connect to production EC2 via SSM (preferred) or direct"
-  value       = "aws ssm start-session --target ${aws_instance.production.id} --document-name AWS-StartInteractiveCommand"
-}
+# The production EC2 outputs went with the box (Daatan/platform#76). Production is the GCE VM
+# `daatan-prod`: Daatan/platform's gcp module outputs its address.
 
 # ====================================================================
 # DATABASE BACKUPS
