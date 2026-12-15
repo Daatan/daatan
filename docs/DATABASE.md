@@ -921,7 +921,10 @@ and the two "no pool number" cases are deliberately different:
   `scored: false` and `previousProbability`), because a push usually holds one article and its
   single-run number would replace the whole pool's until the next recompute. The article is
   still pooled, so that recompute includes it. A forecast with no estimate yet still takes the
-  single run. The recompute itself has a 30 s budget (`POOL_RECOMPUTE_TIMEOUT_MS`, 10 s before
+  single run. **The backfill does the same** (`refreshOracleSnapshot`, daatan#2560) when the
+  aggregate call failed (`pool-unavailable`): with an estimate standing it pools the run's
+  articles and writes no snapshot. Before that a remediation run of 15 articles published 97
+  over a pool of about 2,260 that read 64. The recompute itself has a 30 s budget (`POOL_RECOMPUTE_TIMEOUT_MS`, 10 s before
   daatan#2118 — retro's cost grows faster than linearly with pool size).
 - **abstain** — the pool *was* aggregated and returned `insufficient_data`. In prod there are
   two reasons: `all_articles_off_topic` (every article scored below `relevance_weight_floor`)

@@ -314,6 +314,58 @@ describe('refreshOracleSnapshot', () => {
     expect(saved.oracleSnapshot.sources[0]).toMatchObject({ sourceName: 'BBC', stance: 0.2 })
   })
 
+  describe('the pool aggregate is unavailable (daatan#2560)', () => {
+    const forecast = {
+      mean: 0.94, std: 0.05, ci_low: 0.9, ci_high: 0.98, articles_used: 1,
+      sources: [{ source_id: 's1', source_name: 'BBC', url: 'https://a.com/1', stance: 0.94, certainty: 0.9, credibility_weight: 1, claims: ['c'] }],
+    }
+    const supplied = [{ url: 'https://a.com/1', title: 't', snippet: 's' }]
+    const unavailable = async (_id: unknown, singleRun: Record<string, unknown>, fallbackSources: unknown) => ({
+      ...singleRun,
+      snapshotSources: fallbackSources,
+      estimateSource: 'pool-unavailable',
+      insufficientData: false,
+      reason: null,
+      poolSize: null,
+      singleRunMean: singleRun.mean,
+    })
+
+    it('keeps a standing estimate: pools the run, publishes nothing', async () => {
+      mockForecast.mockResolvedValue({ forecast, outcomeCounts: { ok: 1 } })
+      mockResolvePooled.mockImplementation(unavailable)
+      mockPredictionFind.mockResolvedValue({ confidence: 64 })
+
+      const r = await refreshOracleSnapshot(prediction, { articles: supplied, origin: 'remediate' })
+
+      expect(r).toEqual({ status: 'ok', sources: 1, outcomeCounts: { ok: 1 } })
+      expect(mockAddToPool).toHaveBeenCalledTimes(1)
+      expect(mockFailClaimed).toHaveBeenCalledWith('p1', ['https://a.com/1'], 'oracle_omitted', { ok: 1 })
+      expect(mockSave).not.toHaveBeenCalled()
+    })
+
+    it('publishes the single run on a forecast with no estimate yet', async () => {
+      mockForecast.mockResolvedValue({ forecast })
+      mockResolvePooled.mockImplementation(unavailable)
+      mockPredictionFind.mockResolvedValue({ confidence: null })
+
+      const r = await refreshOracleSnapshot(prediction, { articles: supplied, origin: 'creation' })
+
+      expect(r).toEqual({ status: 'ok', sources: 1 })
+      expect(mockSave).toHaveBeenCalledTimes(1)
+      expect(mockSave.mock.calls[0][0].confidence).toBe(97)
+    })
+
+    it('still publishes a single run the pool could not aggregate (not a failed call)', async () => {
+      mockForecast.mockResolvedValue({ forecast })
+      mockPredictionFind.mockResolvedValue({ confidence: 64 })
+
+      await refreshOracleSnapshot(prediction, { articles: supplied, origin: 'remediate' })
+
+      expect(mockSave).toHaveBeenCalledTimes(1)
+      expect(mockPredictionFind).not.toHaveBeenCalled()
+    })
+  })
+
   describe('poolOnly (daatan#2159)', () => {
     const forecast = {
       mean: 0.2, std: 0.1, ci_low: 0.0, ci_high: 0.4, articles_used: 1,
