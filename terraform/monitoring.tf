@@ -232,8 +232,8 @@ resource "aws_sns_topic_subscription" "infra_alerts_us_east_1_email" {
 # --------------------------------------------------------------------
 # Prod EC2 alarms: retired with the box (Daatan/platform#74)
 # --------------------------------------------------------------------
-# Prod moved to the GCE VM `daatan-prod`. The EC2 box (aws_instance.production)
-# is stopped and kept for a rollback until Daatan/platform#76 terminates it.
+# Prod moved to the GCE VM `daatan-prod`. The EC2 box was stopped on 2026-12-08
+# and destroyed in Daatan/platform#76.
 # Its eight alarms (status check, auto-recover, auto-reboot, CPU, memory,
 # CWAgent silence, disk, swap) were removed right before that stop:
 # prod-ec2-status-check-failed and prod-cwagent-silent treated missing data as
@@ -241,7 +241,6 @@ resource "aws_sns_topic_subscription" "infra_alerts_us_east_1_email" {
 # watched by GCP uptime checks (Daatan/platform#95) and its own disk and
 # health timers (infra/gcp/systemd). prod-daatan-com-down below probes
 # daatan.com by name, so it follows DNS to the VM and stays.
-# Rollback to EC2: revert this change and apply it back with -target.
 
 # The Oracul EC2 box's three alarms (status check, auto-recover, CPU) went with the box
 # (Daatan/platform#76). The live Oracul is a GCE VM, watched by Cloud Monitoring and by retro's

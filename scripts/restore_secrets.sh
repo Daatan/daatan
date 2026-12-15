@@ -30,11 +30,14 @@ aws secretsmanager put-secret-value \
     --region "$REGION"
 
 echo "✅ Secrets restored for $ENV!"
-echo "If the server needs the new secrets immediately, restart the app container via SSM:"
+echo "Nothing reads this AWS secret any more: both environments run on GCE VMs."
 if [[ "$ENV" == "prod" ]]; then
-  echo "  aws ssm send-command --instance-ids i-04ea44d4243d35624 \\"
-  echo "    --document-name AWS-RunShellScript \\"
-  echo "    --parameters 'commands=[\"cd ~/app && docker compose -f docker-compose.prod.yml restart app\"]'"
+  # Production is the GCE VM daatan-prod since 2026-12-07 and reads Google Secret Manager. The
+  # AWS box this used to restart over SSM was destroyed (Daatan/platform#76).
+  echo "  Production runs on the GCE VM and reads Google Secret Manager, not this AWS secret."
+  echo "  Copy it across, then redeploy (deploy.yml dispatch with target gce-active, or the next release):"
+  echo "  aws secretsmanager get-secret-value --secret-id daatan-env-prod --query SecretString --output text \\"
+  echo "    | gcloud secrets versions add daatan-env-prod --project daatan --data-file=-"
 else
   # Staging is the GCE VM since 2026-12-04 and reads Google Secret Manager, not this
   # AWS secret (docs/GCP_MIGRATION.md). Restoring here changes nothing staging reads.

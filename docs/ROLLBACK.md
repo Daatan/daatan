@@ -84,8 +84,9 @@ gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=producti
 - A dispatch does not refuse a downgrade (a tag push does).
 - Option B (SSM) does not apply: reach the VM with
   `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap`.
-- Rolling production back to AWS itself is not a version rollback: see the cutover plan on
-  Daatan/platform#74 (`confirm: EC2-ROLLBACK`, DNS back, `PROD_PLATFORM` removed).
+- Rolling production back to AWS is no longer possible: the AWS box was destroyed in
+  Daatan/platform#76. Recovering the VM itself is the GCE runbook, Daatan/docs
+  `runbooks/prod-restore-gce.md`.
 
 ## Option A: GitHub Actions rollback workflow (preferred)
 
@@ -120,7 +121,8 @@ The bot's webhook stays for the rating buttons and `/status`; see
 
 ## Option B: Manual SSM rollback (when CI is unavailable)
 
-> **Historical (AWS era):** this option drives the AWS box `i-04ea44d4243d35624` over SSM and
+> **Historical (AWS era):** this option drives the AWS box `i-04ea44d4243d35624` (destroyed in
+> Daatan/platform#76) over SSM and
 > pulls from ECR; it no longer applies to production, which is the GCE VM `daatan-prod` (reached
 > with `gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a
 > --tunnel-through-iap`, and with no AWS credentials, so it cannot pull from ECR). A manual GCE

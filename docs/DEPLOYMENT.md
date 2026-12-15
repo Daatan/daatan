@@ -15,8 +15,8 @@ GitHub → CI/CD (GitHub Actions) → Artifact Registry → VM via IAP (gce-depl
 ```
 
 > **AWS era.** Until the cutover, production was the EC2 box `i-04ea44d4243d35624`, deployed
-> over SSM from ECR. That box is stopped and kept for rollback; the sections below that
-> describe SSM, ECR or the EC2 host are marked where they apply only to it.
+> over SSM from ECR. That box was destroyed in the AWS exit (Daatan/platform#76); the sections
+> below that describe SSM, ECR or the EC2 host are historical and marked where they apply only to it.
 
 ---
 
@@ -208,8 +208,9 @@ run deploys what".
 
 ### `deploy-production` job (`environment: production`)
 
-> **AWS box only.** With `PROD_PLATFORM=gce` this job does not run on a tag push; a dispatch
-> reaches it only with `target: ec2` and `confirm: EC2-ROLLBACK`.
+> **AWS box only, now dead code.** With `PROD_PLATFORM=gce` this job does not run on a tag push; a
+> dispatch reaches it only with `target: ec2` and `confirm: EC2-ROLLBACK`. The box was destroyed in
+> Daatan/platform#76, so it has no target; its removal is #2564.
 
 1. **Tag only:** read the live version again and refuse a downgrade (`scripts/refuse-downgrade.sh`).
    The job waits for the `deploy-production` concurrency slot. On 2026-11-24 `v1.84.0` waited behind
@@ -567,7 +568,7 @@ build — the standalone runner is the only place this bites.
 
 | Role        | Instance ID             | IP               | Tag                   | IAM Role                    |
 |-------------|-------------------------|------------------|-----------------------|-----------------------------|
-| Production (stopped since 2026-12-08, kept for rollback) | `i-04ea44d4243d35624`   | `3.126.238.216`  | `Environment=prod`    | `daatan-ec2-role-prod`      |
+| Production (destroyed with its EIP, Daatan/platform#76) | `i-04ea44d4243d35624`   | —  | `Environment=prod`    | `daatan-ec2-role-prod`      |
 | Staging (destroyed with its EIP, Daatan/platform#76) | `i-0406d237ca5d92cdf` | — | `Environment=staging` | `daatan-ec2-role-staging` |
 
 - **Access**: AWS SSM only — port 22 is closed
@@ -789,8 +790,9 @@ tag with `target: gce-active`:
 gh workflow run deploy.yml -R Daatan/daatan --ref vX.Y.Z -f environment=production -f target=gce-active
 ```
 
-The AWS box (`target: ec2`, the input's default) takes a dispatch only with
-`confirm: EC2-ROLLBACK`. See `docs/GCP_MIGRATION.md`, "Which workflow run deploys what".
+The AWS box (`target: ec2`, the input's default) is destroyed (Daatan/platform#76), so an `ec2`
+dispatch has nothing to deploy to; removing that path is #2564. See `docs/GCP_MIGRATION.md`,
+"Which workflow run deploys what".
 
 ### Rollback production
 
