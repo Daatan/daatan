@@ -6,8 +6,8 @@ import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 
 // scripts/check-backup-freshness.sh, which watchdog.yml runs for backup and strip-archive
-// freshness: S3 only while PROD_PLATFORM is unset, the newer of S3 and GCS once it is gce
-// (Daatan/platform#74).
+// freshness: S3 only while PROD_PLATFORM is unset (the AWS era); GCS alone once it is gce
+// (Daatan/platform#74), as with ONLY_GCS=1, so the S3 bucket can go (Daatan/platform#76).
 
 const SCRIPT = resolve(__dirname, '../../scripts/check-backup-freshness.sh')
 const NOW = Date.parse('2026-12-07T12:00:00Z') / 1000
@@ -133,23 +133,26 @@ describe('check-backup-freshness.sh backup, PROD_PLATFORM=gce', () => {
     expect(r.output).toEqual({ state: 'fresh' })
   })
 
-  it('a stale S3 and a fresh GCS (after W7) is fresh', () => {
+  it('S3 is never asked, so a bucket that is gone does not matter', () => {
     const r = run('backup', {
       PROD_PLATFORM: 'gce',
-      AWS_JSON: s3Json(60, 'backups/20261205T040000Z.sql.gz'),
+      AWS_FAIL: '1',
       GCS_LIST: `${gcsTime(2)}\tbackups/20261207T100000Z.sql.gz\n`,
     })
+    expect(r.read('aws.log')).toBe('')
     expect(r.output).toEqual({ state: 'fresh' })
+    expect(r.out).toContain('GCS only (PROD_PLATFORM=gce or ONLY_GCS=1), S3 not asked')
     expect(r.out).toContain(`Newest backup: gs://${GCS}/backups/20261207T100000Z.sql.gz, age 2 h`)
   })
 
-  it('a fresh S3 and an empty GCS (W1 to W7) is fresh', () => {
+  it('no backup in GCS is stale, whatever S3 holds', () => {
     const r = run('backup', {
       PROD_PLATFORM: 'gce',
       AWS_JSON: s3Json(5, 'backups/20261207T070000Z.sql.gz'),
       GCS_NOMATCH: '1',
     })
-    expect(r.output).toEqual({ state: 'fresh' })
+    expect(r.read('aws.log')).toBe('')
+    expect(r.output).toMatchObject({ state: 'stale', detail: 'no backup objects found' })
   })
 
   it('picks the newest GCS object whatever order gcloud lists them in', () => {
@@ -168,14 +171,14 @@ describe('check-backup-freshness.sh backup, PROD_PLATFORM=gce', () => {
     })
   })
 
-  it('both stale: the newer of the two is named', () => {
+  it('a newer S3 object does not count', () => {
     const r = run('backup', {
       PROD_PLATFORM: 'gce',
-      AWS_JSON: s3Json(50, 'backups/old.sql.gz'),
-      GCS_LIST: `${gcsTime(20)}\tbackups/new.sql.gz\n`,
+      AWS_JSON: s3Json(1, 'backups/new.sql.gz'),
+      GCS_LIST: `${gcsTime(20)}\tbackups/old.sql.gz\n`,
     })
     expect(r.output.state).toBe('stale')
-    expect(r.output.detail).toBe(`gs://${GCS}/backups/new.sql.gz is 20 h old`)
+    expect(r.output.detail).toBe(`gs://${GCS}/backups/old.sql.gz is 20 h old`)
   })
 
   it('a GCS listing that fails is an error, even with a fresh S3', () => {
@@ -200,14 +203,22 @@ describe('check-backup-freshness.sh backup, PROD_PLATFORM=gce', () => {
 })
 
 describe('check-backup-freshness.sh strip', () => {
-  it('reads the strip archive prefix on both clouds, with a 72 h limit', () => {
+  it('reads the strip archive prefix on GCS only once production is on GCE, with a 72 h limit', () => {
     const r = run('strip', {
       PROD_PLATFORM: 'gce',
+      GCS_LIST: `${gcsTime(70)}\tarchive/context-snapshot-sources/20261204.jsonl.gz\n`,
+    })
+    expect(r.read('aws.log')).toBe('')
+    expect(r.read('gcloud.log')).toContain(`gs://${GCS}/archive/context-snapshot-sources/*`)
+    expect(r.output).toEqual({ state: 'fresh' })
+  })
+
+  it('reads the strip archive prefix on S3 while PROD_PLATFORM is unset', () => {
+    const r = run('strip', {
       AWS_JSON: s3Json(70, 'archive/context-snapshot-sources/20261204.jsonl.gz'),
-      GCS_NOMATCH: '1',
     })
     expect(r.read('aws.log')).toContain('--prefix archive/context-snapshot-sources/')
-    expect(r.read('gcloud.log')).toContain(`gs://${GCS}/archive/context-snapshot-sources/*`)
+    expect(r.read('gcloud.log')).toBe('')
     expect(r.output).toEqual({ state: 'fresh' })
   })
 
@@ -240,7 +251,7 @@ describe('check-backup-freshness.sh backup, ONLY_GCS=1', () => {
     expect(r.output).toEqual({ state: 'fresh' })
     expect(r.read('aws.log')).toBe('')
     expect(r.read('gcloud.log')).toBe(`storage objects list ${GLOB} --format=value(update_time,name)\n`)
-    expect(r.out).toContain('GCS only, S3 not asked')
+    expect(r.out).toContain('S3 not asked')
   })
 
   it('reads GCS without PROD_PLATFORM', () => {

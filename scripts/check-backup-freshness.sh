@@ -5,14 +5,12 @@
 #   check-backup-freshness.sh backup|strip
 #
 # Where it looks:
-#   - PROD_PLATFORM unset (production on AWS): S3 only, as always.
-#   - PROD_PLATFORM=gce (Daatan/platform#74): the newer of S3 and GCS. Production stops writing
-#     to S3 at the window's W1 and starts on GCS at W7, so S3 covers the hours in between. A GCS
-#     that never gets a backup still shows, once the last S3 one passes the limit.
-#   - ONLY_GCS=1 (backup.yml with production on GCE, daatan#2466): GCS alone, whatever
-#     PROD_PLATFORM says, and S3 is never asked. Since the cutover no S3 object can be a backup
-#     of the live database, and a release gate must not go red because the AWS bucket or role
-#     is gone (Daatan/platform#76).
+#   - PROD_PLATFORM=gce (production on the GCE VM since 2026-12-07, Daatan/platform#74), or
+#     ONLY_GCS=1 (backup.yml, daatan#2466): GCS alone, and S3 is never asked. Since the cutover
+#     no S3 object can be a backup of the live database, and the AWS bucket goes in
+#     Daatan/platform#76: neither the watchdog nor a release gate may go red because it is gone.
+#     (Until 2026-12-15 PROD_PLATFORM=gce took the newer of S3 and GCS, for the cutover window.)
+#   - PROD_PLATFORM unset (production on AWS): S3 only, the AWS era.
 #
 # Writes state=fresh|stale|error to $GITHUB_OUTPUT (stdout without it), and for stale and error
 # also alert_key and detail. A listing that fails, or a timestamp it cannot read, is
@@ -52,6 +50,8 @@ case "${ONLY_GCS:-}" in
   *) echo "ONLY_GCS must be 1, 0 or unset (got '$ONLY_GCS')" >&2; exit 2 ;;
 esac
 
+[ "${PROD_PLATFORM:-}" != gce ] || ONLY_GCS=1
+
 ERR=$(mktemp)
 trap 'rm -f "$ERR"' EXIT
 
@@ -85,13 +85,13 @@ newest_gcs() {
 
 CANDIDATES=()
 if [ "${ONLY_GCS:-}" = 1 ]; then
-  echo "ONLY_GCS=1: GCS only, S3 not asked"
+  echo "GCS only (PROD_PLATFORM=gce or ONLY_GCS=1), S3 not asked"
 elif S3=$(newest_s3); then
   [ -z "$S3" ] || CANDIDATES+=("$S3")
 else
   error "could not list s3://$S3_BUCKET/$S3_PREFIX: $(head -c 200 "$ERR" | tr '\n' ' ')"
 fi
-if [ "${ONLY_GCS:-}" = 1 ] || [ "${PROD_PLATFORM:-}" = gce ]; then
+if [ "${ONLY_GCS:-}" = 1 ]; then
   if GCS=$(newest_gcs); then
     [ -z "$GCS" ] || CANDIDATES+=("$GCS")
   else

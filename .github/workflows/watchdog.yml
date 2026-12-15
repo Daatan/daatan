@@ -22,9 +22,9 @@ name: Health Watchdog
 #     and daatan-health-check, daatan#2466), every 15 and 5 minutes.
 #
 #   metric-alarm-watchdog job (CloudWatch alarms, backup and strip-archive freshness):
-#     Freshness comes from scripts/check-backup-freshness.sh: S3 only while PROD_PLATFORM
-#     is unset, the newer of S3 and GCS once it is `gce`. To try the GCS leg before the
-#     cutover: gh workflow run watchdog.yml -R Daatan/daatan -f freshness_platform=gce
+#     Freshness comes from scripts/check-backup-freshness.sh: GCS alone while PROD_PLATFORM
+#     is `gce` (S3 is never asked: its bucket goes in Daatan/platform#76), S3 only while it is
+#     unset (the AWS era).
 #
 #   Staging (watchdog job): the VM `daatan-staging` is normally off (#2089). Its state is
 #     read from Google Cloud (Workload Identity, read-only `compute.viewer`) and it is
@@ -42,7 +42,7 @@ on:
   workflow_dispatch:
     inputs:
       freshness_platform:
-        description: "gce: check backup freshness on GCS too, as after the cutover (empty: follow PROD_PLATFORM)"
+        description: "gce: check backup freshness on GCS only (empty: follow PROD_PLATFORM)"
         required: false
         default: ''
 
