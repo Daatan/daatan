@@ -382,7 +382,7 @@ tests/
 | Route 53 | Hosted Zone | daatan.com |
 | S3 Bucket | Production DB backups | `daatan-db-backups-272007598366` |
 | S3 Bucket | Staging DB backups | `daatan-db-backups-staging-272007598366` |
-| ECR | Container registry | `daatan-app` repository (app + `-migrations` images) |
+| ECR | Unused since daatan#2570; images live in Artifact Registry | `daatan-app` repository, kept until that issue removes it |
 | Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
 | IAM Role | EC2 Profile (prod) | `daatan-ec2-role-prod` — SSM + S3 backup/upload access (prod buckets) + Secrets Manager (`daatan-env-prod`) |
 | IAM Role | EC2 Profile (staging) | `daatan-ec2-role-staging` — SSM + S3 backup/upload access (staging buckets) + Secrets Manager (`daatan-env-staging`) |
@@ -537,7 +537,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 - `Unit tests` — on PRs, only tests related to changed files (`scripts/run-related-tests.sh`); on `main` pushes, the full suite sharded 4 ways (`Unit tests (full suite)`)
 - `Integration Tests` (`npm run test:integration`) — required (#1985)
 - `Build & Test` — the required status check: a gate that fails (never skips) if any test job failed, plus `next build` (PRs only), `npm audit --audit-level=critical` and the env-var parity check
-- On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to ECR and Artifact Registry, started in parallel with the tests (#1992); AWS access is via the OIDC role in `AWS_ROLE_ARN`
+- On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to Artifact Registry, started in parallel with the tests (#1992); no AWS access
 - On `v*` tags the test jobs are skipped — the tagged commit already passed them on `main` (#1990)
 
 **Deploy Stage (Staging)** — the GCE VM since 2026-12-04; details in [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md):
@@ -557,7 +557,7 @@ GitHub Actions secrets referenced by the workflows. Runtime app secrets (`POSTGR
 
 | Secret | Purpose |
 |--------|---------|
-| `AWS_ROLE_ARN` | OIDC role assumed for ECR and the report workflows (no static AWS keys); trusts only `main` and the `production` environment (#1962) |
+| `AWS_ROLE_ARN` | OIDC role assumed by the report workflows and the watchdog (no static AWS keys); trusts only `main` and the `production` environment (#1962) |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Web Push public key, baked into the image at build time |
 | `BOT_RUNNER_SECRET` | Shared secret for `POST /api/bots/run` and other cron endpoints called by workflows |
 | `STAGING_URL` | Staging base URL used by scheduled workflows |

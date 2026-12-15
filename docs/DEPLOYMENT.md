@@ -5,10 +5,9 @@
 Daatan uses a blue-green deployment strategy on two Google Compute Engine VMs (project
 `daatan`, zone `europe-west3-a`) — `daatan-prod` for **production** (since 2026-12-07,
 Daatan/platform#74) and `daatan-staging` for **staging** (since 2026-12-04). Images are pushed
-to Artifact Registry (`europe-west3-docker.pkg.dev/daatan/daatan`) and, in the same push, to
-Amazon ECR. Server access is IAP + OS Login (`gcloud compute ssh <vm> --project daatan --zone
-europe-west3-a --tunnel-through-iap`); there is no SSM on the VMs. How a GCE deploy runs is in
-[`GCP_MIGRATION.md`](./GCP_MIGRATION.md).
+to Artifact Registry (`europe-west3-docker.pkg.dev/daatan/daatan`). Server access is IAP + OS
+Login (`gcloud compute ssh <vm> --project daatan --zone europe-west3-a --tunnel-through-iap`);
+there is no SSM on the VMs. How a GCE deploy runs is in [`GCP_MIGRATION.md`](./GCP_MIGRATION.md).
 
 ```
 GitHub → CI/CD (GitHub Actions) → Artifact Registry → VM via IAP (gce-deploy) → Blue-green swap → Health check
@@ -48,9 +47,9 @@ git push -u origin feat/my-feature
 ### 2. Open and merge a PR
 
 Create a PR targeting `main`. When merged:
-- CI builds **two** Docker images in parallel with the tests and pushes them to ECR and Artifact Registry as `sha-<commit>`; once the tests pass, `deploy-staging` adds `X.Y.Z` and `staging-latest`:
+- CI builds **two** Docker images in parallel with the tests and pushes them to Artifact Registry as `sha-<commit>`; once the tests pass, `deploy-staging` adds `X.Y.Z`:
   - the production-slim app image
-  - the full-node_modules migrations image (same tags with a `-migrations` suffix)
+  - the full-node_modules migrations image (same tags, in its own repository `daatan-migrations`)
 - The staging environment is updated automatically, pulling the images **by digest**
 - This is the only build of that commit: a later `v*` tag ships these exact images
 - Monitor: https://staging.daatan.com/api/health
@@ -148,22 +147,21 @@ both images built with placeholder build args, nothing pushed, not a required ch
 
 Run in parallel with each other **and with the tests** (they don't wait for `build`, daatan#1992),
 on `main` pushes and staging dispatches only — **never on `v*` tags** (daatan#1954: tag rebuilds
-overwrote `staging-latest` and raced the main deploy, putting an older commit on staging; they also
+overwrote the staging tag and raced the main deploy, putting an older commit on staging; they also
 meant production ran bytes staging never saw):
 - **app image** (`sha-<commit>`) — the only one that writes the BuildKit cache
-- **migrations image** (`sha-<commit>-migrations`, `migrations` Dockerfile target) — reads the
+- **migrations image** (`daatan-migrations:sha-<commit>`, `migrations` Dockerfile target) — reads the
   cache only
 
-Both jobs push each build to ECR and Artifact Registry in one push, so the digest is the same in
-both, and both output it; deploys pull by digest, not by tag. Because they start before
-the tests finish, they push only the `sha-` tags: `deploy-staging` (which requires `build`, the
-test gate) adds `X.Y.Z` / `staging-latest` (+ `-migrations`) by digest on `main`, so a version tag
-always names an image whose tests passed.
+Both jobs push to Artifact Registry and output the digest; deploys pull by digest, not by tag.
+Because they start before the tests finish, they push only the `sha-` tags: `deploy-staging`
+(which requires `build`, the test gate) adds `X.Y.Z` to both by digest on `main`, so a version
+tag always names an image whose tests passed.
 
 ### `deploy-staging` job
 
-1. Configure AWS credentials (OIDC) and add the `X.Y.Z` / `staging-latest` tags in ECR
-2. Authenticate to Google Cloud (Workload Identity, `main` only)
+1. Authenticate to Google Cloud (Workload Identity, `main` only)
+2. Add the `X.Y.Z` tag to both images. A tag that already points at another digest fails the job
 3. Start the `daatan-staging` VM if it is off and wait for SSH over IAP
    (`.github/actions/gce-vm-up`; see [Staging is normally off](#staging-is-normally-off))
 4. Ship the deploy files over IAP and run `infra/gcp/deploy-on-vm.sh`
@@ -428,28 +426,24 @@ a collation-sensitive index looks wrong afterwards, see
 
 ## Docker Images
 
-### ECR Repository
+### Artifact Registry
 
-- Registry: `272007598366.dkr.ecr.eu-central-1.amazonaws.com`
-- Repository: `daatan-app`
+`europe-west3-docker.pkg.dev/daatan/daatan` (`AR_REPO` in `deploy.yml`), with two images:
+`daatan-app` and `daatan-migrations`. The GCE VMs pull from there. It has no cleanup policy, so
+nothing expires (Daatan/platform#83 item 2).
 
-`deploy.yml` pushes every `main` build to Artifact Registry as well, in the same push
-(`docs/GCP_MIGRATION.md`, "AWS dependencies"): `europe-west3-docker.pkg.dev/daatan/daatan`
-(`AR_REPO` in `deploy.yml`), repositories `daatan-app` and `daatan-migrations`. The GCE VMs pull
-from there; the migrations image is `daatan-migrations:X.Y.Z` / `sha-<commit>` rather than an
-`-migrations` suffix. The table below gives the ECR names.
+Until 2026-12-15 every build was also pushed to Amazon ECR
+(`272007598366.dkr.ecr.eu-central-1.amazonaws.com/daatan-app`). Nothing pushes or pulls there any
+more; removing the repository is daatan#2570.
 
 ### Image Tags
 
-| Tag | Purpose | Built from |
-|---|---|---|
-| `staging-latest` | Latest `main` app image (informational — deploys pull by digest) | `runner` stage |
-| `staging-latest-migrations` | Latest `main` migrations image (informational) | `migrations` stage |
-| `X.Y.Z` | Versioned app image, tagged by `deploy-staging` (after the tests passed) on the `main` build of the commit carrying that `package.json` version; a `v*` tag promotes it, never rebuilds it. Production and rollbacks pull the same digest from Artifact Registry | `runner` stage |
-| `X.Y.Z-migrations` | Versioned migrations image | `migrations` stage |
-| `sha-<commit>` | Per-commit reference (7-char SHA); a release checks `X.Y.Z` has the same digest | `runner` stage |
-| `sha-<commit>-migrations` | Per-commit migrations reference | `migrations` stage |
-| `buildcache` | BuildKit layer cache | — |
+Both images carry the same tags.
+
+| Tag | Purpose |
+|---|---|
+| `sha-<commit>` | Every `main` build (7-char SHA), pushed before the tests finish. A release checks that `X.Y.Z` has the same digest |
+| `X.Y.Z` | Added by `deploy-staging`, after the tests passed, to the `main` build of the commit carrying that `package.json` version. A `v*` tag promotes it, never rebuilds it. Production and rollbacks pull its digest |
 
 ### Dockerfile Stages
 
