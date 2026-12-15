@@ -5,15 +5,14 @@ name: External Market Sync
 # price, writes a price snapshot (drives the "Market" line on the forecast
 # history chart), and updates resolution status.
 #
-# The hourly schedule is EventBridge Scheduler → SSM Run Command at :47
-# (terraform/market_sync_schedule.tf, daatan#2325). This workflow's GitHub cron
-# was retired on 2026-11-28 after 12/12 on-time EventBridge runs: its "hourly"
-# :17 cron fired only 2–3 times a day. A manual run here is harmless next to a
+# The hourly schedule is daatan-market-sync.timer on the production VM, at :47
+# (infra/gcp/systemd, daatan#2325). This workflow's GitHub cron was retired on
+# 2026-11-28: its "hourly" :17 cron fired only 2–3 times a day. A manual run here is harmless next to a
 # scheduled one: an unchanged price writes no snapshot.
 #
 # WHERE THIS RUNS:
-#   A GitHub Actions runner makes the HTTP request; the EC2 app process does the
-#   work (provider fetch → DB write).
+#   A GitHub Actions runner makes the HTTP request; the app on the production VM
+#   does the work (provider fetch → DB write).
 
 on:
   workflow_dispatch:

@@ -1,13 +1,13 @@
 #!/bin/bash
 #
 # DAATAN Backup Verification
-# Streams the latest DB backup from S3 into a throwaway, memory-capped Postgres
+# Streams the latest DB backup into a throwaway, memory-capped Postgres
 # container and runs a sanity query; sends a Telegram alert and exits 1 if
 # anything fails.
-# Executes ON the EC2 server (invoked via AWS SSM from backup.yml).
+# Executes ON the production VM daatan-prod, after the 04:00 UTC backup (infra/gcp/host-job.sh).
 # DEPLOY_PLATFORM=gcp (the GCE VM daatan-prod, Daatan/platform#74) reads the latest backup from
-# the GCS bucket GCS_BACKUP_BUCKET instead; unset, everything runs exactly as on AWS. Kept one
-# self-contained file because backup.yml ships it alone.
+# the GCS bucket GCS_BACKUP_BUCKET instead; unset, it reads S3 as it did on AWS
+# (until 2026-12-07).
 #
 # Why a separate container (#1808): restoring into a temp DB inside the live
 # daatan-postgres pushed the ~1.1 GB dump (and ~2.5 GB of restored data)
@@ -28,8 +28,8 @@
 
 set -euo pipefail
 
-# Same lock as backup-db.sh: the EventBridge schedule and backup.yml can both
-# fire for one slot, and two verifies share the fixed-name container below (the
+# Same lock as backup-db.sh: a run by hand can meet the scheduled one, and two
+# verifies share the fixed-name container below (the
 # second one's cleanup would remove the first one's mid-restore).
 LOCK_FILE="${BACKUP_LOCK_FILE:-/var/lock/daatan-db-backup.lock}"
 exec 9>"$LOCK_FILE"
@@ -172,13 +172,13 @@ for role in $ROLES; do
         -c "CREATE ROLE \"$role\" NOLOGIN;"
 done
 
-# Restore time budget (daatan#2303). The scheduled SSM command passes
-# VERIFY_DEADLINE, the epoch second by which the whole command must be done
-# (terraform/backup_schedule.tf). The restore gets what is left of it minus a
+# Restore time budget (daatan#2303). The scheduled job (infra/gcp/host-job.sh) passes
+# VERIFY_DEADLINE, the epoch second by which the whole job must be done. The restore
+# gets what is left of it minus a
 # margin for the alert and cleanup, so a slow restore stops and alerts here.
 # Without the budget, SSM's executionTimeout SIGKILLed the run mid-restore:
 # no trap ran, no alert fired, and every scheduled run from 2026-11-20 ended
-# TimedOut unnoticed. Manual runs (backup.yml) pass no deadline and get the
+# TimedOut unnoticed. A run by hand passes no deadline and gets the
 # fixed default. The default must not cap a scheduled run: the first version
 # did, so the 120-min SSM limit still left the restore only 50 min.
 if [ -n "${VERIFY_DEADLINE:-}" ]; then
@@ -190,7 +190,7 @@ else
     RESTORE_TIMEOUT="${VERIFY_RESTORE_TIMEOUT:-3000}"
 fi
 if [ "$RESTORE_TIMEOUT" -lt 60 ]; then
-    send_alert "no time left to restore $LATEST before the SSM time limit (budget ${RESTORE_TIMEOUT}s): the backup step ran long"
+    send_alert "no time left to restore $LATEST before the job's time limit (budget ${RESTORE_TIMEOUT}s): the backup step ran long"
     exit 1
 fi
 
@@ -206,7 +206,7 @@ if ! read_backup "$LATEST" \
         docker exec -i "$VERIFY_CONTAINER" psql -U "$DB_USER" -d "$VERIFY_DB" -q -v ON_ERROR_STOP=1 >/dev/null; then
     ELAPSED=$(( $(date +%s) - START ))
     if [ "$ELAPSED" -ge "$RESTORE_TIMEOUT" ]; then
-        send_alert "restore of $LATEST ($SIZE_MIB MiB) did not finish within its ${RESTORE_TIMEOUT}s budget; stopped before the SSM time limit"
+        send_alert "restore of $LATEST ($SIZE_MIB MiB) did not finish within its ${RESTORE_TIMEOUT}s budget; stopped before the job's time limit"
         exit 1
     fi
     OOM=$(docker inspect -f '{{.State.OOMKilled}}' "$VERIFY_CONTAINER" 2>/dev/null || echo unknown)

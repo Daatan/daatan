@@ -14,8 +14,7 @@ Run the production release checklist for the daatan project. Follow every step i
    gh workflow run backup.yml -R Daatan/daatan
    ```
    Wait 10 seconds, take the newest run's id from `gh run list -R Daatan/daatan --workflow=backup.yml --limit=1`, then `gh run watch <RUN_ID> -R Daatan/daatan --exit-status`.
-   - **Production on GCE** (repository variable `PROD_PLATFORM=gce`, since 2026-12-07): the run takes no backup. It is green when the newest backup in GCS is under 13 h old; the VM's own timers take them at 04:00 and 16:00 UTC (daatan#2466). If it is red, stop and report: taking a backup on the VM (the command is in the run's summary) is a production action and needs the user's go. Then dispatch it again and continue only when it is green. A release that brings a migration also gets a dump on the VM's own disk just before it migrates (`blue-green-deploy.sh` Phase 4b).
-   - **Production on EC2** (variable unset, e.g. after a rollback to AWS): the run takes a backup over SSM and restore-verifies it, which takes up to ~30 min.
+   - The run takes no backup. It is green when the newest backup in GCS is under 13 h old; the VM's own timers take them at 04:00 and 16:00 UTC (daatan#2466). If it is red, stop and report: taking a backup on the VM (the command is in the run's summary) is a production action and needs the user's go. Then dispatch it again and continue only when it is green. A release that brings a migration also gets a dump on the VM's own disk just before it migrates (`blue-green-deploy.sh` Phase 4b).
 
 ## Tag and deploy
 
@@ -24,11 +23,11 @@ Run the production release checklist for the daatan project. Follow every step i
    git tag v<VERSION>
    git push origin v<VERSION>
    ```
-   This triggers deploy.yml on the tag. It does **not** rebuild: `resolve-release` waits (up to 30 min) for this commit's `main` run to finish `Deploy to Staging` successfully, then `deploy-production-gce` ("Deploy to Production (GCE)"; production is the GCE VM `daatan-prod`, `PROD_PLATFORM=gce`) checks that Artifact Registry's `X.Y.Z` images are the ones built from this commit (`sha-<short>`) and ships those exact digests. (On the AWS box, `deploy-production` did the same against ECR.) The tag must be on a `main` commit whose staging deploy succeeded (normally the current HEAD) and must equal `package.json`'s version there. `resolve-release` also refuses a tag lower than the version live on `https://daatan.com/api/health` (daatan#2188) — if another session already released a higher version, tag the current `main` HEAD with a version above it.
+   This triggers deploy.yml on the tag. It does **not** rebuild: `resolve-release` waits (up to 30 min) for this commit's `main` run to finish `Deploy to Staging` successfully, then `deploy-production-gce` ("Deploy to Production (GCE)"; production is the GCE VM `daatan-prod`) checks that Artifact Registry's `X.Y.Z` images are the ones built from this commit (`sha-<short>`) and ships those exact digests. The tag must be on a `main` commit whose staging deploy succeeded (normally the current HEAD) and must equal `package.json`'s version there. `resolve-release` also refuses a tag lower than the version live on `https://daatan.com/api/health` (daatan#2188) — if another session already released a higher version, tag the current `main` HEAD with a version above it.
 
 ## Monitor CI/CD
 
-7. Run `gh run list --workflow=deploy.yml --limit=3` every 30 seconds until the production deploy job (`Deploy to Production (GCE)` while `PROD_PLATFORM=gce`) shows `completed`. Report status after each check.
+7. Run `gh run list --workflow=deploy.yml --limit=3` every 30 seconds until the production deploy job (`Deploy to Production (GCE)`) shows `completed`. Report status after each check.
 8. If the run fails, run `gh run view <RUN_ID> --log-failed` and report the error.
 
 ## Verify production

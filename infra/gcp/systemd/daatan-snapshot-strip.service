@@ -1,5 +1,5 @@
 # Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
-# Mirrors terraform/snapshot_strip_schedule.tf: strip-snapshot-sources.sh with APPLY=1, on GCS.
+# strip-snapshot-sources.sh with APPLY=1, on GCS.
 [Unit]
 Description=daatan snapshot strip (archive to GCS, then strip)
 OnFailure=daatan-job-failed@%n.service

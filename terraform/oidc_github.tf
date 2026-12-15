@@ -29,8 +29,8 @@ resource "aws_iam_role" "github_actions" {
         # sub is limited to the two contexts that legitimately need AWS (platform#34):
         #  - main: scheduled/dispatched workflows on the default branch, and the
         #    main-branch image build + staging deploy in deploy.yml
-        #  - environment:production: deploy.yml's deploy-production job (v* tags
-        #    and production dispatches)
+        #  - environment:production: was the deploy to the AWS box. No job uses it
+        #    for AWS since daatan#2564; it goes with the ECR grants (daatan#2570)
         # Feature branches, PRs and other tags get no credentials, so pushing a
         # branch with a modified workflow can no longer reach the servers.
         Condition = {
@@ -84,40 +84,6 @@ resource "aws_iam_role_policy" "github_actions_ecr" {
         ]
         Resource = aws_ecr_repository.daatan_app.arn
       }
-    ]
-  })
-}
-
-# SSM permissions: deploy via SendCommand
-resource "aws_iam_role_policy" "github_actions_ssm" {
-  name = "daatan-github-ssm"
-  role = aws_iam_role.github_actions.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      # SendCommandToKnownHosts (ssm:SendCommand on AWS-RunShellScript and the prod box,
-      # platform#34) went with the box (Daatan/platform#76): no instance is left to target.
-      # The read-only grants below stay until the workflows' EC2 paths are removed.
-      {
-        # No resource-level permissions for these (read-only).
-        Effect = "Allow"
-        Action = [
-          "ssm:ListCommandInvocations",
-          "ssm:GetCommandInvocation",
-          "ssm:DescribeInstanceInformation"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "ec2:DescribeInstances"
-        ]
-        Resource = "*"
-      }
-      # WakeStaging (ec2:StartInstances on the AWS staging box) went with that box
-      # (Daatan/platform#76); staging-up.yml wakes the GCE VM.
     ]
   })
 }
@@ -225,9 +191,9 @@ resource "aws_iam_role_policy" "github_actions_cloudwatch_alarms" {
 }
 
 # S3 list (read-only) on the prod backup bucket — for the watchdog's backup
-# freshness check (.github/workflows/watchdog.yml, #1957). The primary backup
-# schedule now runs from EventBridge (backup_schedule.tf), outside GitHub, so
-# the watchdog alerts when the newest backups/ object gets too old. ListBucket
+# freshness check (.github/workflows/watchdog.yml, #1957). Used only while
+# PROD_PLATFORM is not `gce`; it goes with the bucket (Daatan/platform#76).
+# The watchdog alerts when the newest backups/ object gets too old. ListBucket
 # only (bucket ARN, no /*): the check reads keys and timestamps, never objects.
 resource "aws_iam_role_policy" "github_actions_backup_freshness" {
   name = "daatan-github-backup-freshness"
@@ -242,7 +208,7 @@ resource "aws_iam_role_policy" "github_actions_backup_freshness" {
         Resource = aws_s3_bucket.backups.arn
         Condition = {
           # archive/context-snapshot-sources/: watchdog.yml's snapshot-strip
-          # archive freshness check (snapshot_strip_schedule.tf, daatan#2434).
+          # archive freshness check (daatan#2434).
           StringLike = { "s3:prefix" = ["backups/*", "archive/context-snapshot-sources/*"] }
         }
       }

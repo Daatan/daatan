@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest'
 
 // infra/gcp/prod-deploy-gate.sh: what deploy.yml's "Deploy to Production (GCE)" job may do
 // (Daatan/platform#74). The invariant: PROD_PLATFORM=gce goes with the VM in mode active and
-// nothing else; before the cutover a tag's standby sync never turns a release red.
+// nothing else, and a v* tag never goes green without deploying (daatan#2564).
 
 const SCRIPT = resolve(__dirname, '../../infra/gcp/prod-deploy-gate.sh')
 
@@ -35,97 +35,119 @@ function gate(args: string[], env: Record<string, string>) {
 }
 
 describe('prod-deploy-gate.sh plan', () => {
-  it('a tag before the cutover expects standby, leniently', () => {
-    const r = gate(['plan'], { EVENT: 'push', PLATFORM: '' })
-    expect(r.status).toBe(0)
-    expect(r.outputs).toEqual({ expect: 'standby', strict: '0' })
-  })
-
-  it('a tag after the cutover expects active, strictly', () => {
+  it('a tag expects active', () => {
     const r = gate(['plan'], { EVENT: 'push', PLATFORM: 'gce' })
     expect(r.status).toBe(0)
-    expect(r.outputs).toEqual({ expect: 'active', strict: '1' })
+    expect(r.outputs).toEqual({ expect: 'active' })
   })
 
-  it.each(['standby', 'rehearsal'])('a gce-%s dispatch before the cutover expects that mode, strictly', (mode) => {
+  it.each(['', 'aws'])('a tag fails while PROD_PLATFORM is %j', (platform) => {
+    const r = gate(['plan'], { EVENT: 'push', PLATFORM: platform })
+    expect(r.status).toBe(1)
+    expect(r.stdout).toContain('nothing was deployed')
+    expect(r.outputs).toEqual({})
+  })
+
+  it.each(['standby', 'rehearsal'])('a gce-%s dispatch with PROD_PLATFORM unset expects that mode', (mode) => {
     const r = gate(['plan'], { EVENT: 'workflow_dispatch', TARGET: `gce-${mode}`, PLATFORM: '' })
     expect(r.status).toBe(0)
-    expect(r.outputs).toEqual({ expect: mode, strict: '1' })
+    expect(r.outputs).toEqual({ expect: mode })
   })
 
-  it('refuses gce-active before PROD_PLATFORM=gce', () => {
+  it('refuses gce-active while PROD_PLATFORM is unset', () => {
     const r = gate(['plan'], { EVENT: 'workflow_dispatch', TARGET: 'gce-active', PLATFORM: '' })
     expect(r.status).toBe(1)
     expect(r.stdout).toContain('needs PROD_PLATFORM=gce')
     expect(r.outputs).toEqual({})
   })
 
-  it('accepts gce-active after the cutover', () => {
+  it('accepts gce-active with PROD_PLATFORM=gce', () => {
     const r = gate(['plan'], { EVENT: 'workflow_dispatch', TARGET: 'gce-active', PLATFORM: 'gce' })
     expect(r.status).toBe(0)
-    expect(r.outputs).toEqual({ expect: 'active', strict: '1' })
+    expect(r.outputs).toEqual({ expect: 'active' })
   })
 
-  it.each(['gce-standby', 'gce-rehearsal'])('refuses %s after the cutover', (target) => {
+  it.each(['gce-standby', 'gce-rehearsal'])('refuses %s with PROD_PLATFORM=gce', (target) => {
     const r = gate(['plan'], { EVENT: 'workflow_dispatch', TARGET: target, PLATFORM: 'gce' })
     expect(r.status).toBe(1)
     expect(r.stdout).toContain('deploys only in mode active')
   })
 
   it.each(['ec2', '', 'gce-other'])('refuses a dispatch with target %j', (target) => {
-    const r = gate(['plan'], { EVENT: 'workflow_dispatch', TARGET: target, PLATFORM: '' })
+    const r = gate(['plan'], { EVENT: 'workflow_dispatch', TARGET: target, PLATFORM: 'gce' })
     expect(r.status).toBe(1)
     expect(r.outputs).toEqual({})
   })
 })
 
+// EXPECT is all deploy.yml passes to these two.
 describe('prod-deploy-gate.sh vm', () => {
   it('goes on when the VM is running', () => {
-    const r = gate(['vm', 'RUNNING'], { EXPECT: 'active', STRICT: '1' })
-    expect(r.status).toBe(0)
-    expect(r.outputs).toEqual({ go: '1' })
+    expect(gate(['vm', 'RUNNING'], { EXPECT: 'active' }).status).toBe(0)
   })
 
-  it('skips a stopped VM with a warning before the cutover', () => {
-    const r = gate(['vm', 'TERMINATED'], { EXPECT: 'standby', STRICT: '0' })
-    expect(r.status).toBe(0)
-    expect(r.stdout).toContain('::warning::')
-    expect(r.outputs).toEqual({ go: '0' })
-  })
-
-  it('fails on a stopped VM when the run needs it', () => {
-    const r = gate(['vm', 'TERMINATED'], { EXPECT: 'active', STRICT: '1' })
+  it.each(['TERMINATED', 'STAGING', ''])('fails on a VM that is %j', (status) => {
+    const r = gate(['vm', status], { EXPECT: 'active' })
     expect(r.status).toBe(1)
     expect(r.stdout).toContain('::error::')
-    expect(r.outputs).toEqual({})
   })
 })
 
 describe('prod-deploy-gate.sh mode', () => {
-  it('goes on when the mode is the expected one', () => {
-    const r = gate(['mode', 'standby'], { EXPECT: 'standby', STRICT: '0' })
-    expect(r.status).toBe(0)
-    expect(r.outputs).toEqual({ go: '1' })
-  })
-
-  it('skips a VM holding the rehearsal copy on a tag before the cutover', () => {
-    const r = gate(['mode', 'rehearsal'], { EXPECT: 'standby', STRICT: '0' })
-    expect(r.status).toBe(0)
-    expect(r.stdout).toContain('::warning::')
-    expect(r.outputs).toEqual({ go: '0' })
+  it.each(['active', 'standby', 'rehearsal'])('goes on when the mode is the expected %s', (mode) => {
+    expect(gate(['mode', mode], { EXPECT: mode }).status).toBe(0)
   })
 
   it.each([
-    ['active', 'standby', '0'],
-    ['both', 'standby', '0'],
-    ['standby', 'active', '1'],
-    ['rehearsal', 'active', '1'],
-    ['standby', 'rehearsal', '1'],
-    ['', 'standby', '0'],
-  ])('fails on mode %j when %s is expected (strict=%s)', (mode, expected, strict) => {
-    const r = gate(['mode', mode], { EXPECT: expected, STRICT: strict })
+    ['active', 'standby'],
+    ['both', 'standby'],
+    ['both', 'active'],
+    ['standby', 'active'],
+    ['rehearsal', 'active'],
+    ['rehearsal', 'standby'],
+    ['standby', 'rehearsal'],
+    ['', 'active'],
+  ])('fails on mode %j when %s is expected', (mode, expected) => {
+    const r = gate(['mode', mode], { EXPECT: expected })
     expect(r.status).toBe(1)
     expect(r.stdout).toContain('::error::')
-    expect(r.outputs).toEqual({})
+  })
+})
+
+// The workflows around the gate: nothing here may fall back to "no job ran", which GitHub shows
+// as a green run (daatan#2564).
+describe('the workflows that deploy and roll back production', () => {
+  const workflow = (name: string) =>
+    readFileSync(resolve(__dirname, '../../.github/workflows', name), 'utf8')
+  const job = (text: string, id: string) => {
+    const start = text.indexOf(`\n  ${id}:\n`)
+    expect(start).toBeGreaterThan(-1)
+    const rest = text.slice(start + 1)
+    const next = rest.slice(1).search(/\n {2}[a-z][a-z-]*:\n/)
+    return next === -1 ? rest : rest.slice(0, next + 1)
+  }
+
+  it('a failed production deploy fails the release', () => {
+    expect(job(workflow('deploy.yml'), 'deploy-production-gce')).not.toContain('continue-on-error')
+  })
+
+  it('rollback.yml finds the deploy job by the name deploy.yml gives it', () => {
+    expect(job(workflow('deploy.yml'), 'deploy-production-gce')).toContain('name: Deploy to Production (GCE)\n')
+    expect(workflow('rollback.yml')).toContain('select(.name == "Deploy to Production (GCE)")')
+  })
+
+  it('only a production dispatch skips the build, whatever its target', () => {
+    const build = job(workflow('deploy.yml'), 'build')
+    expect(build).toContain("github.event_name == 'workflow_dispatch' && inputs.environment == 'production'")
+    expect(build).not.toContain('inputs.target')
+  })
+
+  it('a rollback and a backup check always run a job, with or without PROD_PLATFORM', () => {
+    expect(workflow('rollback.yml')).not.toContain('vars.PROD_PLATFORM')
+    expect(workflow('backup.yml')).not.toContain('vars.PROD_PLATFORM')
+  })
+
+  it.each(['deploy.yml', 'rollback.yml', 'backup.yml', 'watchdog.yml'])('%s has no EC2 or SSM path', (name) => {
+    expect(workflow(name)).not.toMatch(/aws (ssm|ec2) /)
   })
 })

@@ -1,18 +1,14 @@
 #!/bin/bash
-# Backup PostgreSQL database to S3 (the AWS box) or GCS (the GCE VM)
+# Backup PostgreSQL database to GCS (or S3: the AWS era)
 #
-# Runs ON the prod EC2 box (as root, via SSM Run Command) from two triggers:
-#  - EventBridge Scheduler (terraform/backup_schedule.tf) — the primary
-#    schedule, 04:00/16:00 UTC; runs the copy deploy.yml ships to ~/app/scripts.
-#  - GitHub Actions backup.yml — manual dispatch only, which ships this file
-#    inline to /tmp.
-# Both can fire for the same slot, so the lock below lets only one run at a
-# time; the other exits 0 with BACKUP_SKIPPED (backup.yml checks for it).
+# Runs ON the production VM daatan-prod as root, from its systemd timers at 04:00 and 16:00 UTC
+# (infra/gcp/systemd, through infra/gcp/host-job.sh), or by hand: sudo systemctl start
+# daatan-backup-dump.service. The lock below lets only one run at a time; another one exits 0
+# with BACKUP_SKIPPED.
 #
 # DEPLOY_PLATFORM=gcp (the GCE VM daatan-prod, Daatan/platform#74) writes to the GCS bucket
-# GCS_BACKUP_BUCKET instead; unset, everything below runs exactly as on AWS. The script stays one
-# self-contained file because backup.yml ships it alone. The bucket keeps every object 14 days
-# (retention) and refuses to delete it, so on GCS a dump is written to backups/incoming/ first
+# GCS_BACKUP_BUCKET instead; unset, it writes to S3 as it did on AWS (until 2026-12-07). The GCS
+# bucket keeps every object 14 days (retention) and refuses to delete it, so on GCS a dump is written to backups/incoming/ first
 # and copied into backups/ only once it is checked: a truncated dump never becomes the latest
 # backup. incoming/ expires with backups/'s 30-day lifecycle rule, which also replaces the
 # keep-60 prune below.

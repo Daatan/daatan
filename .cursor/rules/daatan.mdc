@@ -55,5 +55,5 @@ Deployed via Docker. Uses Tailwind CSS, React Hook Form, and Lucide icons.
 - Route segment configs (`export const dynamic`, `runtime`, `revalidate`) are build errors under Cache Components — don't add them anywhere
 - `useSearchParams()` requires a `<Suspense>` boundary
 - Add `transpilePackages: ['next-auth']` in `next.config.js` for Docker builds
-- Never run interactive commands; server access is AWS SSM only (port 22 is closed) — use `aws ssm send-command` / the `ssm-exec` skill
+- Never run interactive commands; server access is Google IAP only (no direct SSH) — `gcloud compute ssh <daatan-prod|daatan-staging> --project daatan --zone europe-west3-a --tunnel-through-iap`
 - Deployment task isn't done until code is pushed — don't stop at "tests pass"

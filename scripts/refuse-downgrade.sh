@@ -11,12 +11,11 @@
 # version), it only warns, because an unreachable prod must not block the deploy
 # that may be fixing it.
 #
-# Called from three places, because a tag's deploy can wait behind another one for
-# the deploy-production concurrency slot, and by the time it gets the slot the live
+# Called from two places, because a tag's deploy can wait behind another one for the
+# deploy-production-gce concurrency slot, and by the time it gets the slot the live
 # version may have moved (2026-11-24: v1.84.0 queued behind v1.85.0, then ran):
 #   1. deploy.yml resolve-release: early, before staging is waited on;
-#   2. deploy.yml deploy-production: first step after the job gets the slot;
-#   3. blue-green-deploy.sh: on the box, against the running container, before the swap.
+#   2. blue-green-deploy.sh: on the VM, against the running container, before the swap.
 set -euo pipefail
 
 VERSION="${1:-}"

@@ -39,13 +39,13 @@
 # temp_file_limit=TEMP_FILE_LIMIT, and each archive, strip and restore chunk first checks that
 # Postgres has MIN_FREE_GB free.
 #
-# Runs ON the prod box as root, via SSM, like backup-db.sh. Takes the backup lock, so it never
+# Runs ON the production VM daatan-prod as root, like backup-db.sh. Takes the backup lock, so it never
 # overlaps a backup or a restore check (and a backup that fires meanwhile skips its slot).
 # DEPLOY_PLATFORM=gcp (the GCE VM daatan-prod, Daatan/platform#74) keeps the archive in the GCS
-# bucket GCS_BACKUP_BUCKET instead, with gcloud storage; unset, everything runs exactly as on AWS.
+# bucket GCS_BACKUP_BUCKET instead, with gcloud storage; unset, it uses S3 as it did on AWS.
 # That bucket refuses deletes for 14 days and its lifecycle rule never touches archive/, as on S3.
 #
-# Daily: terraform/snapshot_strip_schedule.tf runs it at 10:00 UTC with STRIP_NOTIFY=1. Then a
+# Daily: daatan-snapshot-strip.timer (infra/gcp/systemd) runs it at 10:00 UTC with STRIP_NOTIFY=1. Then a
 # failure posts to the clean Telegram channel, a finished run posts one line to the noisy one, and
 # a held lock is a failure rather than a skip (no backup runs at that hour). Run dirs older than
 # 14 days are pruned from STATE_ROOT: a run only resumes under its own CUTOFF.

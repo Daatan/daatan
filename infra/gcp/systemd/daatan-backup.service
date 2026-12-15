@@ -1,5 +1,5 @@
 # Installed by infra/gcp/install-host-jobs.sh on the production VM (Daatan/platform#74).
-# The 04:00 UTC run of terraform/backup_schedule.tf: backup-db.sh, then verify-backup.sh, on GCS.
+# The 04:00 UTC backup: backup-db.sh, then verify-backup.sh, on GCS.
 # The 16:00 run is daatan-backup-dump.service, the dump without the restore check (daatan#2495).
 [Unit]
 Description=daatan DB backup to GCS and restore verification

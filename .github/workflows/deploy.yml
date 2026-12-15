@@ -1,7 +1,6 @@
 name: CI/CD Pipeline
 
 env:
-  ECR_REGISTRY: 272007598366.dkr.ecr.eu-central-1.amazonaws.com
   # Google Cloud (Daatan/platform#71). The image jobs push each build to Artifact Registry as
   # well as ECR: one build, one manifest, so the digest is the same in both registries and a
   # GCE deploy runs exactly the bytes a v* tag later ships. The Workload Identity provider
@@ -34,23 +33,18 @@ on:
           - staging
           - production
       version:
-        description: 'Target version tag (e.g. v1.1.1) for manual production deploy (optional)'
+        description: 'Production only, optional: the version of the tag this run is on (--ref vX.Y.Z). Empty = take it from the tag'
         required: false
         type: string
       target:
-        description: 'Production only. ec2 = the AWS box. gce-standby / gce-rehearsal / gce-active = the GCE VM, which must be in that mode; run on the version tag (--ref vX.Y.Z)'
+        description: 'Production only: the mode the VM daatan-prod must be in. gce-active = production. Run on the version tag (--ref vX.Y.Z)'
         required: false
-        default: ec2
+        default: gce-active
         type: choice
         options:
-          - ec2
+          - gce-active
           - gce-standby
           - gce-rehearsal
-          - gce-active
-      confirm:
-        description: 'Type EC2-ROLLBACK to deploy to the AWS box after production moved to GCE (PROD_PLATFORM=gce)'
-        required: false
-        type: string
 
 permissions:
   contents: read
@@ -189,12 +183,13 @@ jobs:
     # Hence `!cancelled()` plus the gate step below rather than a needs-condition.
     # unit-test and unit-test-full are mutually exclusive by event (see their
     # `if` above), so exactly one of them is always "skipped" — tolerated.
-    # A GCE production dispatch (target gce-*) skips it: that run deploys an image built and
-    # tested on main, which it proves by Artifact Registry's X.Y.Z tag (set only after the tests
-    # passed) matching sha-<short>. Running npm install and npm audit there would let a new
-    # advisory or a registry outage block a rollback, or the cutover deploy during downtime.
+    # A production dispatch skips it: that run deploys an image built and tested on main, which
+    # it proves by Artifact Registry's X.Y.Z tag (set only after the tests passed) matching
+    # sha-<short>. Running npm install and npm audit there would let a new advisory or a registry
+    # outage block a rollback. The condition is the environment, not `target`: target has a
+    # default, so a staging dispatch carries it too, and that one does need the build.
     # A dispatch is never a pull request check, so the skip passes no required check.
-    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-')) }}
+    if: ${{ !cancelled() && !(github.event_name == 'workflow_dispatch' && inputs.environment == 'production') }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     outputs:
@@ -499,9 +494,8 @@ jobs:
     # just direct needs — since unit-test/unit-test-full are mutually
     # exclusive by event (one is always "skipped"), that skip poisoned the
     # implicit success() here even though build/build-app-image/
-    # build-migrations-image all succeeded. Same fix already applied to
-    # deploy-production; missing here broke every push-to-main deploy
-    # silently until caught 2026-08-23.
+    # build-migrations-image all succeeded. Without it every push-to-main
+    # deploy was skipped silently until caught 2026-08-23.
     if: |
       always() &&
       needs.build.result == 'success' &&
@@ -523,7 +517,7 @@ jobs:
       - name: Tag the tested images (X.Y.Z, staging-latest)
         # The image jobs push only sha-<short> (they don't wait for the tests);
         # this job runs only after `build` passed, so the deployable names go on
-        # here. A manual production dispatch and rollback.yml resolve X.Y.Z.
+        # here. Nothing deploys from ECR any more; the push and these tags go in #2570.
         # Same manifest, new tag — --image-digest makes ECR refuse anything that
         # isn't byte-identical.
         if: github.ref == 'refs/heads/main'
@@ -675,19 +669,18 @@ jobs:
             -d parse_mode="HTML" \
             -d disable_web_page_preview="true"
 
-  # Resolve which image a production deploy ships. A `v*` tag never rebuilds
+  # Resolve which version a production deploy ships. A `v*` tag never rebuilds
   # (daatan#1954): it waits for this commit's main-branch staging deploy to
-  # succeed; deploy-production then ships the exact digest that deploy ran. A
-  # manual production dispatch must name an existing version. No AWS access here:
-  # the OIDC role only trusts main and the production environment (platform#34).
+  # succeed; deploy-production-gce then ships the exact digest that deploy ran. A
+  # manual production dispatch runs on an existing version's tag.
   resolve-release:
     name: Resolve Release Image
     needs: build
-    # A GCE dispatch skips `build` (see its `if`).
+    # A production dispatch skips `build` (see its `if`).
     if: |
       always() &&
       (needs.build.result == 'success' ||
-       (github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-') && needs.build.result == 'skipped')) &&
+       (github.event_name == 'workflow_dispatch' && needs.build.result == 'skipped')) &&
       ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
       (github.event_name == 'workflow_dispatch' && github.event.inputs.environment == 'production'))
     runs-on: ubuntu-latest
@@ -703,12 +696,9 @@ jobs:
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
           TARGET: ${{ inputs.target }}
-          CONFIRM: ${{ inputs.confirm }}
-          PLATFORM: ${{ vars.PROD_PLATFORM }}
         run: |
-          # A tag push ships its own tag. A dispatch ships the 'version' input; one dispatched on a
-          # tag ref with no input ships that tag (a dispatch to the GCE VM must run on the
-          # version's own tag, because gha-prod accepts only v* refs: platform gcp/iam.tf).
+          # A tag push ships its own tag. A dispatch ships the tag it runs on; a 'version' input
+          # must name that same tag, because gha-prod accepts only v* refs (platform gcp/iam.tf).
           if [[ "$GITHUB_EVENT_NAME" == push ]]; then
             VERSION="${GITHUB_REF_NAME#v}"
           elif [[ -z "$INPUT_VERSION" && "$GITHUB_REF" == refs/tags/v* ]]; then
@@ -720,26 +710,14 @@ jobs:
             echo "::error::Need a release version X.Y.Z (tag v<version>, or the 'version' input on a production dispatch); got '${VERSION}'."
             exit 1
           fi
-          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
-            case "$TARGET" in
-              ec2|'')
-                # After the cutover the AWS box is the way back, not production (Daatan/platform#74).
-                if [[ "$PLATFORM" == gce && "$CONFIRM" != EC2-ROLLBACK ]]; then
-                  echo "::error::Production runs on the GCE VM (PROD_PLATFORM=gce). Deploy there with target gce-active on --ref v$VERSION; to deploy to the AWS box anyway, type EC2-ROLLBACK in 'confirm'."
-                  exit 1
-                fi ;;
-              gce-*)
-                if [[ "$GITHUB_REF" != "refs/tags/v$VERSION" ]]; then
-                  echo "::error::A dispatch to the GCE VM runs on the version's own tag: gh workflow run deploy.yml -R Daatan/daatan --ref v$VERSION -f environment=production -f target=$TARGET (this run is on $GITHUB_REF)."
-                  exit 1
-                fi ;;
-              *) echo "::error::unknown target '$TARGET'"; exit 1 ;;
-            esac
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch && "$GITHUB_REF" != "refs/tags/v$VERSION" ]]; then
+            echo "::error::A production dispatch runs on the version's own tag: gh workflow run deploy.yml -R Daatan/daatan --ref v$VERSION -f environment=production -f target=$TARGET (this run is on $GITHUB_REF)."
+            exit 1
           fi
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
-      # These three are for a tag push only: a dispatch also runs on a tag ref when it targets the
-      # GCE VM, and a dispatch is how a deliberate downgrade (a rollback) is done.
+      # These three are for a tag push only: a production dispatch runs on a tag ref too, and a
+      # dispatch is how a deliberate downgrade (a rollback) is done.
       - name: Checkout the downgrade check
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/checkout@v7
@@ -754,9 +732,10 @@ jobs:
         run: |
           # daatan#2188: a second session tagged v1.67.10 after v1.67.11 was live;
           # the pipeline shipped it green and silently downgraded prod. The same
-          # check runs again in deploy-production (daatan#2304), because a tag can
-          # wait there behind another one for the concurrency slot. Rules, including
-          # fail-open and why an equal version passes: scripts/refuse-downgrade.sh.
+          # check runs again on the VM, right before the swap (REFUSE_DOWNGRADE,
+          # blue-green-deploy.sh Phase 4a, daatan#2304), because a tag can wait in
+          # deploy-production-gce behind another one for the concurrency slot. Rules,
+          # including fail-open and why an equal version passes: scripts/refuse-downgrade.sh.
           LIVE=$(curl -s --max-time 15 https://daatan.com/api/health | jq -r '.version // empty' 2>/dev/null || true)
           bash scripts/refuse-downgrade.sh "$VERSION" "$LIVE"
 
@@ -796,279 +775,15 @@ jobs:
           echo "::error::Timed out after 30 min waiting for the staging deploy of ${GITHUB_SHA::7}. Only commits merged to main can be released."
           exit 1
 
-  # Deploy to PRODUCTION (on tag push only)
-  deploy-production:
-    name: Deploy to Production
-    needs: [resolve-release]
-    runs-on: ubuntu-latest
-    environment: production
-    permissions:
-      id-token: write
-      contents: read
-    timeout-minutes: 30
-    concurrency:
-      group: deploy-production
-      cancel-in-progress: false
-    # The AWS box takes a tag only while it is production (repository variable PROD_PLATFORM is
-    # not `gce`), and a dispatch only with target ec2. After the cutover (Daatan/platform#74) it
-    # is the way back: a dispatch with confirm EC2-ROLLBACK (resolve-release checks the same).
-    if: |
-      always() &&
-      needs.resolve-release.result == 'success' &&
-      ((github.event_name == 'push' && vars.PROD_PLATFORM != 'gce') ||
-       (github.event_name == 'workflow_dispatch' && inputs.target == 'ec2' &&
-        (vars.PROD_PLATFORM != 'gce' || inputs.confirm == 'EC2-ROLLBACK')))
-
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-
-      - name: Refuse a downgrade now that this run holds the deploy slot
-        if: github.event_name == 'push'
-        env:
-          VERSION: ${{ needs.resolve-release.outputs.version }}
-        run: |
-          # daatan#2304: resolve-release checked the live version before this job
-          # queued for the deploy-production slot. On 2026-11-24 v1.84.0 waited
-          # behind v1.85.0, got the slot after v1.85.0 was live, and downgraded
-          # prod. Read the live version again now. blue-green-deploy.sh checks a
-          # third time on the box, against the running container, before the swap.
-          LIVE=$(curl -s --max-time 15 https://daatan.com/api/health | jq -r '.version // empty' 2>/dev/null || true)
-          bash scripts/refuse-downgrade.sh "$VERSION" "$LIVE"
-
-      - name: Configure AWS credentials
-        uses: aws-actions/configure-aws-credentials@dc15517bef6b1d2dbba9c6871a971c61ecfbc08e # v6.3.2
-        with:
-          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
-          aws-region: eu-central-1
-
-      - name: Resolve image digests
-        id: digests
-        env:
-          VERSION: ${{ needs.resolve-release.outputs.version }}
-        run: |
-          digest() {
-            aws ecr batch-get-image --repository-name daatan-app --image-ids "imageTag=$1" \
-              --accepted-media-types application/vnd.oci.image.index.v1+json application/vnd.docker.distribution.manifest.list.v2+json \
-                application/vnd.oci.image.manifest.v1+json application/vnd.docker.distribution.manifest.v2+json \
-              --query 'images[0].imageId.imageDigest' --output text
-          }
-          APP=$(digest "$VERSION")
-          MIG=$(digest "${VERSION}-migrations")
-          echo "daatan-app:$VERSION → $APP"
-          echo "daatan-app:${VERSION}-migrations → $MIG"
-          if [[ "$APP" != sha256:* || "$MIG" != sha256:* ]]; then
-            echo "::error::No image for version $VERSION in ECR (main builds push it from package.json's version)."
-            exit 1
-          fi
-          if [[ "$GITHUB_REF" == "refs/tags/v$VERSION" ]]; then
-            # The version tag must be the image built from this very commit: a tag
-            # whose name differs from package.json, or a version tag later
-            # overwritten by another commit, would otherwise ship something else.
-            SHA_APP=$(digest "sha-${GITHUB_SHA::7}")
-            SHA_MIG=$(digest "sha-${GITHUB_SHA::7}-migrations")
-            if [[ "$APP" != "$SHA_APP" || "$MIG" != "$SHA_MIG" ]]; then
-              echo "::error::daatan-app:$VERSION is not the image built from ${GITHUB_SHA::7} (sha tag → app $SHA_APP, migrations $SHA_MIG). Does the tag match package.json's version at that commit?"
-              exit 1
-            fi
-          fi
-          echo "app=$APP" >> "$GITHUB_OUTPUT"
-          echo "migrations=$MIG" >> "$GITHUB_OUTPUT"
-
-      - name: Check Instance SSM Health
-        run: |
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=prod" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
-
-          PING_STATUS=$(aws ssm describe-instance-information \
-            --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
-            --query "InstanceInformationList[0].PingStatus" \
-            --output text)
-
-          echo "Instance $INSTANCE_ID PingStatus: $PING_STATUS"
-          if [[ "$PING_STATUS" != "Online" ]]; then
-            echo "❌ Error: Instance is $PING_STATUS. SSM command will fail. Please check or reboot the instance."
-            exit 1
-          fi
-
-      - name: Deploy to Production (SSM)
-        env:
-          VERSION: ${{ needs.resolve-release.outputs.version }}
-          # Tag runs only: a manual production dispatch is how a deliberate
-          # downgrade is done, so it must not be refused on the box either.
-          REFUSE_DOWNGRADE: ${{ github.event_name == 'push' && '1' || '' }}
-          APP_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ steps.digests.outputs.app }}
-          MIGRATIONS_IMAGE: ${{ env.ECR_REGISTRY }}/daatan-app@${{ steps.digests.outputs.migrations }}
-        run: |
-          INSTANCE_ID=$(aws ec2 describe-instances \
-            --filters "Name=tag:Name,Values=daatan-backend" "Name=tag:Environment,Values=prod" \
-            --query "Reservations[0].Instances[0].InstanceId" \
-            --output text)
-          echo "Found Production Instance: $INSTANCE_ID"
-          echo "Deploying $VERSION: $APP_IMAGE"
-
-          RAW_BASE="https://raw.githubusercontent.com/${{ github.repository }}/${{ github.sha }}"
-          # backup-db.sh / verify-backup.sh are run from ~/app/scripts by the
-          # EventBridge backup schedule (terraform/backup_schedule.tf, #1957).
-          # strip-snapshot-sources.sh is run from there by the daily EventBridge strip schedule
-          # (terraform/snapshot_strip_schedule.tf) and by hand (daatan#2434, docs/DATABASE.md).
-          DEPLOY_FILES="scripts/blue-green-deploy.sh scripts/refuse-downgrade.sh scripts/cleanup-docker-images.sh scripts/fetch-secrets.sh scripts/verify-health.sh scripts/verify-logs.sh scripts/verify-deploy.sh scripts/backup-db.sh scripts/verify-backup.sh scripts/strip-snapshot-sources.sh docker-compose.prod.yml infra/nginx/nginx-prod-ssl.conf"
-
-          echo "🚀 Sending SSM Command..."
-          COMMAND_ID=$(aws ssm send-command \
-            --document-name "AWS-RunShellScript" \
-            --targets "Key=instanceids,Values=$INSTANCE_ID" \
-            --comment "Deploy Production $VERSION" \
-            --timeout-seconds 600 \
-            --parameters commands='[
-              "set -e",
-              "export HOME=/home/ubuntu",
-              "export PATH=$PATH:/usr/local/bin:/usr/bin",
-              "",
-              "echo \"📦 Downloading deploy files from GitHub...\"",
-              "mkdir -p ~/app/scripts ~/app/infra/nginx",
-              "cd ~/app",
-              "for f in '"$DEPLOY_FILES"'; do curl -sfL --retry 3 \"'"$RAW_BASE"'/$f\" -o \"$f\" || { echo \"  ❌ Download failed: $f\"; exit 1; }; done; echo \"  ✅ All deploy files downloaded\"",
-              "chmod +x scripts/*.sh",
-              "",
-              "echo \"🔄 Testing and reloading nginx config...\"",
-              "cp infra/nginx/nginx-prod-ssl.conf nginx-ssl.conf || true",
-              "docker exec daatan-nginx nginx -t && docker exec daatan-nginx nginx -s reload || true",
-              "",
-              "echo \"🔐 Logging in to ECR (Region: eu-central-1)...\"",
-              "aws ecr get-login-password --region eu-central-1 | docker login --username AWS --password-stdin '"$ECR_REGISTRY"'",
-              "",
-              "echo \"🧹 Pruning old Docker images before pull...\"",
-              "./scripts/cleanup-docker-images.sh 3 || echo \"  ⚠️ Cleanup failed (non-fatal, continuing)\"",
-              "",
-              "echo \"⬇️ Pulling production image ('"$APP_IMAGE"')...\"",
-              "docker pull '"$APP_IMAGE"'",
-              "",
-              "echo \"🏷️ Tagging image as latest...\"",
-              "docker tag '"$APP_IMAGE"' daatan-app:latest",
-              "",
-              "echo \"⬇️ Pulling migrations image...\"",
-              "docker pull '"$MIGRATIONS_IMAGE"'",
-              "docker tag '"$MIGRATIONS_IMAGE"' daatan-migrations:latest",
-              "",
-              "echo \"🚀 Executing blue-green deployment...\"",
-              "export GIT_COMMIT='"${{ github.sha }}"'",
-              "export EXPECTED_VERSION='"$VERSION"'",
-              "export REFUSE_DOWNGRADE='"$REFUSE_DOWNGRADE"'",
-              "export SKIP_BUILD=true",
-              "./scripts/blue-green-deploy.sh production"
-            ]' \
-            --output text \
-            --query "Command.CommandId")
-
-          echo "COMMAND_ID=$COMMAND_ID" >> $GITHUB_ENV
-
-      - name: Wait and verify production deployment
-        uses: ./.github/actions/ssm-deploy
-        with:
-          command-id: ${{ env.COMMAND_ID }}
-          health-url: https://daatan.com
-          app-version: ${{ needs.resolve-release.outputs.version }}
-
-      - name: Mark images as released (ECR retention)
-        # terraform/ecr.tf keeps the last 30 releases by this tag; plain X.Y.Z
-        # images expire after 7 days. Same manifest, new tag — --image-digest
-        # makes ECR refuse anything that isn't byte-identical. Non-fatal: the
-        # deploy already succeeded, but the error annotation must be fixed by
-        # re-tagging by hand or this release drops out of the rollback window.
-        continue-on-error: true
-        env:
-          VERSION: ${{ needs.resolve-release.outputs.version }}
-          APP: ${{ steps.digests.outputs.app }}
-          MIG: ${{ steps.digests.outputs.migrations }}
-        run: |
-          retag() {
-            aws ecr batch-get-image --repository-name daatan-app --image-ids "imageDigest=$1" \
-              --accepted-media-types application/vnd.oci.image.index.v1+json application/vnd.docker.distribution.manifest.list.v2+json \
-                application/vnd.oci.image.manifest.v1+json application/vnd.docker.distribution.manifest.v2+json \
-              --output json > "$RUNNER_TEMP/img.json"
-            if ! aws ecr put-image --repository-name daatan-app --image-tag "$2" --image-digest "$1" \
-                --image-manifest "$(jq -r '.images[0].imageManifest' "$RUNNER_TEMP/img.json")" \
-                --image-manifest-media-type "$(jq -r '.images[0].imageManifestMediaType' "$RUNNER_TEMP/img.json")" \
-                > /dev/null 2> "$RUNNER_TEMP/err"; then
-              grep -q ImageAlreadyExistsException "$RUNNER_TEMP/err" || { cat "$RUNNER_TEMP/err"; return 1; }
-            fi
-            echo "daatan-app:$2 → $1"
-          }
-          retag "$APP" "release-$VERSION" && retag "$MIG" "release-$VERSION-migrations" || {
-            echo "::error::Could not tag daatan-app $VERSION as release-$VERSION; it will expire with unreleased images in 7 days."
-            exit 1
-          }
-
-      - name: Get merged PR info
-        id: pr_info
-        if: always()
-        continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          DATA=$(gh api "/repos/${{ github.repository }}/commits/${{ github.sha }}/pulls" \
-            -H "Accept: application/vnd.github+json" \
-            --jq 'if length > 0 then .[0] | "#\(.number) \(.title)|\(.html_url)" else "" end' 2>/dev/null || echo "")
-          if [ -n "$DATA" ]; then
-            echo "label=$(echo "$DATA" | cut -d'|' -f1)" >> "$GITHUB_OUTPUT"
-            echo "url=$(echo "$DATA" | cut -d'|' -f2)" >> "$GITHUB_OUTPUT"
-          else
-            SHORT=$(echo "${{ github.sha }}" | cut -c1-7)
-            echo "label=commit $SHORT" >> "$GITHUB_OUTPUT"
-            echo "url=https://github.com/${{ github.repository }}/commit/${{ github.sha }}" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Notify Telegram - Production Deployment Success
-        if: success()
-        env:
-          MSG: |-
-            ✅ [prod] Deployment successful
-
-            v${{ needs.resolve-release.outputs.version }} · ${{ steps.pr_info.outputs.label }}
-
-            <a href="${{ steps.pr_info.outputs.url }}">View changes →</a>
-        run: |
-          CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
-          CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d chat_id="$CHAT_ID" \
-            --data-urlencode "text=$MSG" \
-            -d parse_mode="HTML" \
-            -d disable_web_page_preview="true"
-
-      - name: Notify Telegram - Production Deployment Failure
-        if: failure()
-        env:
-          MSG: |-
-            ❌ [prod] Deployment failed
-
-            v${{ needs.resolve-release.outputs.version }} · ${{ steps.pr_info.outputs.label }}
-
-            <a href="${{ steps.pr_info.outputs.url }}">View changes →</a> · <a href="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}">View logs →</a>
-        run: |
-          CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
-          CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d chat_id="$CHAT_ID" \
-            --data-urlencode "text=$MSG" \
-            -d parse_mode="HTML" \
-            -d disable_web_page_preview="true"
-  # Production on the GCE VM daatan-prod (Daatan/platform#74). It runs beside the AWS job, never
-  # after it: own concurrency group, no `needs` edge to it.
-  # - Before the cutover (PROD_PLATFORM unset) a v* tag syncs the VM in standby: bootstrap and
-  #   pull, nothing started, no secret read. A stopped VM or one holding the rehearsal copy is a
-  #   skip with a warning, and a failure here must not turn the release red (continue-on-error);
-  #   it is reported to the noisy Telegram chat instead.
-  # - After it (PROD_PLATFORM=gce, the window's W1) a v* tag is the production deploy, and the VM
-  #   must be running in mode active.
-  # - A dispatch names the mode the VM must be in (target gce-standby / gce-rehearsal /
-  #   gce-active) and runs on the version's own tag: --ref vX.Y.Z. That is how the rehearsal and
-  #   the window's W4 deploy an existing release.
+  # Production: the GCE VM daatan-prod (Daatan/platform#74), the only production there is.
+  # - A v* tag is the production deploy: the VM must be running in mode active, and the repository
+  #   variable PROD_PLATFORM must be `gce`. Anything else fails the release.
+  # - A dispatch runs on the version's own tag (--ref vX.Y.Z) and names the mode the VM must be in.
+  #   gce-active is a rollback or a redeploy. gce-standby and gce-rehearsal are for a VM that is
+  #   being rebuilt, with PROD_PLATFORM unset (Daatan/docs runbooks/prod-restore-gce.md).
   # The decisions are in infra/gcp/prod-deploy-gate.sh (tested); deploy-on-vm.sh refuses again on
   # the VM if its mode is not the expected one (EXPECT_MODE).
+  # The job's name is an interface: rollback.yml finds the job by it, in runs of older tags too.
   deploy-production-gce:
     name: Deploy to Production (GCE)
     needs: [resolve-release]
@@ -1081,12 +796,9 @@ jobs:
     concurrency:
       group: deploy-production-gce
       cancel-in-progress: false
-    continue-on-error: ${{ github.event_name == 'push' && vars.PROD_PLATFORM != 'gce' }}
-    if: |
-      always() &&
-      needs.resolve-release.result == 'success' &&
-      ((github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) ||
-       (github.event_name == 'workflow_dispatch' && startsWith(inputs.target, 'gce-')))
+    # always(): `build` is skipped on a production dispatch, and that would skip this job too.
+    # resolve-release itself runs only for a v* tag push or a production dispatch.
+    if: ${{ always() && needs.resolve-release.result == 'success' }}
 
     steps:
       - name: Checkout repository
@@ -1117,10 +829,8 @@ jobs:
         uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
 
       - name: Is the VM running?
-        id: vm
         env:
           EXPECT: ${{ steps.plan.outputs.expect }}
-          STRICT: ${{ steps.plan.outputs.strict }}
         run: |
           STATUS=$(gcloud compute instances describe daatan-prod --project daatan --zone europe-west3-a --format 'value(status)')
           echo "daatan-prod is $STATUS"
@@ -1128,10 +838,8 @@ jobs:
 
       - name: Read the VM's mode
         id: mode
-        if: steps.vm.outputs.go == '1'
         env:
           EXPECT: ${{ steps.plan.outputs.expect }}
-          STRICT: ${{ steps.plan.outputs.strict }}
         run: |
           # The same flags deploy-on-vm.sh reads. A failed or garbled answer fails the job.
           OUT=$(gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
@@ -1145,7 +853,6 @@ jobs:
 
       - name: Resolve image digests (Artifact Registry)
         id: digests
-        if: steps.mode.outputs.go == '1'
         env:
           VERSION: ${{ needs.resolve-release.outputs.version }}
         run: |
@@ -1177,7 +884,6 @@ jobs:
           echo "migrations=$MIG" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to the production VM (GCE)
-        if: steps.mode.outputs.go == '1'
         uses: ./.github/actions/gce-deploy
         with:
           vm: daatan-prod
@@ -1195,17 +901,14 @@ jobs:
           VERSION: ${{ needs.resolve-release.outputs.version }}
           EXPECT: ${{ steps.plan.outputs.expect }}
           MODE: ${{ steps.mode.outputs.mode }}
-          VM_GO: ${{ steps.vm.outputs.go }}
-          MODE_GO: ${{ steps.mode.outputs.go }}
         run: |
           {
             echo "### Production on GCE (daatan-prod): v$VERSION"
             echo "- expected mode: \`${EXPECT:-?}\`, VM mode: \`${MODE:-not read}\`"
-            if [[ "$VM_GO" == 0 || "$MODE_GO" == 0 ]]; then echo "- skipped (see the warning above)"; fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Notify Telegram - GCE production deployment success
-        if: success() && steps.mode.outputs.go == '1' && steps.plan.outputs.expect == 'active'
+        if: success() && steps.plan.outputs.expect == 'active'
         env:
           MSG: |-
             ✅ [prod] Deployment successful (GCE)
@@ -1221,21 +924,21 @@ jobs:
             -d disable_web_page_preview="true"
 
       - name: Notify Telegram - GCE production deployment failure
-        # Production (expected active) goes to the clean chat like the AWS deploy; a standby or
-        # rehearsal failure is ops noise before the cutover, so it goes to the noisy chat.
+        # A failed release goes to the clean chat, also when it stopped before a mode was decided
+        # (EXPECT empty). Only a standby or rehearsal failure is ops noise, for the noisy chat.
         if: failure()
         env:
           EXPECT: ${{ steps.plan.outputs.expect }}
           MSG: |-
-            ❌ [prod${{ steps.plan.outputs.expect != 'active' && format('-gce {0}', steps.plan.outputs.expect) || '' }}] Deployment to the GCE VM failed
+            ❌ [prod${{ (steps.plan.outputs.expect == 'standby' || steps.plan.outputs.expect == 'rehearsal') && format('-gce {0}', steps.plan.outputs.expect) || '' }}] Deployment to the GCE VM failed
 
             v${{ needs.resolve-release.outputs.version }} · <a href="https://github.com/${{ github.repository }}/actions/runs/${{ github.run_id }}">View logs →</a>
         run: |
-          if [[ "$EXPECT" == active ]]; then
+          if [[ "$EXPECT" == standby || "$EXPECT" == rehearsal ]]; then
+            CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
+          else
             CHAT_ID="${{ secrets.TELEGRAM_CLEAN_CHAT_ID }}"
             CHAT_ID="${CHAT_ID:-${{ secrets.TELEGRAM_CHAT_ID }}}"
-          else
-            CHAT_ID="${{ secrets.TELEGRAM_CHAT_ID }}"
           fi
           curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             -d chat_id="$CHAT_ID" \

@@ -21,8 +21,7 @@
 #     Once a real (not self-signed) certificate is at that path, the trust entry is dropped;
 #   - production only: the systemd timers for backup, snapshot strip and market sync
 #     (install-host-jobs.sh), stopped unless /etc/daatan/gce-live says production runs here;
-#   - staging only: the nightly 03:00 UTC power-off that EventBridge does for AWS staging
-#     (terraform/staging_schedule.tf). A guest power-off stops a GCE instance (TERMINATED).
+#   - staging only: the nightly 03:00 UTC power-off. A guest power-off stops a GCE instance (TERMINATED).
 #     Production never powers off: the timer is removed if a staging-style run left one there.
 #
 # REQUIRE_REAL_CERTS=1 (deploy-on-vm.sh sets it on the live production box, the one with

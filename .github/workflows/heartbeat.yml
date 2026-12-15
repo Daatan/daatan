@@ -8,10 +8,10 @@ name: Daily Heartbeat
 #
 # WHERE THIS RUNS:
 #   GitHub Actions runner (ubuntu-latest) makes an HTTP request to the server.
-#   The server (EC2 app process) then sends the Telegram message directly.
+#   The server (the app on the production VM) then sends the Telegram message directly.
 #   This means the Telegram message originates FROM the server, not from GitHub.
 #
-# No EC2 crontab calls the endpoint today. For independence from GitHub Actions
+# No timer on the VM calls the endpoint today. For independence from GitHub Actions
 # outages, one could:
 #   0 12 * * * curl -sf -H "x-cron-secret: $BOT_RUNNER_SECRET" \
 #     https://daatan.com/api/cron/heartbeat >> /var/log/heartbeat.log 2>&1

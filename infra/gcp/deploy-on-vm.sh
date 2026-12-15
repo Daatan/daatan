@@ -1,7 +1,6 @@
 #!/bin/bash
 # The on-box half of a daatan deploy to a Google Compute Engine VM (Daatan/platform#71 staging,
-# #74 production): the same steps the AWS deploy sends over SSM (deploy.yml "Deploy to Staging
-# (SSM)" / "Deploy to Production"), for a VM with no AWS credentials. The
+# #74 production), for a VM with no AWS credentials. The
 # .github/actions/gce-deploy action unpacks the deploy files into /home/ubuntu/app and runs this
 # as root over IAP + OS Login:
 #
