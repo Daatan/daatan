@@ -265,6 +265,23 @@ export async function refreshOracleSnapshot(
     return { status: 'insufficient' }
   }
 
+  // The aggregate call failed, so `resolved` is this run's own number over its few articles,
+  // not the pool's. Keep a standing estimate rather than let it move the number until the
+  // next recompute, as the news-indexer route does (daatan#2113, daatan#2560). This run's
+  // articles are already pooled above, so that recompute includes them. A forecast with no
+  // estimate yet (creation) still takes the single run. Read fresh: the re-ask path holds a
+  // forecast loaded minutes ago.
+  if (resolved.estimateSource === 'pool-unavailable') {
+    const standing = await prisma.prediction.findUnique({ where: { id: prediction.id }, select: { confidence: true } })
+    if (standing?.confidence != null) {
+      log.info(
+        { predictionId: prediction.id, articles: sources.length, estimateSource: resolved.estimateSource, singleRunMean: resolved.singleRunMean },
+        'oracle-backfill.pool_unavailable_kept',
+      )
+      return { status: 'ok', sources: sources.length, ...(outcomeCounts ? { outcomeCounts } : {}) }
+    }
+  }
+
   const probability = stanceToPercent(resolved.mean)
   const ciLow = stanceToPercent(resolved.ciLow)
   const ciHigh = stanceToPercent(resolved.ciHigh)
