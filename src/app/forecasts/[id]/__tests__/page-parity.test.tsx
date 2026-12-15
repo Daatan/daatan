@@ -132,7 +132,7 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
     })
     m.getProbabilityHistory.mockResolvedValue([])
     m.getPanelSeries.mockResolvedValue([])
-    m.getForecastVoters.mockResolvedValue([{ url: 'https://oracul.example/a', origin: 'oracle' }])
+    m.getForecastVoters.mockResolvedValue([{ url: 'https://oracul.example/a', origin: 'oracle', stance: 0.4, claim: 'not sent' }])
     m.getContributingSources.mockResolvedValue([{ url: 'https://indexer.example/b' }])
     m.countUsableEvidence.mockResolvedValue(4)
     m.getRealCreator.mockResolvedValue(null)
@@ -175,7 +175,7 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
     const props = clientProps(await LocalePage({ params: Promise.resolve({ locale: 'he', id: SLUG }) }))!
     expect((props.initialContextSnapshots as { insufficientData?: boolean }[])[0].insufficientData).toBe(true)
     expect(props.usableEvidenceCount).toBe(4)
-    expect(props.initialContributingSources).toEqual([{ url: 'https://oracul.example/a', origin: 'oracle' }])
+    expect(props.initialContributingSources).toEqual([{ url: 'https://oracul.example/a', origin: 'oracle', stance: 0.4 }])
     expect(m.getContributingSources).not.toHaveBeenCalled()
     const data = props.initialData as { tags: unknown[]; author: { eloRating: number } }
     expect(data.tags).toHaveLength(1)

@@ -4,7 +4,7 @@ import { useState } from 'react'
 import Link from 'next/link'
 import { Newspaper, ExternalLink, ChevronDown, Gavel } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
-import type { ContributingSource } from '@/lib/services/forecast-sources'
+import type { PanelSource } from '@/lib/panel-sources'
 import { canonicalKey } from '@/lib/utils/canonical-url'
 import { sourcePagePath } from '@/lib/utils/source-page'
 import { Avatar } from '@/components/Avatar'
@@ -22,7 +22,7 @@ const dotColor: Record<Side, string> = {
 }
 
 /** Outlet label — its `source`, else the URL host (sans www), else the title. */
-function outletLabel(s: ContributingSource): string {
+function outletLabel(s: PanelSource): string {
   if (s.source) return s.source
   try {
     return new URL(s.url).hostname.replace(/^www\./, '')
@@ -32,7 +32,7 @@ function outletLabel(s: ContributingSource): string {
 }
 
 /** Registrable host (sans www), the grouping key for an outlet. */
-function outletDomain(s: ContributingSource): string {
+function outletDomain(s: PanelSource): string {
   try {
     return new URL(s.url).hostname.replace(/^www\./, '').toLowerCase()
   } catch {
@@ -43,7 +43,7 @@ function outletDomain(s: ContributingSource): string {
 /** /authors/[author]/[outlet] profile href — only for rows whose (personName, outletName)
  *  pair the server confirmed has a scored leaderboard row (authorLinkable, #1213), so a
  *  rendered author link can never 404. Null → the byline stays unlinked (tooltip only). */
-function authorHref(s: ContributingSource): string | null {
+function authorHref(s: PanelSource): string | null {
   return s.authorLinkable && s.personName && s.outletName
     ? `/authors/${encodeURIComponent(s.personName)}/${encodeURIComponent(s.outletName)}`
     : null
@@ -62,7 +62,7 @@ function fmtDate(iso: string | null, locale: string): string | null {
  * 65%, and the panel contradicted the headline estimate (#2139). Null stance (never
  * shown — filtered out as gate-rejected) reads as 0.5.
  */
-function articleProbYes(s: ContributingSource): number {
+function articleProbYes(s: PanelSource): number {
   return stanceProbYes(s.stance)
 }
 
@@ -74,7 +74,7 @@ function articleProbYes(s: ContributingSource): number {
  * the one article that's actually on-topic. Magnitude × certainty favours the
  * article that actually says something about the claim.
  */
-function signalStrength(s: ContributingSource): number {
+function signalStrength(s: PanelSource): number {
   return Math.abs(s.stance ?? 0) * (s.certainty ?? 0.5)
 }
 
@@ -86,7 +86,7 @@ type OutletGroup = {
    *  web-search finds never resolve a name, and they still have a page under their domain. */
   href: string | null
   /** Sorted by signal strength, most decisive first; the first entry (not an outlet-wide average) drives side/pct. */
-  articles: ContributingSource[]
+  articles: PanelSource[]
   side: Side
   pct: number | null
   /** Min/max of every article's P(YES) in the group (see articleProbYes) — the spread the
@@ -117,7 +117,7 @@ type OutletGroup = {
  * endpoints literally appear among the expanded rows (#1249). The ↑/↓ arrow
  * carries the stance side; the number is never raw certainty.
  */
-export function ContributingSources({ sources }: { sources: ContributingSource[] }) {
+export function ContributingSources({ sources }: { sources: PanelSource[] }) {
   const t = useTranslations('sources')
   const locale = useLocale()
   const [expanded, setExpanded] = useState<Record<Side, boolean>>({ yes: false, no: false, neutral: false })
@@ -153,7 +153,7 @@ export function ContributingSources({ sources }: { sources: ContributingSource[]
 
   // Group used articles by outlet; each card's side/badge come from its single
   // most-decisive article (see doc comment above), not an outlet-wide average.
-  const byDomain = new Map<string, ContributingSource[]>()
+  const byDomain = new Map<string, PanelSource[]>()
   for (const s of used) {
     const d = outletDomain(s)
     const arr = byDomain.get(d) ?? []
@@ -193,7 +193,7 @@ export function ContributingSources({ sources }: { sources: ContributingSource[]
     neutral: { label: t('voteNeutral'), short: t('shortNeutral'), head: 'text-gray-400', badge: 'bg-gray-500/20 text-gray-400' },
   }
 
-  const originText = (origin: ContributingSource['origin']): string | null => {
+  const originText = (origin: PanelSource['origin']): string | null => {
     if (origin === 'oracle') return t('originOracul')
     if (origin === 'both') return t('originBoth')
     if (origin === 'indexer') return t('originIndexer')
@@ -233,7 +233,7 @@ export function ContributingSources({ sources }: { sources: ContributingSource[]
   // With a confirmed author profile (#1213) the row gains a byline link — as a sibling of
   // the article <a>, never nested inside it (same invalid-HTML rule as OutletName), so the
   // row's outer element degrades from the article <a> to a <div> only in that case.
-  const ArticleRow = ({ s }: { s: ContributingSource }) => {
+  const ArticleRow = ({ s }: { s: PanelSource }) => {
     const side = getSide(s.stance)
     const title = s.title || outletLabel(s)
     const hint = [s.title, [s.author, fmtDate(s.publishedAt, locale), originText(s.origin)].filter(Boolean).join(' · ')]

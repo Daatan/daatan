@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { slimContextSnapshots, slimTimelineRows } from '../slim-context-snapshots'
 import type { Snapshot } from '@/components/forecasts/ContextTimeline'
+import { settlingSources } from '@/components/forecasts/SourceLinks'
 
 const fatSource = {
   sourceId: 's1',
@@ -39,11 +40,48 @@ describe('slimContextSnapshots', () => {
     expect(src).not.toHaveProperty('eventActors')
   })
 
-  it('keeps sources only on the latest snapshot', () => {
-    const out = slimContextSnapshots([snap('a'), snap('b')])
-    expect(out[0].oracleSnapshot!.sources).toHaveLength(1)
-    expect(out[1].oracleSnapshot!.sources).toEqual([])
-    expect(out[1].oracleSnapshot!.mean).toBe(47)
+  it('keeps only the settling sources, the ones the settled note names', () => {
+    const s = snap('a')
+    const plain = { ...fatSource, sourceId: 's2', url: 'https://example.com/b', settled: false }
+    const legacy: Record<string, unknown> = { ...fatSource, sourceId: 's3', url: 'https://example.com/c' }
+    delete legacy.settled
+    s.oracleSnapshot!.sources = [fatSource, plain, legacy] as never
+    const before = settlingSources(s.oracleSnapshot)
+    const [latest] = slimContextSnapshots([s])
+    expect(latest.oracleSnapshot!.sources.map((x) => x.url)).toEqual(['https://example.com/a'])
+    expect(settlingSources(latest.oracleSnapshot)).toEqual(before)
+  })
+
+  it('cuts an older snapshot to its line in "previous updates"', () => {
+    const older = {
+      ...snap('b'),
+      summary: 'what changed',
+      sources: [{ title: 't', url: 'https://example.com/a', source: 'example.com' }],
+      publishedProbability: 40,
+      meta: { glide: { ciLow: 1, ciHigh: 2 } },
+      externalReasoning: 'r',
+      insufficientData: false,
+      origin: 'news-indexer',
+    }
+    const [, out] = slimContextSnapshots([snap('a'), older])
+    expect(out).toEqual({
+      id: 'b',
+      summary: 'what changed',
+      sources: older.sources,
+      createdAt: older.createdAt,
+      externalProbability: 47,
+      origin: 'news-indexer',
+    })
+  })
+
+  // daatan#2453: 2,624 rows and 2,923 sources were 2.6 MB of one page.
+  it('does not grow with the number of sources that settle nothing', () => {
+    const withSources = (n: number) => {
+      const s = snap('a')
+      s.oracleSnapshot!.sources = Array.from({ length: n }, (_, i) => ({ ...fatSource, sourceId: `s${i}`, settled: i === 0 })) as never
+      return JSON.stringify(slimContextSnapshots([s])).length
+    }
+    expect(withSources(3000)).toBe(withSources(1))
   })
 
   it('leaves snapshots without an oracle payload untouched', () => {
