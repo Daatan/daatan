@@ -12,6 +12,7 @@ import { truncateAtSentence } from '@/lib/utils/truncate-text'
 import { useCapabilities } from '@/components/CapabilitiesProvider'
 import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks'
 import { sourcePagePath } from '@/lib/utils/source-page'
+import { isLatchHold } from './latch-hold'
 
 const log = createClientLogger('ContextTimeline')
 
@@ -180,7 +181,7 @@ export const toAiEstimate = (snap: Snapshot | undefined): AiEstimate | null => {
   return {
     probability: published,
     ...band,
-    settled: oracle?.settled ?? false,
+    settled: (oracle?.settled ?? false) || isLatchHold(snap.meta),
   }
 }
 
@@ -475,6 +476,7 @@ export default function ContextTimeline({
               const latest = snapshots[0]
               const oracle = latest.oracleSnapshot ?? null
               const isOracle = oracle != null
+              const held = isLatchHold(latest.meta)
               return (
                 <div className="mt-3 pt-3 border-t border-navy-600">
                   <div className="flex items-center gap-2 mb-1">
@@ -491,7 +493,7 @@ export default function ContextTimeline({
                     >
                       {isOracle ? t('oracleBadge') : t('llmBadge')}
                     </span>
-                    {oracle?.settled && (
+                    {(oracle?.settled || held) && (
                       <span
                         className="text-[10px] font-semibold uppercase tracking-wide px-1.5 py-0.5 rounded-sm bg-amber-500/15 text-amber-300 border border-amber-500/30"
                         title={t('settledHint')}
@@ -510,7 +512,7 @@ export default function ContextTimeline({
                   </p>
                   {latest.publishedProbability != null && latest.publishedProbability !== latest.externalProbability && (
                     <p className="text-xs text-gray-400 mt-1" data-testid="published-after-time">
-                      {t('publishedAfterTime', { value: latest.publishedProbability })}
+                      {t(held ? 'publishedHeldAtPin' : 'publishedAfterTime', { value: latest.publishedProbability })}
                     </p>
                   )}
                   {/* daatan#1718: narrows the same way ForecastDetailClient's

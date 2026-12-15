@@ -30,4 +30,10 @@ describe('toAiEstimate — the gauge gets the published number', () => {
     expect(est).not.toHaveProperty('ciLow')
     expect(est).not.toHaveProperty('ciHigh')
   })
+
+  it('reads a write that kept the pin as settled, at the pin (daatan#2558)', () => {
+    const est = toAiEstimate(snap({ externalProbability: 12, publishedProbability: 3, meta: { latchHold: { pool: 12, pin: 3 } } }))
+    expect(est).toMatchObject({ probability: 3, settled: true })
+    expect(toAiEstimate(snap({}))).toMatchObject({ settled: false })
+  })
 })
