@@ -17,8 +17,8 @@ CloudWatch alarm → SNS (daatan-infra-alerts, eu-central-1) → email (unchange
 **Terraform**: `terraform/telegram_alerts.tf`
 **Lambda source**: `infra/telegram-alerts/index.mjs`
 
-Both infra topics feed the same function: `daatan-infra-alerts` (eu-central-1, EC2 host alarms)
-and `daatan-infra-alerts-us-east-1` (region-locked metrics — retro's `retro-extractor-*` Bedrock
+Both infra topics feed the same function: `daatan-infra-alerts` (eu-central-1; it carried the EC2
+host alarms, which went with the boxes in the AWS exit, Daatan/platform#76) and `daatan-infra-alerts-us-east-1` (region-locked metrics — retro's `retro-extractor-*` Bedrock
 alarms and the `prod-daatan-com-down` Route53 uptime probe, daatan#1956). SNS delivers
 cross-region to Lambda between default-enabled regions
 ([AWS docs](https://docs.aws.amazon.com/sns/latest/dg/sns-cross-region-delivery.html)), so the

@@ -17,7 +17,7 @@ There is **no fork and no build-time split**. A single image runs both products;
 ### 1. Boot decoupling (Phase 0 — PRs #944, #946)
 A fresh checkout boots with no Google, no AWS, no daatan.com — given only DB + secret + `APP_URL`.
 - Google OAuth made optional (`src/auth.config.ts` registers Google only when both `GOOGLE_*` are set).
-- Storage abstraction `src/lib/services/storage.ts` — drivers `s3` (default, prod-identical), `local` (filesystem + `/api/uploads/[...path]` serve route), `minio` (S3-compatible). `STORAGE_DRIVER` selects; unset ⇒ s3.
+- Storage abstraction `src/lib/services/storage.ts` — drivers `s3` (the code default), `local` (filesystem + `/api/uploads/[...path]` serve route; what prod and staging use since #2555, set by `blue-green-deploy.sh` on a Docker volume), `minio` (S3-compatible). `STORAGE_DRIVER` selects; unset ⇒ s3.
 - `.env.selfhost.example`, `docker-compose.selfhost.yml` (build-from-source), no nginx/certbot (TLS at operator ingress).
 
 ### 2. Enterprise auth (Phase 1 — PRs #947, #952, #954)

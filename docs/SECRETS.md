@@ -67,9 +67,9 @@ the one deliberate exception — both envs read the same value there). (Until
   `news-indexer-env`; and `openclaw/telegram-bot-token-daatan`'s human-facing copy now
   lives at `/daatan/shared/secrets/TELEGRAM_BOT_TOKEN_DAATAN` (docs#122 group 1) but the
   app still reads it as a plain env var baked into the `daatan-env-*`/`news-indexer-env`
-  blobs at deploy time — refill those blobs from the new SSM parameters, not from
-  Secrets Manager, going forward, or migrate the read path the same way `ORACLE_API_KEY`
-  was.
+  blobs at deploy time. Since #2519 the daatan app reads no SSM parameter at all, so a new value
+  goes into the bundles the deploy reads (Google Secret Manager `daatan-env-*` for daatan,
+  see the top of this page); the SSM copy only keeps the human-facing record.
 - **`truthmachine-ec2-role` has `daatan/*` and `openclaw/*` wildcards.** It can read
   `openclaw/github-pat` and `openclaw/gcp-service-account-key`, which the Oracul does not
   use. Narrow to the paths it reads. Its role is not managed by Terraform at all.
@@ -90,7 +90,7 @@ the one deliberate exception — both envs read the same value there). (Until
 
 **Source of truth:** the **Google Secret Manager** bundles in project `daatan`, each a full `.env` blob. Production (the GCE VM `daatan-prod` since 2026-12-07) reads `daatan-env-prod`; staging (the GCE VM `daatan-staging` since 2026-12-04) reads `daatan-env-staging` (`scripts/fetch-secrets.sh` with `DEPLOY_PLATFORM=gcp`, `docs/GCP_MIGRATION.md`). A change has to be made there.
 
-**The AWS Secrets Manager `daatan-env-prod` still exists, and is still read:** the `infra/telegram-alerts` Lambda takes `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CLEAN_CHAT_ID` from it (`terraform/telegram_alerts.tf`). So while that Lambda runs, a change to either key goes into both copies. Apart from it, only a deploy to the stopped AWS box (an EC2 rollback) would read the AWS copy again. The AWS `daatan-env-staging` is read by nothing. On the AWS boxes a few secrets were additionally (and preferentially) read at runtime from **SSM SecureStrings** — `/daatan/<env>/secrets/OPENROUTER_API_KEY` and the shared `/daatan/shared/secrets/ORACLE_API_KEY`. The GCE VMs cannot read SSM and use the bundle's value (see [the note at the top](#secret-management)).
+**The AWS Secrets Manager `daatan-env-prod` still exists, and is still read:** the `infra/telegram-alerts` Lambda takes `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CLEAN_CHAT_ID` from it (`terraform/telegram_alerts.tf`). So while that Lambda runs, a change to either key goes into both copies. Apart from it nothing reads the AWS copy: the AWS prod box was destroyed on 2026-12-15 (#2566), so there is no EC2 rollback to read it. The AWS `daatan-env-staging` is read by nothing. On the AWS boxes a few secrets were additionally (and preferentially) read at runtime from **SSM SecureStrings** — `/daatan/<env>/secrets/OPENROUTER_API_KEY` and the shared `/daatan/shared/secrets/ORACLE_API_KEY`. The GCE VMs cannot read SSM and use the bundle's value (see [the note at the top](#secret-management)).
 
 On every deploy, `scripts/blue-green-deploy.sh` invokes `scripts/fetch-secrets.sh <env>` which pulls the bundle and writes it to `~/app/.env` on the instance (on the GCE VMs from Google Secret Manager, where a failed read fails the deploy). The container is then (re)started with those vars via `docker-compose.{prod,staging}.yml` and the `ENV_ARGS` list in `blue-green-deploy.sh`. On GCE, `fetch-secrets.sh` reads `daatan-env-prod` only on the box that holds `/etc/daatan/gce-live` (`docs/GCP_MIGRATION.md`, "Production on GCE"). AWS era: the staging EC2 user data (Terraform `ec2.tf`) did the same pull on first boot; the prod user data is bootstrap-only (daatan#2022), and a rebuilt prod EC2 box gets its `.env` via the Daatan/docs `runbooks/prod-restore.md` procedure.
 

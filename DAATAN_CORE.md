@@ -35,7 +35,7 @@ If any check fails → out of scope.
 - **AI Integration:** Gemini via Vertex AI (primary) → OpenRouter → Ollama; OpenRouter also serves the bots, while the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458); prompts live in git (`src/lib/llm/bedrock-prompts.ts`, `prompts/`); calibrated estimates from the TruthMachine Oracul (`oracle.daatan.com`)
 - **Notifications:** Resend (email), web-push (browser push), Telegram
 - **i18n:** next-intl
-- **Infrastructure:** Docker, Nginx, Google Compute Engine VMs (production since 2026-12-07; AWS EC2 before), S3 (avatars)
+- **Infrastructure:** Docker, Nginx, Google Compute Engine VMs (production since 2026-12-07; AWS EC2 before), avatars on a local Docker volume on the VM (#2555)
 
 ## 3. Key Personnel
 - **Project Lead:** Mark (@komapcc)

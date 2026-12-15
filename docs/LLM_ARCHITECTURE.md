@@ -6,7 +6,7 @@ The application uses a **Resilient LLM Service** that abstracts the underlying A
 
 ## Provider Chain
 
-The main `llmService` tries providers in this order; each leg is **registered only when it's configured**, so a call is never single-provider in practice. The fallbacks are deliberately cross-vendor — a Google/Gemini outage takes down neither the Oracul (AWS Bedrock) nor the OpenRouter Llama leg.
+The main `llmService` tries providers in this order; each leg is **registered only when it's configured**, so a call is never single-provider in practice. The fallbacks are deliberately cross-vendor — a Google/Gemini outage does not take down the OpenRouter Llama leg (the Oracul's AWS Bedrock leg was the other non-Google fallback until it was dropped on 2026-12-13, see 3 below).
 
 1.  **Primary**: **Gemini via Vertex AI** (`gemini-2.5-flash`) — #1472
     *   Same model and the same schemas as the leg below; only the **billing surface** differs. Google is forcing the Gemini *Developer* API from Postpay to **Prepay** (deadline **2026-09-14**), which introduces a prepaid balance that can hit zero and stop extraction. Vertex (`aiplatform.googleapis.com`) stays on GCP Postpay and draws the credits billing account directly, so there is no balance to keep funded.
@@ -24,7 +24,7 @@ The main `llmService` tries providers in this order; each leg is **registered on
     *   It had no native JSON-schema mode, which is why some prompts spell out their JSON shape (`retro-event-check` v2). OpenRouter's leg has the same need, so those lines stay.
 
 4.  **Fallback 2**: **OpenRouter**
-    *   Registered whenever a key is configured (admin setting → SSM `OPENROUTER_API_KEY` → env, `getOpenRouterKey()`), for **both** editions.
+    *   Registered whenever a key is configured (admin setting → env `OPENROUTER_API_KEY`, `getOpenRouterKey()`; the SSM step was dropped in #2519), for **both** editions.
     *   **SaaS**: added only as a last-resort backstop, so it uses the **non-Google** model `meta-llama/llama-3.3-70b-instruct` (an OpenRouter *Gemini* model would still hit Google's backend and die in the same outage). It is the paid id: the `:free` one was withdrawn (daatan#2282). It shares the OpenRouter key, and its balance, with the Oracul's Jev gate, so it fails whenever that balance runs out.
     *   **Self-host**: runs as a primary user-facing provider on the admin-chosen `getOpenRouterModel()`.
 
@@ -136,7 +136,7 @@ tool's model menu (the user picks per request); `primaryOnly` (depends on the ca
 *   **`src/lib/llm/providers/`**: Implementations for specific services.
     *   `vertex.ts`: REST client for Gemini on Vertex AI (primary leg; also exports `vertexEnv()` / `vertexEndpoint()` / `vertexChatCompletionsEndpoint()` / `vertexAccessToken()` for the panel and the grounded-date lookup).
     *   `gemini.ts`: Wrapper for Google Generative AI SDK (Developer API leg).
-    *   `oracle.ts`: HTTP client for the Oracul `/llm` endpoint (Bedrock/Nova) — main-chain fallback.
+    *   (`oracle.ts`, the client for the Oracul `/llm` endpoint on Bedrock/Nova, was deleted with that leg in #2550.)
     *   `ollama.ts`: HTTP client for Ollama API.
     *   `openrouter.ts`: HTTP client for OpenRouter API (main-chain fallback + bots).
 *   **`src/lib/llm/service.ts`**: `ResilientLLMService` class that handles the retry/fallback logic.

@@ -290,7 +290,8 @@ that sync (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
 
 **On prod it is scheduled daily** at 10:00 UTC, midway between the 04:00 and 16:00 backups. On the AWS
 box that was `terraform/snapshot_strip_schedule.tf` (EventBridge Scheduler → SSM, since v1.93.5),
-`DISABLED` since the 2026-12-07 cutover; on the GCE VM it is `daatan-snapshot-strip.timer`, on only
+disabled at the 2026-12-07 cutover and deleted with the box on 2026-12-15 (#2566); on the GCE VM
+it is `daatan-snapshot-strip.timer`, on only
 once the archive sync above is done (`docs/GCP_MIGRATION.md`). The SSM-specific notes below
 (wrapper lines, the 3 h SSM limit, the SSM command history) are the AWS era; on the VM a failed
 run shows in `journalctl -u daatan-snapshot-strip.service` and alerts through `OnFailure=`. The run uses
@@ -369,9 +370,12 @@ after the schedule was off for weeks. Before you start:
   disk.
 - The release with this script must have shipped it.
 
-The real run goes through `systemd-run`, whose environment is not your SSM shell's, so the
+The real run goes through `systemd-run`, whose environment is not your IAP shell's, so the
 staging rehearsal uses exactly that form. `<env>` below stands for the `--setenv=` flags of the
-step.
+step. Both VMs are on GCE (staging since 2026-12-04, prod since 2026-12-07), so every run below
+needs `--setenv=DEPLOY_PLATFORM=gcp`: the script's default is `aws`, and on a VM with no AWS
+credentials its preflight stops at "cannot list s3://…" (or "aws is not on PATH") before it
+writes anything. The daily timer sets it through `infra/gcp/host-job.sh`.
 
 1. **Rehearse on staging.**
    - Turn staging on: `gh workflow run staging-up.yml -R Daatan/daatan`.
@@ -380,14 +384,15 @@ step.
      --setenv=GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675` (see the table).
    - Each run uses the staging values from the table:
      `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DB_CONTAINER=daatan-postgres-staging --setenv=DB_NAME=daatan_staging --setenv=S3_BACKUP_BUCKET=daatan-db-backups-staging-272007598366 <env> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
-     (`--wait --pipe` prints the output into the SSM command's own).
+     (`--wait --pipe` prints the output into your shell).
    - First a dry run with no `<env>`, then `--setenv=APPLY=1 --setenv=VACUUM_FULL=1 --setenv=BATCH=2`,
      then `--setenv=APPLY=1 --setenv=BATCH=2 --setenv=RESTORE=<the archive it printed>`.
      `BATCH=2` makes staging's few rows go through many archive, strip and restore chunks.
    - Then check the staging forecast pages.
-2. **Dry-run on prod**, in the same form with no `<env>` (prod values are the defaults). The dry
-   run also checks that `aws`, `docker` and `flock` are on the path and that the archive prefix
-   can be listed.
+2. **Dry-run on prod**, on the VM `daatan-prod` over IAP:
+   `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DEPLOY_PLATFORM=gcp /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
+   (the prod container, database and GCS bucket are the defaults). The dry run also checks that
+   `gcloud`, `docker` and `flock` are on the path and that the archive prefix can be listed.
    - Go on only if `would strip` is in the tens of thousands of rows and about 13 GB.
    - Go on only if `have no pool entry for their url` is a handful of prompts at most. The
      2026-12-01 sample matched 423 of 423, so more than that means the URL join is wrong:
@@ -400,8 +405,8 @@ step.
      `archive_mode` was `off` and `max_wal_size` was 1 GB. Re-check before the run:
      `SELECT count(*) FROM pg_replication_slots; SHOW archive_mode;`.
    - Watch `df -h /` while it runs.
-4. **Start it detached** (no `--wait`), so the SSM command timeout can't kill it halfway:
-   `systemd-run --collect --unit=strip-sources --setenv=HOME=/root --setenv=APPLY=1 --setenv=VACUUM_FULL=1 --setenv=CUTOFF=<now minus 1 h, fixed> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
+4. **Start it detached** (no `--wait`), so a dropped IAP session can't kill it halfway:
+   `systemd-run --collect --unit=strip-sources --setenv=HOME=/root --setenv=DEPLOY_PLATFORM=gcp --setenv=APPLY=1 --setenv=VACUUM_FULL=1 --setenv=CUTOFF=<now minus 1 h, fixed> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
    - Follow it with `journalctl -u strip-sources -f`.
    - If it stops for any reason, run the same command again with the **same** `CUTOFF`. It resumes.
 5. **Check the result:**
@@ -410,9 +415,11 @@ step.
    - `/api/health`;
    - a forecast page (sources panel and article dots);
    - an elections chart;
-   - the next backup in S3, which should be much smaller.
+   - the next backup in `gs://daatan-prod-backups-654644841675/backups/`, which should be much
+     smaller.
 
-**Undoing it:** `RESTORE=<archive object name> APPLY=1` on the same script. A blob that carries
+**Undoing it:** `RESTORE=<archive object name> APPLY=1` on the same script (on the VM with
+`DEPLOY_PLATFORM=gcp` too: a restore reads only the bucket of its platform). A blob that carries
 `sources` again re-derives the same mirrors; the integration test checks exactly that. It runs
 `BATCH` rows per transaction; a failed chunk stops it, the chunks before it stay restored, and
 running it again is safe.

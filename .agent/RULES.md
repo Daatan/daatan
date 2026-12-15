@@ -66,7 +66,7 @@ ALWAYS run these checks locally before pushing:
 
 ## Interactive Commands
 - **NEVER** run commands that require user input.
-- Server access: production and staging are GCE VMs (`daatan-prod`, `daatan-staging`); reach them over IAP + OS Login (`gcloud compute ssh <vm> --project daatan --zone europe-west3-a --tunnel-through-iap`), never a direct SSH. AWS SSM (`aws ssm send-command`) reaches only the old, stopped EC2 boxes.
+- Server access: production and staging are GCE VMs (`daatan-prod`, `daatan-staging`); reach them over IAP + OS Login (`gcloud compute ssh <vm> --project daatan --zone europe-west3-a --tunnel-through-iap`), never a direct SSH. AWS SSM (`aws ssm send-command`) has no target: the last EC2 box, prod, was destroyed on 2026-12-15 (#2566), and there is no EC2 rollback.
 - Git commands: Use `GIT_PAGER=cat` and `--no-pager` to prevent hangs.
 
 ## Next.js App Router Gotchas
