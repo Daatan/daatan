@@ -7,10 +7,10 @@ name: Pundit Ratings Recalculate
 # table sits empty forever, even as predictions resolve.
 #
 # WHERE THIS RUNS:
-#   A GitHub Actions runner makes the HTTP request; the EC2 app process does
-#   the work (delete + full-history replay via ensurePunditTagRatingsSeeded).
-#   Same mechanism as requote.yml / external-market-sync.yml — not an EC2
-#   crontab. Idempotent — safe to run any time, and safe to re-run manually.
+#   A GitHub Actions runner makes the HTTP request; the app on the production
+#   VM does the work (delete + full-history replay via ensurePunditTagRatingsSeeded).
+#   Same mechanism as requote.yml / external-market-sync.yml — not a crontab
+#   on the VM. Idempotent — safe to run any time, and safe to re-run manually.
 #
 # TAG SCOPE:
 #   Hardcoded to the one tag that has pundit evidence today, matching the

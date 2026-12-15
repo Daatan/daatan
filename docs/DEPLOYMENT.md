@@ -15,8 +15,8 @@ GitHub → CI/CD (GitHub Actions) → Artifact Registry → VM via IAP (gce-depl
 ```
 
 > **AWS era.** Until the cutover, production was the EC2 box `i-04ea44d4243d35624`, deployed
-> over SSM from ECR. That box was destroyed in the AWS exit (Daatan/platform#76); the sections
-> below that describe SSM, ECR or the EC2 host are historical and marked where they apply only to it.
+> over SSM from ECR. That box was destroyed in the AWS exit (Daatan/platform#76), and its deploy
+> paths are gone (daatan#2564).
 
 ---
 
@@ -401,10 +401,8 @@ GCE VMs that is an IAP session (`gcloud compute ssh daatan-prod --project daatan
 europe-west3-a --tunnel-through-iap`), as root in `/home/ubuntu/app`.
 
 > **Read the whole procedure before the first command.** The site is down from `docker stop`
-> on, and the database is gone after `DROP DATABASE`, until the matching version is back. On
-> GCE the way back is the GCE Rollback below, which could not be tried before the cutover
-> (`docs/ROLLBACK.md`, "Production on GCE"). The ECR block under it is for the AWS box only:
-> the GCE VM has no AWS credentials and cannot pull from ECR.
+> on, and the database is gone after `DROP DATABASE`, until the matching version is back. The
+> way back is the Rollback workflow below (`docs/ROLLBACK.md`, "What the rollback does").
 
 ```bash
 cd ~/app && ls -lt backups/pre-migrate/            # pick the dump taken before the bad deploy
@@ -447,7 +445,7 @@ from there; the migrations image is `daatan-migrations:X.Y.Z` / `sha-<commit>` r
 |---|---|---|
 | `staging-latest` | Latest `main` app image (informational — deploys pull by digest) | `runner` stage |
 | `staging-latest-migrations` | Latest `main` migrations image (informational) | `migrations` stage |
-| `X.Y.Z` | Versioned app image, tagged by `deploy-staging` (after the tests passed) on the `main` build of the commit carrying that `package.json` version; a `v*` tag promotes it, never rebuilds it. Production and rollbacks pull this | `runner` stage |
+| `X.Y.Z` | Versioned app image, tagged by `deploy-staging` (after the tests passed) on the `main` build of the commit carrying that `package.json` version; a `v*` tag promotes it, never rebuilds it. Production and rollbacks pull the same digest from Artifact Registry | `runner` stage |
 | `X.Y.Z-migrations` | Versioned migrations image | `migrations` stage |
 | `sha-<commit>` | Per-commit reference (7-char SHA); a release checks `X.Y.Z` has the same digest | `runner` stage |
 | `sha-<commit>-migrations` | Per-commit migrations reference | `migrations` stage |
@@ -752,7 +750,7 @@ fields @timestamp, @logStream, @message
 
 | Secret                         | Used by                              |
 |--------------------------------|--------------------------------------|
-| `AWS_ROLE_ARN`                 | OIDC auth for all AWS operations — the role (`terraform/oidc_github.tf`) only trusts runs on `main` and jobs in the `production` environment (whose deployment policy admits only `main` and `v*` tags), and may `SendCommand` only to the prod, staging and Oracul instances; a workflow run from any other branch gets no AWS credentials |
+| `AWS_ROLE_ARN`                 | OIDC auth for all AWS operations — the role (`terraform/oidc_github.tf`) only trusts runs on `main` and jobs in the `production` environment (whose deployment policy admits only `main` and `v*` tags); a workflow run from any other branch gets no AWS credentials |
 | `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Baked into Docker image at build     |
 | `TELEGRAM_BOT_TOKEN`           | Deploy success/failure notifications |
 | `TELEGRAM_CHAT_ID`             | Deploy notifications target          |

@@ -5,9 +5,9 @@ name: AI Panel
 # resolution rules, no article text) and its probability is stored as an AiEstimate.
 #
 # WHERE THIS RUNS:
-#   A GitHub Actions runner makes the HTTP request; the EC2 app process does the work
-#   (OpenRouter calls → DB write). Same mechanism as external-market-sync.yml /
-#   heartbeat.yml — not an EC2 crontab.
+#   A GitHub Actions runner makes the HTTP request; the app on the production VM
+#   does the work (OpenRouter calls → DB write). Same mechanism as
+#   external-market-sync.yml / heartbeat.yml — not a crontab on the VM.
 #
 # WHY TWICE A DAY FOR A ONCE-A-DAY ANSWER:
 #   The prompt's only changing input is the date, and the run is gated on a hash of

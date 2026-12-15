@@ -7,9 +7,9 @@ name: Temporal Requote
 # only model calls are a bounded self-heal classification pass.
 #
 # WHERE THIS RUNS:
-#   A GitHub Actions runner makes the HTTP request; the EC2 app process does
-#   the work. Same mechanism as external-market-sync.yml / heartbeat.yml —
-#   not an EC2 crontab.
+#   A GitHub Actions runner makes the HTTP request; the app on the production
+#   VM does the work. Same mechanism as external-market-sync.yml / heartbeat.yml —
+#   not a crontab on the VM.
 #
 # ARCHETYPE ALLOWLIST (the feature's on/off + per-class kill switch):
 #   vars.TEMPORAL_CLOCK_ARCHETYPES — comma-separated (e.g. "diffuse"), empty
