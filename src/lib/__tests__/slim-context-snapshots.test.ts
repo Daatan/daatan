@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { slimLatestSnapshot, slimTimelineRows } from '../slim-context-snapshots'
+import { isPreviousUpdate, slimLatestSnapshot, slimTimelineRows } from '../slim-context-snapshots'
 import type { Snapshot } from '@/components/forecasts/ContextTimeline'
 import { settlingSources } from '@/components/forecasts/SourceLinks'
 
@@ -75,6 +75,18 @@ describe('slimLatestSnapshot', () => {
     const before = JSON.stringify(big).length
     const after = JSON.stringify(slimLatestSnapshot(big)).length
     expect(after).toBeLessThan(before / 3)
+  })
+})
+
+describe('isPreviousUpdate (daatan#2453)', () => {
+  it.each([
+    ['a text of its own', 'Earlier', 'Now', true],
+    ['no text: an automatic update', '', 'Now', false],
+    ['blank', ' \n', null, false],
+    ['the text shown as the current context', 'Now\n', 'Now', false],
+    ['a text, and no current context', 'Earlier', null, true],
+  ])('%s', (_label, summary, current, expected) => {
+    expect(isPreviousUpdate({ summary }, current)).toBe(expected)
   })
 })
 

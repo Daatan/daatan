@@ -5,12 +5,12 @@
  */
 import { describe, it, expect, vi } from 'vitest'
 
-const m = vi.hoisted(() => ({ getLatestUpdate: vi.fn() }))
+const m = vi.hoisted(() => ({ getPageUpdates: vi.fn() }))
 
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/services/comment', () => ({ listComments: async () => ({ comments: [] }) }))
 vi.mock('@/lib/services/context', () => ({
-  getLatestUpdate: m.getLatestUpdate,
+  getPageUpdates: m.getPageUpdates,
   getProbabilityHistory: async () => [],
 }))
 vi.mock('@/lib/services/ai-panel-read', () => ({ getPanelSeries: async () => [] }))
@@ -35,23 +35,32 @@ const row = (id: string, origin: string | null, createdAt: string) => ({
   origin,
 })
 
-const load = () => loadForecastDetailProps({ id: 'p1', updatedAt: new Date('2026-12-01T15:36:18.684Z') }, null)
+const load = (detailsText: string | null = 'Current text') =>
+  loadForecastDetailProps({ id: 'p1', updatedAt: new Date('2026-12-01T15:36:18.684Z'), detailsText }, null)
 
 describe('loadForecastDetailProps — timeline snapshots', () => {
   it.each(['creation', 'backfill', null])('keeps the newest snapshot origin (%s), which the first-estimate wait reads', async (origin) => {
-    m.getLatestUpdate.mockResolvedValue({ latest: row('newest', origin, '2026-12-01T15:34:40.414Z'), previousCount: 0 })
+    m.getPageUpdates.mockResolvedValue({ latest: row('newest', origin, '2026-12-01T15:34:40.414Z'), earlier: [] })
     expect((await load()).initialContextSnapshots.map((s) => [s.id, s.origin])).toEqual([['newest', origin]])
   })
 
-  it('passes the newest snapshot and only the number of the older ones (daatan#2453)', async () => {
-    m.getLatestUpdate.mockResolvedValue({ latest: row('newest', 'news-indexer', '2026-12-01T15:34:40.414Z'), previousCount: 2642 })
-    const props = await load()
-    expect(props.initialContextSnapshots).toHaveLength(1)
-    expect(props.previousUpdatesCount).toBe(2642)
+  it('adds the earlier texts as lines, without the one shown as the current context (daatan#2453)', async () => {
+    const line = (id: string, summary: string) => ({ id, summary, sources: [{ url: 'https://ex.com' }], createdAt: new Date('2026-11-01T00:00:00Z'), origin: 'analyze' })
+    m.getPageUpdates.mockResolvedValue({
+      latest: row('newest', 'news-indexer', '2026-12-01T15:34:40.414Z'),
+      earlier: [line('s3', 'Current text'), line('s2', 'Earlier text'), line('s1', 'Earliest text')],
+    })
+    const [newest, ...lines] = (await load()).initialContextSnapshots
+    expect(newest.id).toBe('newest')
+    expect(lines).toEqual([
+      { id: 's2', summary: 'Earlier text', sources: [{ url: 'https://ex.com' }], createdAt: '2026-11-01T00:00:00.000Z', origin: 'analyze' },
+      { id: 's1', summary: 'Earliest text', sources: [{ url: 'https://ex.com' }], createdAt: '2026-11-01T00:00:00.000Z', origin: 'analyze' },
+    ])
+    expect((await load(null)).initialContextSnapshots.map((s) => s.id)).toEqual(['newest', 's3', 's2', 's1'])
   })
 
   it('is empty for a forecast without snapshots', async () => {
-    m.getLatestUpdate.mockResolvedValue({ latest: null, previousCount: 0 })
-    expect(await load()).toMatchObject({ initialContextSnapshots: [], previousUpdatesCount: 0 })
+    m.getPageUpdates.mockResolvedValue({ latest: null, earlier: [] })
+    expect((await load()).initialContextSnapshots).toEqual([])
   })
 })

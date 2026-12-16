@@ -13,6 +13,7 @@ import { useCapabilities } from '@/components/CapabilitiesProvider'
 import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks'
 import { sourcePagePath } from '@/lib/utils/source-page'
 import { isLatchHold } from './latch-hold'
+import { isPreviousUpdate } from '@/lib/slim-context-snapshots'
 
 const log = createClientLogger('ContextTimeline')
 
@@ -153,8 +154,6 @@ type Props = {
   initialContextUpdatedAt?: string | null
   /** Server-prefetched timeline; when present, skips the mount-time fetch and renders snapshots into SSR HTML. */
   initialSnapshots?: Snapshot[]
-  /** How many older updates exist besides `initialSnapshots`; they load when the list is opened. */
-  previousCount?: number
   canAnalyze: boolean
   newsAnchor?: NewsAnchor | null
   onAiEstimate?: (value: AiEstimate | null) => void
@@ -200,7 +199,6 @@ export default function ContextTimeline({
   initialContext,
   initialContextUpdatedAt,
   initialSnapshots,
-  previousCount = 0,
   canAnalyze,
   newsAnchor,
   onAiEstimate,
@@ -215,11 +213,9 @@ export default function ContextTimeline({
   const stepTimers = useRef<ReturnType<typeof setTimeout>[]>([])
   const [isExpanded, setIsExpanded] = useState(false)
   const [isTimelineOpen, setIsTimelineOpen] = useState(false)
-  const [previousLoad, setPreviousLoad] = useState<'todo' | 'loading' | 'failed' | 'done'>(previousCount > 0 ? 'todo' : 'done')
   const [hasFetched, setHasFetched] = useState(hasInitialSnapshots)
   const { aiResearch } = useCapabilities()
   const t = useTranslations('context')
-  const tCommon = useTranslations('common')
   const locale = useLocale()
 
   const TIMING_KEY = 'daatan:context-timings'
@@ -343,7 +339,6 @@ export default function ContextTimeline({
             }
             const timeline = (msg.timeline as Snapshot[]) || []
             setSnapshots(timeline)
-            setPreviousLoad('done')
             onAiEstimate?.(toAiEstimate(timeline[0]))
             toast.success(t('updated'), { id: 'analyze', duration: 3000 })
           } else if (msg.type === 'error') {
@@ -362,34 +357,11 @@ export default function ContextTimeline({
     }
   }
 
-  const loadPrevious = async () => {
-    const newest = snapshots[0]
-    if (!newest) return
-    setPreviousLoad('loading')
-    try {
-      const res = await fetch(`/api/forecasts/${predictionId}/context/previous?before=${encodeURIComponent(newest.id)}`)
-      if (!res.ok) throw new Error(`previous updates ${res.status}`)
-      const { snapshots: older } = (await res.json()) as { snapshots: Snapshot[] }
-      // An analyze run that finished meanwhile brought the whole timeline: keep that one.
-      setSnapshots((current) => (current.length === 1 && current[0].id === newest.id ? [newest, ...older] : current))
-      setPreviousLoad('done')
-    } catch (err) {
-      log.error({ err }, 'Failed to fetch previous updates')
-      setPreviousLoad((current) => (current === 'done' ? current : 'failed'))
-    }
-  }
-
-  const togglePrevious = () => {
-    if (!isTimelineOpen && (previousLoad === 'todo' || previousLoad === 'failed')) void loadPrevious()
-    setIsTimelineOpen(!isTimelineOpen)
-  }
-
   // UTC-stable so snapshot timestamps render in the SSR HTML without a hydration
   // mismatch (the timeline is prefetched for SEO).
   const formatDate = (dateStr: string) => formatDisplayDateTime(dateStr, locale)
 
-  const previousSnapshots = snapshots.slice(1)
-  const previousTotal = previousLoad === 'done' ? previousSnapshots.length : previousCount
+  const previousSnapshots = snapshots.slice(1).filter((snap) => isPreviousUpdate(snap, currentContext))
 
   // Sentence-boundary previews, computed per breakpoint so mobile can be more
   // aggressive than desktop about how much shows before "See more".
@@ -573,11 +545,11 @@ export default function ContextTimeline({
       )}
 
       {/* Previous updates toggle — rides along with the rest of the expanded state */}
-      {previousTotal > 0 && (
+      {previousSnapshots.length > 0 && (
         <div className={`mt-4 ${mobileCollapsed ? 'hidden' : 'block'} ${desktopCollapsed ? 'xl:hidden' : 'xl:block'}`}>
           <button
             type="button"
-            onClick={togglePrevious}
+            onClick={() => setIsTimelineOpen(!isTimelineOpen)}
             aria-expanded={isTimelineOpen}
             className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-text-secondary transition-colors"
           >
@@ -586,20 +558,13 @@ export default function ContextTimeline({
             ) : (
               <ChevronDown className="w-4 h-4" />
             )}
-            {previousTotal === 1
+            {previousSnapshots.length === 1
               ? t('previousUpdates', { count: 1 })
-              : t('previousUpdatesPlural', { count: previousTotal })}
+              : t('previousUpdatesPlural', { count: previousSnapshots.length })}
           </button>
 
-          {isTimelineOpen && previousLoad === 'loading' && (
-            <p role="status" className="mt-3 text-xs text-gray-400">{tCommon('loading')}</p>
-          )}
-          {isTimelineOpen && previousLoad === 'failed' && (
-            <p role="alert" className="mt-3 text-xs text-gray-400">{tCommon('error')}</p>
-          )}
-
           {/* Collapsible timeline */}
-          {isTimelineOpen && previousLoad === 'done' && (
+          {isTimelineOpen && (
             <div className="mt-3 ml-2 border-l-2 border-navy-600 pl-4 space-y-4">
               {previousSnapshots.map((snap) => (
                 <div key={snap.id} className="relative">

@@ -23,7 +23,7 @@ vi.mock('@/lib/prisma', () => ({
 }))
 vi.mock('@/auth', () => ({ auth: m.auth }))
 vi.mock('@/lib/services/comment', () => ({ listComments: vi.fn() }))
-vi.mock('@/lib/services/context', () => ({ getLatestUpdate: vi.fn(), getProbabilityHistory: vi.fn() }))
+vi.mock('@/lib/services/context', () => ({ getPageUpdates: vi.fn(), getProbabilityHistory: vi.fn() }))
 vi.mock('@/lib/services/ai-panel-read', () => ({ getPanelSeries: vi.fn() }))
 vi.mock('@/lib/services/forecast-sources', () => ({ getForecastVoters: vi.fn(), getContributingSources: vi.fn() }))
 vi.mock('@/lib/services/evidence-pool', () => ({ countUsableEvidence: vi.fn() }))
