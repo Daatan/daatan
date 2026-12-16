@@ -36,12 +36,23 @@ function slimOracleSnapshot(o: OracleSnapshot, keepSources: boolean): OracleSnap
 }
 
 /**
+ * Whether an older snapshot is a line of "previous updates": it has a text, and not the one the
+ * page already shows as the current context. An analyze run writes its text to both places, and
+ * the automatic updates after it have none, so without the second check the first line usually
+ * repeats the context above it.
+ */
+export function isPreviousUpdate(snap: Pick<Snapshot, 'summary'>, currentContext: string | null | undefined): boolean {
+  const text = snap.summary?.trim()
+  return !!text && text !== currentContext?.trim()
+}
+
+/**
  * Project the newest context snapshot down to what `ContextTimeline` / `ForecastDetailClient`
  * read before it crosses the server→client boundary, where every byte is written into the
  * page's HTML (daatan#2453). It feeds the gauge, the estimate card and the settled note. Of its
  * sources the client reads only those that reported the outcome as decided (`settlingSources`);
- * the full roster reaches the page separately, as `initialSourcesPanel`. The older snapshots are
- * not on the page: the reader loads them by opening "previous updates".
+ * the full roster reaches the page separately, as `initialSourcesPanel`. Of the older snapshots
+ * the page carries only the lines of "previous updates" (`isPreviousUpdate`).
  *
  * A field missing here is missing only in the server-rendered page: an in-page refresh gets
  * the API's rows (`slimTimelineRows`), which carry more. So a component that starts reading

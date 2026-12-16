@@ -46,8 +46,8 @@ so add bots to the regex there rather than restating the list. Check with
 Payload: the page carries only the newest context snapshot, projected through `slimLatestSnapshot`
 (`src/lib/slim-context-snapshots.ts`) to what it draws — the stored `oracleSnapshot` carries every
 source's `claimsDetail` shadow layer, which was ~1.4 MB of the 1.6 MB forecast page (daatan#1871).
-Of the older ones it carries the number; they load when the reader opens "previous updates"
-(daatan#2453) and were never in the server-rendered markup. The sources panel goes through `buildSourcesPanel`
+Of the older ones it carries only those with a text of their own, the lines of "previous updates"
+(`isPreviousUpdate`, daatan#2453): five at most on prod on 2026-12-16. The sources panel goes through `buildSourcesPanel`
 (`src/lib/panel-sources.ts`): every outlet with its numbers, but at most 10 articles each. The rest
 load on "Show all", so crawlers don't see them. If a client component starts reading another
 snapshot field, add it to `slimLatestSnapshot`: an in-page refresh gets the fuller API rows, so a

@@ -208,13 +208,6 @@ Snapshots are newest first. The response is a slim projection of the stored row 
 
 ---
 
-### `GET /api/forecasts/[id]/context/previous?before=<snapshot id>`
-The context updates older than `before`, for "previous updates" on the forecast page (daatan#2453). The page itself carries only the newest update and the number of the older ones. Without `before` the answer is a 400. Same visibility as `GET /api/forecasts/[id]`: a forecast the caller can't see is a 404, and its updates are not read.
-
-**Response** — `{ snapshots: { id, createdAt, summary, sources }[] }`, newest first. Only the 24 most recent carry `sources`, the articles they cite. An unknown `before` gives an empty list.
-
----
-
 ### `GET /api/forecasts/[id]/estimate-series`
 The forecast's estimate over time — numbers only, oldest first (daatan#2162; Oracul 1.5 Phase 2 item 2.2, umbrella #1644). `[id]` is the forecast id or slug. Same visibility as `GET /api/forecasts/[id]`: a private, `DRAFT` or `PENDING_APPROVAL` forecast is a 404 unless the caller is its author, an admin or an approver.
 

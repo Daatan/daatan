@@ -1,14 +1,14 @@
 import { prisma } from '@/lib/prisma'
 import { listComments } from '@/lib/services/comment'
 import type { Comment } from '@/components/comments/CommentThread'
-import { getLatestUpdate, getProbabilityHistory } from '@/lib/services/context'
+import { getPageUpdates, getProbabilityHistory } from '@/lib/services/context'
 import { getPanelSeries } from '@/lib/services/ai-panel-read'
 import { getForecastVoters } from '@/lib/services/forecast-sources'
 import { countUsableEvidence } from '@/lib/services/evidence-pool'
 import { getRealCreator } from '@/lib/services/daatan-author'
 import { latestProbabilityUpdateISO } from '@/lib/forecast-seo-schema'
 import type { Snapshot as ContextSnapshot } from '@/components/forecasts/ContextTimeline'
-import { slimLatestSnapshot } from '@/lib/slim-context-snapshots'
+import { isPreviousUpdate, slimLatestSnapshot } from '@/lib/slim-context-snapshots'
 import { buildSourcesPanel, toPanelSources } from '@/lib/panel-sources'
 import { loadForecastView } from '@/lib/services/forecast-view'
 
@@ -32,24 +32,33 @@ async function getInitialComments(predictionId: string): Promise<Comment[]> {
   })) as Comment[]
 }
 
-async function getInitialUpdates(predictionId: string) {
-  const { latest, previousCount } = await getLatestUpdate(predictionId)
-  const initialContextSnapshots: ContextSnapshot[] = latest
-    ? [slimLatestSnapshot({
-        id: latest.id,
-        summary: latest.summary,
-        sources: (latest.sources as ContextSnapshot['sources']) ?? [],
-        createdAt: latest.createdAt.toISOString(),
-        externalProbability: latest.externalProbability,
-        publishedProbability: latest.publishedProbability,
-        meta: latest.meta,
-        externalReasoning: latest.externalReasoning,
-        oracleSnapshot: (latest.oracleSnapshot as ContextSnapshot['oracleSnapshot']) ?? null,
-        insufficientData: latest.insufficientData,
-        origin: latest.origin,
-      })]
-    : []
-  return { initialContextSnapshots, previousUpdatesCount: previousCount }
+/** The newest snapshot, then the lines of "previous updates". */
+async function getInitialContextSnapshots(prediction: { id: string; detailsText: string | null }): Promise<ContextSnapshot[]> {
+  const { latest, earlier } = await getPageUpdates(prediction.id)
+  if (!latest) return []
+  return [
+    slimLatestSnapshot({
+      id: latest.id,
+      summary: latest.summary,
+      sources: (latest.sources as ContextSnapshot['sources']) ?? [],
+      createdAt: latest.createdAt.toISOString(),
+      externalProbability: latest.externalProbability,
+      publishedProbability: latest.publishedProbability,
+      meta: latest.meta,
+      externalReasoning: latest.externalReasoning,
+      oracleSnapshot: (latest.oracleSnapshot as ContextSnapshot['oracleSnapshot']) ?? null,
+      insufficientData: latest.insufficientData,
+      origin: latest.origin,
+    }),
+    // Checked here, against the stored text: the client may hold its translation.
+    ...earlier.filter((s) => isPreviousUpdate(s, prediction.detailsText)).map((s) => ({
+      id: s.id,
+      summary: s.summary,
+      sources: (s.sources as ContextSnapshot['sources']) ?? [],
+      createdAt: s.createdAt.toISOString(),
+      origin: s.origin,
+    })),
+  ]
 }
 
 /**
@@ -102,7 +111,7 @@ export async function getForecastDetail(idOrSlug: string) {
 
 /** Everything ForecastDetailClient takes besides the forecast itself (and its localization flag). */
 export async function loadForecastDetailProps(
-  prediction: { id: string; updatedAt: Date },
+  prediction: { id: string; updatedAt: Date; detailsText: string | null },
   viewer: { id?: string; role?: string } | null | undefined,
 ) {
   // The AI panel is a hidden, opt-in source (docs/LASSO.md §8): only load and pass its
@@ -117,14 +126,14 @@ export async function loadForecastDetailProps(
 
   const [
     initialComments,
-    { initialContextSnapshots, previousUpdatesCount },
+    initialContextSnapshots,
     initialSourcesPanel,
     probabilityHistory,
     aiPanelSeries,
     usableEvidenceCount,
   ] = await Promise.all([
     getInitialComments(prediction.id),
-    getInitialUpdates(prediction.id),
+    getInitialContextSnapshots(prediction),
     getForecastVoters(prediction.id).then((voters) => buildSourcesPanel(toPanelSources(voters))),
     getProbabilityHistory(prediction.id),
     showAiPanel ? getPanelSeries(prediction.id) : Promise.resolve([]),
@@ -146,7 +155,6 @@ export async function loadForecastDetailProps(
   return {
     initialComments,
     initialContextSnapshots,
-    previousUpdatesCount,
     initialSourcesPanel,
     initialProbabilityHistory,
     // Latest probability-update timestamp (daatan#1295): the page copy's "as of" date and
