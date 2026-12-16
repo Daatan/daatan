@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import type { MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
 import {
-  expressFlowReducer, initExpressFlow, stepOf, reviewDraft, publishDisabled, applyEdit, editNeedsDefinednessRecheck,
+  expressFlowReducer, initExpressFlow, stepOf, reviewDraft, publishBlock, applyEdit, editNeedsDefinednessRecheck,
   weakerRules, reviewDisplay, type ExpressFlowAction, type ExpressFlowState, type GeneratedPrediction,
 } from '../expressFlow'
 
@@ -285,15 +285,17 @@ describe('expressFlowReducer', () => {
         { type: 'editSaved' },
       )
       expect(reviewDraft(s)).toMatchObject({ claimText: 'Clearer claim', detailsText: 'More context', definedness: null })
-      expect(publishDisabled(s)).toBe(false)
+      expect(publishBlock(s)).toBeNull()
     })
 
     it('Publish is blocked by an enforced unclear claim until the re-check is used, and while it runs', () => {
       const blocked = inReview({ ...draft, definedness: unclear })
-      expect(publishDisabled(blocked)).toBe(true)
-      expect(publishDisabled({ ...blocked, definednessRechecked: true })).toBe(false)
-      expect(publishDisabled(inReview({ ...draft, definedness: { ...unclear, enforced: false } }))).toBe(false)
-      expect(publishDisabled(run(inReview(), { type: 'recheckStarted' }))).toBe(true)
+      expect(publishBlock(blocked)).toBe('choose')
+      // The question comes first even while a guess runs: that click only leads to it (#2584).
+      expect(publishBlock({ ...blocked, isGuessing: true })).toBe('choose')
+      expect(publishBlock({ ...blocked, definednessRechecked: true })).toBeNull()
+      expect(publishBlock(inReview({ ...draft, definedness: { ...unclear, enforced: false } }))).toBeNull()
+      expect(publishBlock(run(inReview(), { type: 'recheckStarted' }))).toBe('rechecking')
     })
 
     it('Regenerate (definednessRecheckReset) gives a fresh re-check', () => {
@@ -330,7 +332,7 @@ describe('expressFlowReducer', () => {
     })
 
     it('never blocks Publish', () => {
-      expect(publishDisabled(inReview(flagged))).toBe(false)
+      expect(publishBlock(inReview(flagged))).toBeNull()
     })
 
     it('the swap takes the stricter rules and drops both rules verdicts', () => {
@@ -379,20 +381,20 @@ describe('expressFlowReducer', () => {
     it('Publish is disabled while a guess runs, and the guess lands on the draft', () => {
       const s = run(inReview({ ...draft, probabilitySuggestion: null }), { type: 'errorShown', message: 'old' }, { type: 'guessStarted' })
       expect(s).toMatchObject({ isGuessing: true, error: '' })
-      expect(publishDisabled(s)).toBe(true)
+      expect(publishBlock(s)).toBe('guessing')
       const done = run(s, guessed(), { type: 'guessSettled' })
       expect(reviewDraft(done)).toMatchObject({ probabilitySuggestion: 42, probabilityReasoning: 'Coin flip' })
-      expect(publishDisabled(done)).toBe(false)
+      expect(publishBlock(done)).toBeNull()
     })
 
     // daatan#2405: it used to fill the new draft with the old claim's estimate.
     it('a guess still running across a Regenerate keeps the new draft unpublishable, then is dropped', () => {
       const second = { ...draft, claimText: 'Second draft', probabilitySuggestion: null }
       const s = run(inReview(), { type: 'guessStarted' }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: second, originalLang: null })
-      expect(publishDisabled(s)).toBe(true)
+      expect(publishBlock(s)).toBe('guessing')
       const done = run(s, guessed(draft.claimText), { type: 'guessSettled' })
       expect(reviewDraft(done)).toEqual(second)
-      expect(publishDisabled(done)).toBe(false)
+      expect(publishBlock(done)).toBeNull()
     })
 
     it('a guess for a claim that a Regenerate kept word for word still lands', () => {

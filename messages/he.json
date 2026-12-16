@@ -905,6 +905,7 @@
     "definednessRechecking": "בודקים את העריכה שלכם…",
     "definednessEditMyself": "אערוך את הטענה בעצמי",
     "definednessBlockedHint": "בחרו את הנוסח שהתכוונתם אליו, או ערכו את הטענה, לפני הפרסום. המצביעים צריכים שאלה אחת ברורה כדי להסכים איך היא תוכרע.",
+    "definednessChooseFirst": "קודם בחרו נוסח",
     "definednessAdvisoryHint": "בחרו את הנוסח שהתכוונתם אליו, או ערכו את הטענה. המצביעים צריכים שאלה אחת ברורה כדי להסכים איך היא תוכרע.",
     "definednessStillUnclearHint": "עדיין נראה שאפשר להבין את זה בשתי דרכים. אפשר לערוך שוב, או לפרסם בכל זאת.",
     "definednessPublishAnyway": "לפרסם בכל זאת"

@@ -233,11 +233,14 @@ export function reviewDisplay(draft: GeneratedPrediction): GeneratedPrediction {
   }
 }
 
-export function publishDisabled(state: ExpressFlowState): boolean {
-  const definedness = unclearDefinedness(reviewDraft(state))
-  const definednessBlocksPublish = !!definedness?.enforced && !state.definednessRechecked
+export type PublishBlock = 'rechecking' | 'choose' | 'guessing'
+
+/** What stands between the author and publishing this draft; null when Publish publishes. */
+export function publishBlock(state: ExpressFlowState): PublishBlock | null {
+  if (state.isRechecking) return 'rechecking'
+  if (unclearDefinedness(reviewDraft(state))?.enforced && !state.definednessRechecked) return 'choose'
   // daatan#2195: publishing mid-guess left the phone stuck on this screen.
-  return state.isGuessing || definednessBlocksPublish || state.isRechecking
+  return state.isGuessing ? 'guessing' : null
 }
 
 // The fields the edit form changes.

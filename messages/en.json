@@ -905,6 +905,7 @@
     "definednessRechecking": "Checking your edit…",
     "definednessEditMyself": "Edit the claim myself",
     "definednessBlockedHint": "Pick the version you mean, or edit the claim, before publishing. Voters need one clear question to agree on how it resolves.",
+    "definednessChooseFirst": "Choose a version first",
     "definednessAdvisoryHint": "Pick the version you mean, or edit the claim. Voters need one clear question to agree on how it resolves.",
     "definednessStillUnclearHint": "This still looks open to two readings. You can edit it again, or publish anyway.",
     "definednessPublishAnyway": "Publish anyway"
