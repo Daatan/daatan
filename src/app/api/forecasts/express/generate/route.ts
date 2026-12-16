@@ -92,6 +92,7 @@ export const POST = withAuth(async (request, user) => {
           resolveByDatetime: result.resolveByDatetime,
           dateBasis: result.dateBasis,
           isDefaultHorizonDate: result.isDefaultHorizonDate,
+          assumedYear: result.assumedYear,
           groundedDate: result.groundedDate,
           // The draft's own Google Search (daatan#2290): query count, or null for a leg without search.
           draftSearch: result.draftSearch,

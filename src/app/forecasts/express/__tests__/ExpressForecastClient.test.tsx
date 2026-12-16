@@ -1393,6 +1393,28 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     })
   })
 
+  it('#2586: a month without a year says which date was taken and re-drafts with the other year in one click', async () => {
+    const june: GeneratedPrediction = {
+      ...draft, resolveByDatetime: '2027-06-30T23:59:59Z', dateBasis: 'assumed', isDefaultHorizonDate: false,
+      assumedYear: { month: 5, otherYear: 2028 },
+    }
+    const fetchSpy = fakeFetch({
+      [GENERATE]: [complete(june), complete({ ...june, resolveByDatetime: '2028-06-30T23:59:59Z', dateBasis: 'explicit_in_claim', assumedYear: null })],
+    })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate('Bitcoin will hit 100k till June')
+
+    expect(await screen.findByText("You didn't name a year, so we took Jun 30, 2027")).toBeInTheDocument()
+    // One notice about the date, not two.
+    expect(screen.queryByText(ef.dateBasisWarningTitle)).not.toBeInTheDocument()
+
+    await act(async () => { fireEvent.click(screen.getByText('I meant June 2028')) })
+    await vi.waitFor(() => expect(callsTo(fetchSpy, GENERATE)).toHaveLength(2))
+    expect(bodyOf(callsTo(fetchSpy, GENERATE)[1])).toEqual({ userInput: 'Bitcoin will hit 100k till June (June 2028)', skipSources: false })
+    expect(await screen.findByText('Confirm & Publish')).toBeInTheDocument()
+    expect(screen.queryByText(/You didn't name a year/)).not.toBeInTheDocument()
+  })
+
   describe('claim definedness (#2166)', () => {
     it('an enforced unclear claim blocks Publish; picking a reading re-drafts from it and allows Publish anyway, logging the override first', async () => {
       const fetchSpy = fakeFetch({

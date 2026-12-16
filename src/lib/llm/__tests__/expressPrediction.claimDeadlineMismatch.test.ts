@@ -46,6 +46,25 @@ function mockPrediction(overrides: Record<string, unknown>) {
   )
 }
 
+describe('generateExpressPrediction — assumedYear (#2586)', () => {
+  it('reports the year as ours when the input names only a month, whatever dateBasis the model gives', async () => {
+    const year = new Date().getUTCFullYear() + 1
+    const prediction = {
+      claimText: `Israel will reopen its embassy in Dublin by June 30, ${year}`,
+      resolveByDatetime: `${year}-06-30T23:59:59Z`,
+      dateBasis: 'explicit_in_claim',
+    }
+    mockPrediction(prediction)
+    const assumed = await generateExpressPrediction('Israel will reopen its embassy in Dublin till June', undefined, true)
+    expect(assumed.dateBasis).toBe('explicit_in_claim')
+    expect(assumed.assumedYear?.month).toBe(5)
+
+    mockPrediction(prediction)
+    const stated = await generateExpressPrediction(`Israel will reopen its embassy in Dublin till June ${year}`, undefined, true)
+    expect(stated.assumedYear).toBeNull()
+  })
+})
+
 describe('generateExpressPrediction — claimDeadlineMismatch (#1706)', () => {
   beforeEach(() => {
     vi.clearAllMocks()

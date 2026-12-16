@@ -23,6 +23,7 @@ import { PrimaryLink } from '@/components/ui/PrimaryLink'
 import { createClientLogger } from '@/lib/client-logger'
 import { toLocalDatetimeInput, formatDisplayDate } from '@/lib/utils/date'
 import { isDeadlineDivergent } from '@/lib/utils/deadline-divergence'
+import { extractDatesFromClaimText, findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
 import { EnglishCorrectionAdmin, followCorrection } from './EnglishCorrectionAdmin'
 
 const log = createClientLogger('EditForecast')
@@ -129,13 +130,18 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
 
   // Live against the field being edited, not the last-saved value, so adjusting
   // Resolve By clears (or introduces) the warning immediately (daatan#1234).
-  const claimDeadline = prediction?.claimDeadline ? new Date(prediction.claimDeadline) : null
-  const resolveByDate = formData.resolveByDatetime ? new Date(formData.resolveByDatetime) : null
-  const deadlineDivergent =
-    claimDeadline !== null &&
-    resolveByDate !== null &&
-    !Number.isNaN(resolveByDate.getTime()) &&
-    isDeadlineDivergent(claimDeadline, resolveByDate, new Date())
+  // A date written in the claim as edited beats the stored one, which was parsed from the
+  // claim before the edit and stays old until the daily reclassification (daatan#2586).
+  const parsedResolveBy = formData.resolveByDatetime ? new Date(formData.resolveByDatetime) : null
+  const resolveByDate = parsedResolveBy && !Number.isNaN(parsedResolveBy.getTime()) ? parsedResolveBy : null
+  const storedClaimDeadline = prediction?.claimDeadline ? new Date(prediction.claimDeadline) : null
+  const claimDeadline = resolveByDate && extractDatesFromClaimText(formData.claimText).length > 0
+    ? findClaimTextDeadlineMismatch(formData.claimText, resolveByDate)
+    : storedClaimDeadline
+  const divergesFromResolveBy = (date: Date | null) =>
+    date !== null && resolveByDate !== null && isDeadlineDivergent(date, resolveByDate, new Date())
+  const deadlineDivergent = divergesFromResolveBy(claimDeadline)
+  const rulesDeadline = resolveByDate && findClaimTextDeadlineMismatch(formData.resolutionRules, resolveByDate)
 
   const handleOptionChange = (index: number, value: string) => {
     const newOptions = [...formData.options]
@@ -362,6 +368,12 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
             className="w-full px-4 py-3 border border-navy-600 rounded-xl text-sm bg-navy-800 text-white placeholder:text-text-subtle focus:outline-hidden focus:ring-2 focus:ring-blue-500 focus:border-transparent"
             placeholder="How will this be resolved? Which sources will be used?"
           />
+          {rulesDeadline && divergesFromResolveBy(rulesDeadline) && (
+            <div className="mt-2 flex items-start gap-2 text-left text-xs text-amber-300/90 bg-amber-500/10 border border-amber-500/20 rounded-lg px-3 py-2">
+              <AlertCircle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+              <span>{f('rulesDeadlineWarning', { rulesDate: formatDisplayDate(rulesDeadline), resolveBy: formatDisplayDate(resolveByDate) })}</span>
+            </div>
+          )}
         </div>
 
         {/* Resolve By Date */}

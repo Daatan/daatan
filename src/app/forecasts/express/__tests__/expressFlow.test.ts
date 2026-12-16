@@ -229,6 +229,12 @@ describe('expressFlowReducer', () => {
       expect(applyEdit(g, { ...g })).toMatchObject({ dateBasis: 'assumed', groundedDate: g.groundedDate })
     })
 
+    it('#2586: applyEdit drops the assumed-year notice once the author moves the date', () => {
+      const g: GeneratedPrediction = { ...draft, assumedYear: { month: 5, otherYear: 2028 } }
+      expect(applyEdit(g, { ...g, resolveByDatetime: '2028-06-30T23:59:59Z' }).assumedYear).toBeNull()
+      expect(applyEdit(g, { ...g, detailsText: 'More' }).assumedYear).toEqual(g.assumedYear)
+    })
+
     it('applyEdit keeps a flagged year only while the claim or date still has it, and recomputes the claim/date mismatch', () => {
       const g = { ...draft, ungroundedYears: ['2027'], claimDeadlineMismatch: null }
       expect(applyEdit(g, { ...g, claimText: 'Bitcoin will reach $100k by 2026', resolveByDatetime: '2026-12-31T23:59:59Z' }).ungroundedYears).toEqual([])

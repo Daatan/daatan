@@ -272,6 +272,48 @@ describe('EditForecastClient', () => {
     expect(screen.getByText(/public English version updates automatically/)).toBeInTheDocument()
   })
 
+  describe('dates left behind by an edit (daatan#2586)', () => {
+    const EMBASSY = {
+      ...BASE_PREDICTION,
+      claimText: 'Israel will reopen its embassy in Dublin by June 30, 2098.',
+      resolutionRules: 'Resolves YES if the embassy is reported to be operational by June 30, 2097. Otherwise, resolves NO.',
+      resolveByDatetime: '2098-06-30T23:59:00.000Z',
+      claimDeadline: '2097-06-30T23:59:59.999Z',
+    }
+    const rulesWarning = /The rules say Jun 30, 2097, but the Resolve By date is Jun 30, 2098/
+
+    it('warns that the rules still name the old date, until they agree', async () => {
+      mockFetchLoad(EMBASSY as never)
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+
+      expect(await screen.findByText(rulesWarning)).toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText(messages.Forecasts.resolutionRulesLabel), {
+        target: { value: 'Resolves YES if the embassy is reported to be operational by June 30, 2098.' },
+      })
+      expect(screen.queryByText(rulesWarning)).not.toBeInTheDocument()
+    })
+
+    it('trusts the date written in the claim over the stored one parsed before the edit', async () => {
+      mockFetchLoad(EMBASSY as never)
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+
+      const claim = await screen.findByDisplayValue(EMBASSY.claimText)
+      expect(screen.queryByText(/implies a deadline of/)).not.toBeInTheDocument()
+      fireEvent.change(claim, { target: { value: 'Israel will reopen its embassy in Dublin by June 30, 2099.' } })
+      expect(screen.getByText(/implies a deadline of Jun 30, 2099/)).toBeInTheDocument()
+    })
+
+    it.each([
+      ['name no deadline', BASE_PREDICTION.resolutionRules],
+      ['are a day apart ("before" the resolution date)', 'Resolves YES if the embassy is operational before June 30, 2098.'],
+    ])('says nothing when the rules %s', async (_why, resolutionRules) => {
+      mockFetchLoad({ ...EMBASSY, resolutionRules } as never)
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+      await screen.findByDisplayValue(resolutionRules)
+      expect(screen.queryByText(/The rules say/)).not.toBeInTheDocument()
+    })
+  })
+
   describe('deadline divergence warning (daatan#1234)', () => {
     it('shows the warning when claimDeadline disagrees with resolveByDatetime beyond tolerance', async () => {
       mockFetchLoad({
