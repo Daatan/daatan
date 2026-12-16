@@ -43,15 +43,14 @@ Those get blocking metadata in `<head>`, browsers keep streaming. The value repl
 so add bots to the regex there rather than restating the list. Check with
 `curl -A Googlebot <url>`: canonical must come before `</head>`.
 
-Payload: `initialContextSnapshots` is projected through `slimContextSnapshots`
-(`src/lib/slim-context-snapshots.ts`) before it reaches the client — the stored `oracleSnapshot`
-carries every source's `claimsDetail` shadow layer, which was ~1.4 MB of the 1.6 MB forecast page
-(daatan#1871). Since daatan#2453 the page gets only what it draws: the newest snapshot with its
-settling sources, and each older one as a line of "previous updates" (no `meta`, reasoning or
-`oracleSnapshot`). The sources panel goes through `buildSourcesPanel`
+Payload: the page carries only the newest context snapshot, projected through `slimLatestSnapshot`
+(`src/lib/slim-context-snapshots.ts`) to what it draws — the stored `oracleSnapshot` carries every
+source's `claimsDetail` shadow layer, which was ~1.4 MB of the 1.6 MB forecast page (daatan#1871).
+Of the older ones it carries the number; they load when the reader opens "previous updates"
+(daatan#2453) and were never in the server-rendered markup. The sources panel goes through `buildSourcesPanel`
 (`src/lib/panel-sources.ts`): every outlet with its numbers, but at most 10 articles each. The rest
 load on "Show all", so crawlers don't see them. If a client component starts reading another
-snapshot field, add it to `slimContextSnapshots`: an in-page refresh gets the fuller API rows, so a
+snapshot field, add it to `slimLatestSnapshot`: an in-page refresh gets the fuller API rows, so a
 missing field shows up only on first load.
 `GET /api/forecasts/[id]/context` is not affected.
 

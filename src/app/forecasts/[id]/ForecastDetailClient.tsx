@@ -77,6 +77,7 @@ export default function ForecastDetailClient({
   isLocalized,
   initialComments,
   initialContextSnapshots,
+  previousUpdatesCount,
   initialProbabilityHistory,
   initialSourcesPanel,
   lastUpdatedISO = null,
@@ -88,7 +89,9 @@ export default function ForecastDetailClient({
   initialData?: Prediction
   isLocalized?: boolean
   initialComments?: Comment[]
+  /** The newest context update; `previousUpdatesCount` older ones load on click. */
   initialContextSnapshots?: ContextSnapshot[]
+  previousUpdatesCount?: number
   /** Chart series incl. kind='clock' glide requotes (the event timeline above excludes them). */
   initialProbabilityHistory?: { id: string; createdAt: string; externalProbability: number | null; kind: string }[]
   initialSourcesPanel?: SourcesPanel | null
@@ -562,6 +565,7 @@ export default function ForecastDetailClient({
         initialContext={showTranslated && translatedFields?.detailsText ? translatedFields.detailsText : prediction.detailsText}
         initialContextUpdatedAt={prediction.contextUpdatedAt}
         initialSnapshots={initialContextSnapshots}
+        previousCount={previousUpdatesCount}
         // Mirrors acceptsEvidence, which the route applies: a forecast closed for stakes
         // still takes evidence for a bounded time past its deadline (daatan#2534).
         canAnalyze={!!session?.user && (
@@ -989,7 +993,7 @@ export default function ForecastDetailClient({
       <ProbabilityChart
         forecastId={prediction.id}
         commitments={prediction.commitments}
-        snapshots={initialProbabilityHistory ?? initialContextSnapshots ?? []}
+        snapshots={initialProbabilityHistory ?? []}
         outcomeType={prediction.outcomeType}
         options={prediction.options}
         marketSnapshots={(prediction.externalMarket?.snapshots ?? []).map(s => ({
