@@ -42,7 +42,7 @@ function slimOracleSnapshot(o: OracleSnapshot, keepSources: boolean): OracleSnap
  *
  * - The newest one feeds the gauge, the estimate card and the settled note. Of its sources the
  *   client reads only those that reported the outcome as decided (`settlingSources`); the full
- *   roster reaches the page separately, as `initialContributingSources`.
+ *   roster reaches the page separately, as `initialSourcesPanel`.
  * - Every older one is a line in "previous updates": date, summary, cited articles. `origin`
  *   answers `endsFirstEstimateWait`, `externalProbability` the chart's fallback series. A busy
  *   forecast has thousands of them.

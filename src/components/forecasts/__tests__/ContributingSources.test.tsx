@@ -1,8 +1,9 @@
-import { describe, it, expect } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { render, screen, fireEvent, within } from '@testing-library/react'
 import { NextIntlClientProvider } from 'next-intl'
 import { ContributingSources, OUTLETS_PER_COLUMN } from '../ContributingSources'
 import type { ContributingSource } from '@/lib/services/forecast-sources'
+import { ARTICLES_PER_OUTLET, buildSourcesPanel, outletArticles, toPanelSources } from '@/lib/panel-sources'
 import enMessages from '../../../../messages/en.json'
 
 const renderWithIntl = (ui: React.ReactElement) =>
@@ -11,6 +12,11 @@ const renderWithIntl = (ui: React.ReactElement) =>
       {ui}
     </NextIntlClientProvider>,
   )
+
+/** The roster the way the page passes it: through the server-side builder. */
+const Panel = ({ sources }: { sources: ContributingSource[] }) => (
+  <ContributingSources panel={buildSourcesPanel(toPanelSources(sources))} forecastId="p1" />
+)
 
 const src = (over: Partial<ContributingSource>): ContributingSource => ({
   url: 'https://example.com/a',
@@ -31,13 +37,13 @@ const src = (over: Partial<ContributingSource>): ContributingSource => ({
 
 describe('ContributingSources', () => {
   it('renders nothing when there are no sources', () => {
-    const { container } = renderWithIntl(<ContributingSources sources={[]} />)
+    const { container } = renderWithIntl(<Panel sources={[]} />)
     expect(container.querySelector('[data-testid="contributing-sources"]')).toBeNull()
   })
 
   it('splits sources into will / won\'t / neutral columns with counts', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://a.com/1', source: 'Reuters', stance: 0.6 }),
           src({ url: 'https://b.com/2', source: 'BBC', stance: -0.6 }),
@@ -55,7 +61,7 @@ describe('ContributingSources', () => {
     // Two YES (stance .6 → P(YES) 0.8 each) and one NO (stance −.6 → 0.2):
     // mean 0.6 → leans toward "will happen" at 60%. Certainty does not move it.
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://a.com/1', stance: 0.6, certainty: 0.5 }),
           src({ url: 'https://b.com/2', stance: 0.6, certainty: 0.5 }),
@@ -73,7 +79,7 @@ describe('ContributingSources', () => {
     // column carry the side. One scale everywhere (#1249): neither raw 72%
     // certainty nor the old certainty-derived 86%.
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[src({ source: 'Reuters', title: 'Big scoop', certainty: 0.72, stance: 0.5 })]} />,
     )
     expect(screen.getByText('Reuters')).toBeInTheDocument()
@@ -88,7 +94,7 @@ describe('ContributingSources', () => {
     // pool. Same stance at a lower certainty must show the same number — certainty
     // is the vote's weight, not its location.
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://ynet.co.il/a', source: 'ynet.co.il', title: 'High certainty', stance: 0.3, certainty: 0.75 }),
           src({ url: 'https://srugim.co.il/b', source: 'srugim.co.il', title: 'Low certainty', stance: 0.3, certainty: 0.3 }),
@@ -102,14 +108,14 @@ describe('ContributingSources', () => {
 
   it('falls back to the outlet host when there is no source name', () => {
     renderWithIntl(
-      <ContributingSources sources={[src({ source: null, url: 'https://www.aljazeera.com/x', stance: 0.5 })]} />,
+      <Panel sources={[src({ source: null, url: 'https://www.aljazeera.com/x', stance: 0.5 })]} />,
     )
     expect(screen.getByText('aljazeera.com')).toBeInTheDocument()
   })
 
   it('groups multiple articles from one outlet into a single expandable card', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://thehill.com/a', source: 'The Hill', title: 'First piece', stance: 0.5 }),
           src({ url: 'https://thehill.com/b', source: 'The Hill', title: 'Second piece', stance: 0.4 }),
@@ -126,7 +132,7 @@ describe('ContributingSources', () => {
 
   it('dedupes repeated article URLs', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://dup.com/x', source: 'Dup', stance: 0.5 }),
           src({ url: 'https://dup.com/x', source: 'Dup', stance: 0.5 }),
@@ -145,7 +151,7 @@ describe('ContributingSources', () => {
     // certainty) correctly picks the on-topic one, and the badge shows ITS implied
     // P(YES) ((1 + .724)/2 → 86%) — the same number its own row shows (#1249).
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://jpost.com/a', source: 'jpost.com', title: 'Decisive on-topic story', stance: 0.724, certainty: 0.725 }),
           src({ url: 'https://jpost.com/b', source: 'jpost.com', title: 'Unrelated off-topic story', stance: -0.208, certainty: 0.78 }),
@@ -164,7 +170,7 @@ describe('ContributingSources', () => {
     // B: stance −.6 → P(YES) 20%, signalStrength .18
     // C: stance .1 (neutral band, no number on its badge) → P(YES) 55% in the range
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://outlet.com/a', source: 'outlet.com', title: 'A', stance: 0.6, certainty: 0.9 }),
           src({ url: 'https://outlet.com/b', source: 'outlet.com', title: 'B', stance: -0.6, certainty: 0.3 }),
@@ -182,7 +188,7 @@ describe('ContributingSources', () => {
 
   it('does not show a range on a single-article outlet — nothing to span', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[src({ source: 'Reuters', title: 'Solo piece', certainty: 0.72, stance: 0.5 })]}
       />,
     )
@@ -191,7 +197,7 @@ describe('ContributingSources', () => {
 
   it('hides gate-rejected articles entirely instead of giving them a voter card', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://a.com/1', stance: 0.6 }),
           src({ url: 'https://b.com/2', stance: null, certainty: null }),
@@ -207,7 +213,7 @@ describe('ContributingSources', () => {
 
   it('renders nothing when every matched article was gate-rejected', () => {
     const { container } = renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://a.com/1', stance: null }),
           src({ url: 'https://b.com/2', stance: null }),
@@ -219,7 +225,7 @@ describe('ContributingSources', () => {
 
   it('links a single-article outlet name to its /sources/[name] profile when resolved', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[src({ source: 'Reuters', outletName: 'reuters', stance: 0.5 })]}
       />,
     )
@@ -229,7 +235,7 @@ describe('ContributingSources', () => {
 
   it('links an unresolved outlet to the /sources page of its article host (#2298)', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[src({ url: 'https://www.tomshardware.com/tech/x', source: 'tomshardware.com', outletName: null, stance: -0.2 })]}
       />,
     )
@@ -238,7 +244,7 @@ describe('ContributingSources', () => {
 
   it('links a multi-article outlet card name to its /sources/[name] profile when resolved', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://thehill.com/a', source: 'The Hill', outletName: 'the-hill', title: 'First', stance: 0.5 }),
           src({ url: 'https://thehill.com/b', source: 'The Hill', outletName: 'the-hill', title: 'Second', stance: 0.4 }),
@@ -251,7 +257,7 @@ describe('ContributingSources', () => {
 
   it('URL-encodes the outlet name in the profile link', () => {
     renderWithIntl(
-      <ContributingSources sources={[src({ source: 'Some/Outlet', outletName: 'some/outlet', stance: 0.5 })]} />,
+      <Panel sources={[src({ source: 'Some/Outlet', outletName: 'some/outlet', stance: 0.5 })]} />,
     )
     const link = screen.getByText('Some/Outlet').closest('a')
     expect(link).toHaveAttribute('href', '/sources/some%2Foutlet')
@@ -259,7 +265,7 @@ describe('ContributingSources', () => {
 
   it('links a confirmed byline on a single-article card to its /authors/[author]/[outlet] profile (#1213)', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[src({ source: 'Reuters', outletName: 'reuters', personName: 'Jane Doe', authorLinkable: true, stance: 0.5 })]}
       />,
     )
@@ -271,7 +277,7 @@ describe('ContributingSources', () => {
     // personName resolved but authorLinkable unset → the profile page would 404, so no link
     // (the byline stays tooltip-only, exactly as before #1213).
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[src({ source: 'Reuters', outletName: 'reuters', personName: 'Jane Doe', stance: 0.5 })]}
       />,
     )
@@ -280,7 +286,7 @@ describe('ContributingSources', () => {
 
   it('links confirmed bylines on expanded multi-article rows, next to the article link', () => {
     renderWithIntl(
-      <ContributingSources
+      <Panel
         sources={[
           src({ url: 'https://thehill.com/a', source: 'The Hill', outletName: 'the-hill', personName: 'Ann A', authorLinkable: true, title: 'First', stance: 0.5 }),
           src({ url: 'https://thehill.com/b', source: 'The Hill', outletName: 'the-hill', title: 'Second', stance: 0.4 }),
@@ -299,7 +305,7 @@ describe('ContributingSources', () => {
   describe('settling-source flag', () => {
     it('flags a single-article outlet whose article is settled', () => {
       renderWithIntl(
-        <ContributingSources
+        <Panel
           sources={[
             src({ url: 'https://rferl.org/1', source: 'RFE/RL', stance: 0.8, settled: true }),
             src({ url: 'https://reuters.com/2', source: 'Reuters', stance: 0.5, settled: false }),
@@ -312,7 +318,7 @@ describe('ContributingSources', () => {
 
     it('shows no flag when settled is false or absent', () => {
       renderWithIntl(
-        <ContributingSources
+        <Panel
           sources={[
             src({ url: 'https://a.com/1', stance: 0.6, settled: false }),
             src({ url: 'https://b.com/2', stance: -0.6, settled: null }),
@@ -325,7 +331,7 @@ describe('ContributingSources', () => {
 
     it('flags a multi-article outlet card on its summary and on the settling row', () => {
       renderWithIntl(
-        <ContributingSources
+        <Panel
           sources={[
             src({ url: 'https://thehill.com/a', source: 'The Hill', title: 'Decided piece', stance: 0.8, certainty: 0.9, settled: true }),
             src({ url: 'https://thehill.com/b', source: 'The Hill', title: 'Ordinary piece', stance: 0.4, certainty: 0.5, settled: false }),
@@ -341,7 +347,7 @@ describe('ContributingSources', () => {
     const sources = Array.from({ length: n }, (_, i) =>
       src({ url: `https://outlet${i}.com/a`, source: `Outlet${i}`, stance: 0.6 }),
     )
-    renderWithIntl(<ContributingSources sources={sources} />)
+    renderWithIntl(<Panel sources={sources} />)
     // Header keeps the full count; only the first N cards render.
     expect(screen.getByText(new RegExp(`^Will happen \\(${n}\\)$`))).toBeInTheDocument()
     expect(screen.queryAllByText(/^Outlet\d+$/)).toHaveLength(OUTLETS_PER_COLUMN)
@@ -353,7 +359,56 @@ describe('ContributingSources', () => {
   })
 
   it('shows no toggle when a column fits under the cap', () => {
-    renderWithIntl(<ContributingSources sources={[src({ url: 'https://a.com/1', stance: 0.6 })]} />)
+    renderWithIntl(<Panel sources={[src({ url: 'https://a.com/1', stance: 0.6 })]} />)
     expect(screen.queryByTestId('sources-toggle-yes')).toBeNull()
+  })
+
+  describe('an outlet with more articles than a card carries (daatan#2453)', () => {
+    const many = Array.from({ length: ARTICLES_PER_OUTLET + 5 }, (_, i) =>
+      src({ url: `https://big.com/${i}`, source: 'Big', title: `Headline ${i}`, stance: 0.9 - i * 0.05, certainty: 0.9 }))
+    const rows = () => screen.queryAllByText(/^Headline \d+$/)
+    const openCard = () => {
+      const card = screen.getByText('Big').closest('details')!
+      fireEvent.click(within(card).getByTestId('outlet-show-all'))
+      return card
+    }
+    afterEach(() => vi.unstubAllGlobals())
+
+    it('draws the first rows, and the numbers of all of them', () => {
+      renderWithIntl(<Panel sources={many} />)
+      expect(rows()).toHaveLength(ARTICLES_PER_OUTLET)
+      expect(screen.getByText(String(many.length))).toBeInTheDocument()
+      // stance 0.9 … 0.2 → 60–95%; the weakest article is not among the rows.
+      expect(screen.getByText('60–95%')).toBeInTheDocument()
+      expect(screen.getByText(`(${many.length} publications)`)).toBeInTheDocument()
+    })
+
+    it('fetches the rest on "Show all", and the card stays open', async () => {
+      const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ articles: outletArticles(toPanelSources(many), 'big.com') }) })
+      vi.stubGlobal('fetch', fetchMock)
+      renderWithIntl(<Panel sources={many} />)
+      screen.getByText('Big').closest('details')!.open = true
+      const card = openCard()
+      expect(await screen.findByText(`Headline ${many.length - 1}`)).toBeInTheDocument()
+      expect(fetchMock).toHaveBeenCalledExactlyOnceWith('/api/forecasts/p1/outlet-articles?outlet=big.com')
+      expect(rows()).toHaveLength(many.length)
+      expect(card.isConnected && card.open).toBe(true)
+      expect(screen.queryByTestId('outlet-show-all')).toBeNull()
+    })
+
+    it('keeps the rows and offers a retry when the request fails', async () => {
+      vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: false, status: 500 }))
+      renderWithIntl(<Panel sources={many} />)
+      openCard()
+      expect(await screen.findByRole('alert')).toHaveTextContent(enMessages.common.error)
+      expect(rows()).toHaveLength(ARTICLES_PER_OUTLET)
+      expect(screen.getByTestId('outlet-show-all')).toBeEnabled()
+    })
+
+    it('has no "Show all" when the card carries every article', () => {
+      renderWithIntl(<Panel sources={many.slice(0, ARTICLES_PER_OUTLET)} />)
+      expect(rows()).toHaveLength(ARTICLES_PER_OUTLET)
+      expect(screen.queryByTestId('outlet-show-all')).toBeNull()
+    })
   })
 })

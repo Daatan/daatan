@@ -41,7 +41,7 @@ import { BotApprovalSection } from './_forecast/BotApprovalSection'
 import { SimilarForecasts } from './_forecast/SimilarForecasts'
 import { CommitmentsHistory } from './_forecast/CommitmentsHistory'
 import { ContributingSources } from '@/components/forecasts/ContributingSources'
-import type { PanelSource } from '@/lib/panel-sources'
+import type { SourcesPanel } from '@/lib/panel-sources'
 import { ExternalMarketLinkAdmin } from './_forecast/ExternalMarketLinkAdmin'
 import { MarketDeadlineNote } from './_forecast/MarketDeadlineNote'
 import { EstimateLegend, type AiLegendState } from './_forecast/EstimateLegend'
@@ -78,7 +78,7 @@ export default function ForecastDetailClient({
   initialComments,
   initialContextSnapshots,
   initialProbabilityHistory,
-  initialContributingSources,
+  initialSourcesPanel,
   lastUpdatedISO = null,
   aiPanelSeries = [],
   showAiPanel = false,
@@ -91,7 +91,7 @@ export default function ForecastDetailClient({
   initialContextSnapshots?: ContextSnapshot[]
   /** Chart series incl. kind='clock' glide requotes (the event timeline above excludes them). */
   initialProbabilityHistory?: { id: string; createdAt: string; externalProbability: number | null; kind: string }[]
-  initialContributingSources?: PanelSource[]
+  initialSourcesPanel?: SourcesPanel | null
   /** Latest probability-update timestamp (server-computed, daatan#1295) — drives the
    *  visible question/answer copy's "as of" date and the FAQPage dateModified. */
   lastUpdatedISO?: string | null
@@ -1027,7 +1027,7 @@ export default function ForecastDetailClient({
 
       {/* Publications that fed the Oracul — a roster of "AI forecasters",
           shown like the human commitments above but in its own section. */}
-      <ContributingSources sources={initialContributingSources ?? []} />
+      <ContributingSources panel={initialSourcesPanel} forecastId={prediction.id} />
 
       {/* Author credit. If the author also voted, they're already tagged
           "author" in the Forecasts History list above, so skip this. */}
