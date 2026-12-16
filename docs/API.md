@@ -240,7 +240,7 @@ One query (`getArticleDotRows` in `src/lib/services/context.ts`) reads two cheap
 
 - **The readings** are the latest non-clock snapshot's `oracleSnapshot.sources[]` — the pool the sources panel shows. Only voting entries (a numeric `stance`) count; an article that has left the pool gets no dot.
 - **The first-seen time** of each URL is the earliest evidence snapshot that lists it, read off the `sources_delta` chain (each URL's first appearance is an `upsert`); a snapshot whose delta is missing or not based on its predecessor is read from its own `sources_summary`.
-- At most `MAX_ARTICLE_DOTS` (2000) rows, the most certain first; `poolSize` is the count before that cap.
+- At most `MAX_ARTICLE_DOTS` (10,000) rows, the most certain first; `poolSize` is the count before that cap. It is a safety limit: the chart is meant to show every article (daatan#2453). Headless Chrome on a desktop, 2026-12-16, opens the view with 2,943 dots in 0.4 s and with 10,000 in 1.1 s; with the CPU slowed 4× in 1.2 s and 2.9 s.
 
 Prod, 2026-11-24, `EXPLAIN ANALYZE` on the three forecasts with the most snapshots: 128–174 ms, 1,282–1,646 rows.
 
