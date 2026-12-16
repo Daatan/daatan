@@ -34,6 +34,14 @@ describe('checkRulesStrength (#1803, shadow)', () => {
     expect(llmService.generateContent).toHaveBeenCalledTimes(1)
   })
 
+  it('puts back a start date the rewrite dropped (#2589)', async () => {
+    vi.mocked(llmService.generateContent).mockResolvedValueOnce(reply({ weaker: true, kind: 'other', fixedRules: 'Resolves YES if no strike occurs by June 30, 2027.' }))
+
+    const out = await checkRulesStrength('Israel will not strike Iran by June 30, 2027.', 'Resolves YES if no strike occurs on or after 2026-12-16 and by June 30, 2027.')
+
+    expect(out.fixedRules).toBe('Resolves YES if no strike occurs by June 30, 2027. Only an occurrence on or after 2026-12-16 counts; earlier ones do not.')
+  })
+
   it('maps an unknown kind on a weaker verdict to other', async () => {
     vi.mocked(llmService.generateContent).mockResolvedValueOnce(reply({ weaker: true, kind: 'surprise' }))
 

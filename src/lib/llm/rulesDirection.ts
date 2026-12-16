@@ -2,6 +2,7 @@ import { getPromptTemplate, fillPrompt } from './bedrock-prompts'
 import { llmService } from './index'
 import { rulesDirectionSchema } from './schemas'
 import { forStage } from './stageModels'
+import { keepStartDate } from './startDate'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('rules-direction')
@@ -32,7 +33,7 @@ async function judge(claimText: string, resolutionRules: string): Promise<Verdic
   })
   const parsed = JSON.parse(result.text) as Partial<Verdict>
   const direction = parsed.direction === 'inverted' || parsed.direction === 'unclear' ? parsed.direction : 'consistent'
-  return { direction, fixedRules: (parsed.fixedRules ?? '').trim() }
+  return { direction, fixedRules: keepStartDate(resolutionRules, (parsed.fixedRules ?? '').trim()) }
 }
 
 /**

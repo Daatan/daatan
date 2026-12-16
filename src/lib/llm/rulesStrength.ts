@@ -2,6 +2,7 @@ import { getPromptTemplate, fillPrompt } from './bedrock-prompts'
 import { llmService } from './index'
 import { rulesStrengthSchema } from './schemas'
 import { forStage } from './stageModels'
+import { keepStartDate } from './startDate'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('rules-strength')
@@ -49,7 +50,7 @@ export async function checkRulesStrength(claimText: string, resolutionRules: str
       verdict: weaker ? 'weaker' : 'ok',
       kind: weaker ? kind : 'none',
       yesTrigger: (parsed.yesTrigger ?? '').trim(),
-      fixedRules: weaker ? (parsed.fixedRules ?? '').trim() : '',
+      fixedRules: weaker ? keepStartDate(resolutionRules, (parsed.fixedRules ?? '').trim()) : '',
     }
   } catch (err) {
     log.warn({ err }, 'rules-strength check failed')
