@@ -15,8 +15,8 @@ import { toLocalDatetimeInput, formatDisplayDate, intlLocale } from '@/lib/utils
 import { MAX_FORECAST_TAGS, normalizeForecastTags } from '@/lib/forecast-tags'
 import { PublishAsDaatanToggle } from '@/components/forecasts/PublishAsDaatanToggle'
 import {
-  expressFlowReducer, initExpressFlow, stepOf, unclearDefinedness, weakerRules, reviewDisplay, publishDisabled,
-  editNeedsDefinednessRecheck, type GeneratedPrediction, type Step,
+  expressFlowReducer, initExpressFlow, stepOf, unclearDefinedness, weakerRules, reviewDisplay, publishBlock,
+  editNeedsDefinednessRecheck, type GeneratedPrediction, type PublishBlock, type Step,
 } from './expressFlow'
 import {
   streamExpressDraft, suggestMarket, recheckClaimDefinedness, logDefinednessOverride, guessChances,
@@ -55,6 +55,12 @@ export function localizedValidationError(
   if (field === 'tags') return t('validationTags', { max: MAX_FORECAST_TAGS })
   const labelKey = VALIDATION_FIELD_LABEL_KEYS[field]
   return labelKey ? t('validationField', { field: t(labelKey) }) : t('validationGeneric')
+}
+
+const PUBLISH_BLOCK_LABEL_KEYS: Record<PublishBlock, string> = {
+  rechecking: 'definednessRechecking',
+  choose: 'definednessChooseFirst',
+  guessing: 'waitForGuess',
 }
 
 export default function ExpressForecastClient({
@@ -262,6 +268,15 @@ export default function ExpressForecastClient({
 
   const definedness = unclearDefinedness(generated)
   const stricterRules = weakerRules(generated)
+  const blockedBy = publishBlock(state)
+
+  // The question sits near the top and Publish at the bottom, so a blocked Publish leads
+  // back to it instead of greying out with no reason in sight (#2584).
+  const choiceRef = useRef<HTMLDivElement>(null)
+  const showChoice = () => {
+    choiceRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    choiceRef.current?.querySelector('button')?.focus({ preventScroll: true })
+  }
 
   useEffect(() => {
     if (!published.current) return
@@ -679,40 +694,42 @@ export default function ExpressForecastClient({
             )}
 
             {!isEditing && (definedness || isRechecking) && (
-              <WarningBanner icon={<AlertCircle className="w-4 h-4" />} title={isRechecking ? t('definednessRechecking') : t('definednessTitle')}>
-                {definedness && !isRechecking && (
-                  <div className="space-y-2">
-                    <p className="text-sm text-text-secondary" dir="auto">{definedness.question}</p>
-                    {!definednessRechecked && (
-                      <>
-                        <div className="flex flex-col gap-2">
-                          {definedness.options.map(option => (
-                            <button
-                              key={option}
-                              type="button"
-                              dir="auto"
-                              onClick={() => handlePickDefinednessOption(option)}
-                              className="text-start text-sm px-3 py-2 rounded-lg border border-cobalt/40 text-text-primary hover:bg-cobalt/10 transition-colors"
-                            >
-                              {option}
-                            </button>
-                          ))}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => dispatch({ type: 'editStarted' })}
-                          className="text-xs text-blue-500 hover:underline"
-                        >
-                          {t('definednessEditMyself')}
-                        </button>
-                      </>
-                    )}
-                    <p className="text-xs text-gray-500">
-                      {definednessRechecked ? t('definednessStillUnclearHint') : definedness.enforced ? t('definednessBlockedHint') : t('definednessAdvisoryHint')}
-                    </p>
-                  </div>
-                )}
-              </WarningBanner>
+              <div ref={choiceRef}>
+                <WarningBanner icon={<AlertCircle className="w-4 h-4" />} title={isRechecking ? t('definednessRechecking') : t('definednessTitle')}>
+                  {definedness && !isRechecking && (
+                    <div className="space-y-2">
+                      <p className="text-sm text-text-secondary" dir="auto">{definedness.question}</p>
+                      {!definednessRechecked && (
+                        <>
+                          <div className="flex flex-col gap-2">
+                            {definedness.options.map(option => (
+                              <button
+                                key={option}
+                                type="button"
+                                dir="auto"
+                                onClick={() => handlePickDefinednessOption(option)}
+                                className="text-start text-sm px-3 py-2 rounded-lg border border-cobalt/40 text-text-primary hover:bg-cobalt/10 focus:outline-hidden focus:ring-2 focus:ring-cobalt transition-colors"
+                              >
+                                {option}
+                              </button>
+                            ))}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => dispatch({ type: 'editStarted' })}
+                            className="text-xs text-blue-500 hover:underline"
+                          >
+                            {t('definednessEditMyself')}
+                          </button>
+                        </>
+                      )}
+                      <p className="text-xs text-gray-500">
+                        {definednessRechecked ? t('definednessStillUnclearHint') : definedness.enforced ? t('definednessBlockedHint') : t('definednessAdvisoryHint')}
+                      </p>
+                    </div>
+                  )}
+                </WarningBanner>
+              </div>
             )}
 
             {!isEditing && generated.ungroundedYears && generated.ungroundedYears.length > 0 && (
@@ -949,9 +966,9 @@ export default function ExpressForecastClient({
 
             {/* AI Probability Suggestion */}
             {!isEditing && (
-              <div className="p-4 bg-purple-900/20 border border-purple-100 rounded-2xl">
+              <div className="p-4 bg-purple-900/20 border border-purple-500/30 rounded-2xl">
                 <div className="flex items-center justify-between mb-2">
-                  <h3 className="text-sm font-bold text-purple-900 flex items-center gap-2">
+                  <h3 className="text-sm font-bold text-purple-300 flex items-center gap-2">
                     <Sparkles className="w-4 h-4" />
                     {t('aiProbabilityGuess')}
                   </h3>
@@ -970,16 +987,16 @@ export default function ExpressForecastClient({
                 {generated.probabilitySuggestion != null ? (
                   <div className="space-y-2">
                     <div className="flex items-center gap-3">
-                      <div className="text-3xl font-black text-purple-600">
+                      <div className="text-3xl font-black text-purple-300">
                         {generated.probabilitySuggestion}%
                       </div>
-                      <div className="text-sm text-purple-800 leading-tight">
+                      <div className="text-sm text-text-secondary leading-tight">
                         {generated.probabilityReasoning}
                       </div>
                     </div>
                     <button
                       onClick={handleGuessChances}
-                      className="text-[10px] uppercase tracking-wider font-bold text-purple-400 hover:text-purple-600 transition-colors"
+                      className="text-[10px] uppercase tracking-wider font-bold text-purple-400 hover:text-purple-300 transition-colors"
                     >
                       {t('recalculate')}
                     </button>
@@ -993,13 +1010,13 @@ export default function ExpressForecastClient({
                      drafter needs. */
                   generated.probabilityReasoning ? (
                     <div className="space-y-1" data-testid="guess-abstained">
-                      <p className="text-xs font-semibold text-purple-800">{t('guessAbstainTitle')}</p>
-                      <p className="text-xs text-purple-600/70" dir="auto">
+                      <p className="text-xs font-semibold text-purple-300">{t('guessAbstainTitle')}</p>
+                      <p className="text-xs text-text-secondary" dir="auto">
                         {t('guessAbstainMissing')} {generated.probabilityReasoning}
                       </p>
                     </div>
                   ) : (
-                    <p className="text-xs text-purple-600/70">{t('probabilityHint')}</p>
+                    <p className="text-xs text-text-secondary">{t('probabilityHint')}</p>
                   )
                 )}
               </div>
@@ -1123,17 +1140,17 @@ export default function ExpressForecastClient({
               ) : (
                 <>
                   <Button
-                    onClick={handleCreatePrediction}
+                    onClick={blockedBy === 'choose' ? showChoice : handleCreatePrediction}
                     loading={isPublishing}
-                    disabled={publishDisabled(state)}
+                    disabled={blockedBy === 'rechecking' || blockedBy === 'guessing'}
                     fullWidth
                     size="xl"
-                    leftIcon={<Sparkles className="w-5 h-5" />}
+                    leftIcon={blockedBy === 'choose' ? <AlertCircle className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}
                   >
                     {isPublishing
                       ? t('publishingProgress')
-                      : isGuessing
-                        ? t('waitForGuess')
+                      : blockedBy
+                        ? t(PUBLISH_BLOCK_LABEL_KEYS[blockedBy])
                         : definedness && definednessRechecked ? t('definednessPublishAnyway') : t('confirmPublish')}
                   </Button>
                   <Button

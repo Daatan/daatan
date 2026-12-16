@@ -1056,7 +1056,7 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     fireEvent.change(input(), { target: { value: text } })
     await act(async () => { fireEvent.click(screen.getByText('Generate Forecast')) })
   }
-  const publishButton = () => screen.getByText(/Confirm & Publish|Publish anyway|Waiting for the probability guess/).closest('button')!
+  const publishButton = () => screen.getByText(/Confirm & Publish|Publish anyway|Waiting for the probability guess|Choose a version first/).closest('button')!
 
   describe('error step', () => {
     it('no articles: shows the search hints and a skip-sources retry; Try again keeps the input', async () => {
@@ -1405,7 +1405,15 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       await generate()
       await screen.findByText(unclear.question)
       expect(screen.getByText(ef.definednessBlockedHint)).toBeInTheDocument()
-      expect(publishButton()).toBeDisabled()
+
+      // #2584: the button says what is missing and leads to it; it does not publish.
+      const scrolled = vi.spyOn(Element.prototype, 'scrollIntoView').mockImplementation(() => {})
+      expect(publishButton()).toHaveTextContent(ef.definednessChooseFirst)
+      await act(async () => { fireEvent.click(publishButton()) })
+      expect(scrolled).toHaveBeenCalledTimes(1)
+      expect(screen.getByText(unclear.options[0])).toHaveFocus()
+      expect(callsTo(fetchSpy, '/api/forecasts')).toHaveLength(0)
+      expect(callsTo(fetchSpy, DEFINEDNESS)).toHaveLength(0)
 
       await act(async () => { fireEvent.click(screen.getByText(unclear.options[0])) })
       expect(await screen.findByText(ef.definednessStillUnclearHint)).toBeInTheDocument()
@@ -1437,8 +1445,10 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Bitcoin closes a day above $100k' } })
       await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
 
-      expect(screen.getByText(ef.definednessRechecking)).toBeInTheDocument()
-      expect(publishButton()).toBeDisabled()
+      // The banner and the button both say the edit is being checked.
+      const rechecking = screen.getAllByText(ef.definednessRechecking)
+      expect(rechecking).toHaveLength(2)
+      expect(rechecking[1].closest('button')).toBeDisabled()
       expect(bodyOf(callsTo(fetchSpy, DEFINEDNESS)[0])).toEqual({
         kind: 'recheck', userInput: 'Bitcoin will hit 100k',
         claimText: 'Bitcoin closes a day above $100k', resolutionRules: draft.resolutionRules,
@@ -1471,7 +1481,7 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       await act(async () => { fireEvent.click(screen.getByText(ef.definednessEditMyself)) })
       fireEvent.change(screen.getByLabelText('Claim text'), { target: { value: 'Bitcoin closes a day above $100k' } })
       await act(async () => { fireEvent.click(screen.getByText(ef.saveChanges)) })
-      expect(screen.getByText(ef.definednessRechecking)).toBeInTheDocument()
+      expect(screen.getAllByText(ef.definednessRechecking)).not.toHaveLength(0)
 
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: /^edit$/i })) })
       fireEvent.change(screen.getByLabelText('Context'), { target: { value: 'More context' } })
@@ -1494,7 +1504,7 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
       await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
       expect(await screen.findByText(unclear.options[1])).toBeInTheDocument()
       expect(screen.getByText(ef.definednessBlockedHint)).toBeInTheDocument()
-      expect(publishButton()).toBeDisabled()
+      expect(publishButton()).toHaveTextContent(ef.definednessChooseFirst)
     })
   })
 
