@@ -267,6 +267,13 @@ The app then dedupes by `canonicalKey`, so `www.` and tracking-param variants in
 
 ---
 
+### `GET /api/forecasts/[id]/outlet-articles?outlet=<host>`
+Every article of one outlet in the forecast page's sources panel, for "Show all" in its card (daatan#2453). The page itself carries at most 10 per outlet. `[id]` is the forecast id or slug, `outlet` the host without `www.` (`ynet.co.il`); without it the answer is a 400. Same visibility as the forecast page: a forecast the caller can't see is a 404, and its articles are not read.
+
+**Response** — `{ articles: PanelSource[] }` (`src/lib/panel-sources.ts`), the most decisive first, voting articles only. An unknown outlet gives an empty list.
+
+---
+
 ### `POST /api/forecasts/[id]/context` — Auth
 Refresh the AI context for a forecast: fetches web articles for the claim, asks an LLM to summarise them, computes an "AI %" probability, and appends a new snapshot to the context timeline. Author-only and rate-limited to once per 24h per forecast. Same visibility as `GET /api/forecasts/[id]`.
 

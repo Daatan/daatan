@@ -9,7 +9,7 @@ import { getRealCreator } from '@/lib/services/daatan-author'
 import { latestProbabilityUpdateISO } from '@/lib/forecast-seo-schema'
 import type { Snapshot as ContextSnapshot } from '@/components/forecasts/ContextTimeline'
 import { slimContextSnapshots } from '@/lib/slim-context-snapshots'
-import { toPanelSources } from '@/lib/panel-sources'
+import { buildSourcesPanel, toPanelSources } from '@/lib/panel-sources'
 import { loadForecastView } from '@/lib/services/forecast-view'
 
 /*
@@ -116,14 +116,14 @@ export async function loadForecastDetailProps(
   const [
     initialComments,
     initialContextSnapshots,
-    initialContributingSources,
+    initialSourcesPanel,
     probabilityHistory,
     aiPanelSeries,
     usableEvidenceCount,
   ] = await Promise.all([
     getInitialComments(prediction.id),
     getInitialContextSnapshots(prediction.id),
-    getForecastVoters(prediction.id).then(toPanelSources),
+    getForecastVoters(prediction.id).then((voters) => buildSourcesPanel(toPanelSources(voters))),
     getProbabilityHistory(prediction.id),
     showAiPanel ? getPanelSeries(prediction.id) : Promise.resolve([]),
     // daatan#1475: how many pool rows the aggregate could use right now. Zero means the
@@ -144,7 +144,7 @@ export async function loadForecastDetailProps(
   return {
     initialComments,
     initialContextSnapshots,
-    initialContributingSources,
+    initialSourcesPanel,
     initialProbabilityHistory,
     // Latest probability-update timestamp (daatan#1295): the page copy's "as of" date and
     // the FAQPage dateModified.
