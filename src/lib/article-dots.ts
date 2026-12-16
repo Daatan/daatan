@@ -16,10 +16,11 @@ import { getSide, stanceProbYes, type Side } from '@/lib/source-vote'
  */
 
 /**
- * Most dots one response carries. The biggest prod pool held 1,646 articles (2026-11-24); past
- * this the query keeps the most certain ones — the biggest dots — and the view says so.
+ * Most dots one response carries: a safety limit, not a design one — the chart should show every
+ * article. The biggest prod pool held 2,943 (2026-12-16) and grows by about 70 a day. Past the
+ * limit the query keeps the most certain ones — the biggest dots — and the view says so.
  */
-export const MAX_ARTICLE_DOTS = 2000
+export const MAX_ARTICLE_DOTS = 10_000
 
 /** One `sources[]` entry of the latest snapshot's pool, with its first-seen time. */
 export type ArticleDotRow = {
