@@ -48,7 +48,7 @@ DAaTAn is a reputation-based product that enables testing understanding and fore
 | Database | PostgreSQL 16 + Prisma 7.x |
 | Auth | Auth.js v5 / NextAuth (Google OAuth + email/password; OIDC for self-host) |
 | Hosting | Google Compute Engine VMs (`europe-west3-a`): production since 2026-12-07, staging since 2026-12-04; AWS EC2 (eu-central-1) before |
-| Storage | AWS S3 (avatars) |
+| Storage | Avatars on a local Docker volume on the VM (`STORAGE_DRIVER=local`, #2555; the driver can also be `s3` or `minio`) |
 | LLM | Gemini via Vertex AI (primary) → OpenRouter → Ollama; OpenRouter also serves the bots. The four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) |
 | Forecast Oracul | TruthMachine Oracul API (`oracle.daatan.com`) — calibrated multi-source probability estimates |
 | Prompts | In git: `src/lib/llm/bedrock-prompts.ts` + `prompts/*.txt`, pinned by `prompts/prompt_versions.lock.json` |

@@ -97,6 +97,7 @@ Other express-flow behaviour:
 - Enter a short, testable forecast statement (`claim_text`)
 - Optionally add details/conditions (`details_text`)
 - Add up to 5 tags (auto-suggested; the old free-text "domain" is deprecated — `Prediction` has no domain column)
+  - At creation (the form and both bot paths) a forecast whose text has Israeli context and election, coalition or government-formation wording gets the canonical `Israeli Elections 2026` tag in place of the generic `Elections` one, whatever the model suggested (`withIsraeliElectionsTag` in `src/lib/forecast-tags.ts`, #2474)
 
 ### System Storage (Minimum)
 ```
@@ -236,7 +237,7 @@ Resolution starts when:
 1. `resolve_by_datetime` arrives (the `transition-expired-predictions` cron, every 15 min, moves `active` → `pending`). A date-only deadline (stored as 23:59 UTC) ends at **midnight in Israel** at the end of that date, 2–3 h before the stamp; any other stamp is an exact time (`deadlineEndsAt` in `src/lib/utils/date.ts`, daatan#2030), **OR**
 2. An earlier authoritative source enables resolution
 
-An edit that moves a `pending` forecast's deadline to one that has not ended puts it back to `active` (daatan#2262, `reopensOnNewDeadline` in `src/lib/services/forecast.ts`): staking reopens and it leaves Awaiting Resolution. A retro simulation stays as it is.
+An edit that moves a `pending` forecast's deadline to one that has not ended puts it back to `active` (daatan#2262, `reopensOnNewDeadline` in `src/lib/services/forecast.ts`): staking reopens and it leaves Awaiting Resolution. Since #2535 this happens only when the stored deadline had already ended: a forecast that is `pending` before its deadline was closed for stakes by an admin (daatan#2534) and stays closed through any edit. A retro simulation stays as it is.
 
 ---
 

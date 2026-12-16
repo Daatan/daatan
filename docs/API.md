@@ -935,7 +935,9 @@ still overrides it). It escalates only when the cheap and expensive readings dis
 new evidence the normal ingestion path already self-heals from. Detector 2 is pure SQL, no
 model calls: flags a same-source stance drift ≥25pp between an older and a newer article on
 the same forecast. Capped at 10 re-extractions per run (`MAX_REEXTRACTIONS_PER_RUN`), run
-concurrently via `Promise.all`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401
+concurrently via `Promise.all`. Each second-opinion call waits up to 100 s for the Oracul
+(`SECOND_OPINION_TIMEOUT_MS`, #2552): the stronger model is slower than the extractor, and
+since the calls run at once the route stays under nginx's 120 s `proxy_read_timeout`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401
 otherwise; 500 if the check itself fails. `?dryRun=true` computes the report without
 posting to Telegram or touching the dedup ledger. Returns
 `{ ok, dryRun, articlesChecked, suppressed, secondOpinionFailures, issues[] }` —

@@ -232,11 +232,11 @@ promoted to the copy that was actually serving.
 
 ## Parameter Storage Reference
 
-All runtime configuration lives in one of three places:
+All runtime configuration lives in one of two places, the environment (1) and the database (3). SSM (2) is no longer read.
 
 ### 1. Environment Variables (`.env` / Docker secrets / GitHub Actions secrets)
 
-Sensitive credentials and infrastructure endpoints. Not stored in the DB or SSM, except `OPENROUTER_API_KEY` as noted.
+Sensitive credentials and infrastructure endpoints. Not stored in the DB, except `OPENROUTER_API_KEY` as noted; the app reads no secret from SSM since #2519.
 
 | Variable | Where set | Purpose |
 |----------|-----------|---------|
@@ -245,18 +245,18 @@ Sensitive credentials and infrastructure endpoints. Not stored in the DB or SSM,
 | `NEXTAUTH_URL` | `.env` / Docker | Public app URL |
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | `.env` / Docker | Google OAuth |
 | `GOOGLE_VERTEX_PROJECT_ID` / `_CLIENT_EMAIL` / `_PRIVATE_KEY` | `.env` / Docker | Primary LLM (Gemini via Vertex AI) |
-| `OPENROUTER_API_KEY` | `.env` / Docker, or SSM `/daatan/{env}/secrets/` | OpenRouter. The main LLM chain resolves it admin setting → SSM → env (`getOpenRouterKey()`); `createBotLLMService` reads only `process.env.OPENROUTER_API_KEY` |
+| `OPENROUTER_API_KEY` | `.env` / Docker, or the admin setting | OpenRouter. The main LLM chain resolves it admin setting → env (`getOpenRouterKey()`; the SSM step was dropped in #2519); `createBotLLMService` reads only `process.env.OPENROUTER_API_KEY` |
 | `OLLAMA_BASE_URL` | `.env` / Docker | Fallback LLM |
 | `BOT_RUNNER_SECRET` | `.env` / Docker + GitHub Actions | Shared secret for `/api/bots/run` (`x-bot-runner-secret`); also the `x-cron-secret` every `/api/cron/*` workflow sends |
 | `TELEGRAM_BOT_TOKEN` | `.env` / Docker | Telegram deployment notifications |
 | `TELEGRAM_CHAT_ID` | `.env` / Docker | Telegram target channel |
-| `AWS_REGION` | `.env` / Docker | AWS region (used for Bedrock + SSM) |
+| `AWS_REGION` | `.env` / Docker | AWS region for the `s3` storage driver and the AI panel's `bedrock` route (`src/lib/services/storage.ts`, `src/lib/llm/panel/client.ts`) |
 | `STAGING_URL` | GitHub Actions secrets | URL passed to bots cron workflow |
 
-### 2. AWS SSM Parameter Store (`/daatan/{env}/secrets/...`)
+### 2. AWS SSM Parameter Store (`/daatan/{env}/secrets/...`) — no longer read
 
-App secrets, as SecureStrings, rotatable without a redeploy — see
-[SECRETS.md](SECRETS.md). The bot lane reads no *non*-secret config from SSM: the prompt
+The app read a few secrets from here, as SecureStrings, until #2519 (Daatan/platform#108); it
+now reads secrets from the environment only — see [SECRETS.md](SECRETS.md). The bot lane reads no *non*-secret config from SSM: the prompt
 ARNs under `/daatan/{env}/prompts/` were the only entries, and #1674 deleted them.
 
 To list what is there:

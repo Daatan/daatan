@@ -37,7 +37,7 @@
 | Containerization | Docker | Latest |
 | Reverse Proxy | Nginx | Alpine |
 | SSL | Let's Encrypt (Certbot) | Latest |
-| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07; AWS (Route 53 DNS, S3, ECR) | - |
+| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07, Cloud DNS since 2026-12-14; AWS (S3, ECR; the Route 53 zone is kept unchanged for an NS rollback until at least 2026-12-21) | - |
 | IaC | Terraform | 1.x |
 | CI/CD | GitHub Actions | - |
 | AI Integration | Gemini `gemini-2.5-flash` via Vertex AI (primary; Developer-API key leg for self-host) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) | - |
@@ -67,7 +67,7 @@ Production and staging run on **two independent boxes**, both GCE VMs in `europe
 └───────────────────────────┬─────────────────────────────────────┘
                             ▼
 ┌─────────────────────────────────────────────────────────────────┐
-│                       AWS Route 53 (DNS)                        │
+│               Google Cloud DNS (since 2026-12-14)               │
 │  daatan.com          (A)  → 35.198.68.225  (GCE prod VM)        │
 │  api.daatan.com      (A)  → 35.198.68.225  (GCE prod VM)        │
 │  staging.daatan.com  (A)  → 34.89.144.157  (GCE staging VM)     │
@@ -105,7 +105,7 @@ Production and staging run on **two independent boxes**, both GCE VMs in `europe
 ### Request Flow
 
 1. User requests `https://daatan.com` (or `https://staging.daatan.com`).
-2. Route 53 resolves to the corresponding GCE VM's static address.
+2. Cloud DNS (platform `gcp/dns.tf`, authoritative since the 2026-12-14 name-server switch, Daatan/platform#75; Route 53 before) resolves to the corresponding GCE VM's static address.
 3. Nginx on that instance terminates TLS (Let's Encrypt) and routes to the app container.
 4. Next.js processes the request; Prisma talks to the local Postgres container.
 5. When a route needs a calibrated probability (e.g. `POST /api/forecasts/[id]/context`), the app calls `${ORACLE_URL}/forecast` with the shared `x-api-key`, and falls back to the LLM chain on any failure or `placeholder` response.
@@ -122,7 +122,7 @@ Production and staging run on **two independent boxes**, both GCE VMs in `europe
 | `daatan-app-next` | `daatan-app:next-latest` (staging host) | 3000 (internal) | NEXT testbed (`next.daatan.com`), staging DB |
 | `daatan-postgres` | `pgvector/pgvector:pg16` (prod host) | 5432 (internal) | Production PostgreSQL (DB: `daatan`) |
 | `daatan-postgres-staging` | `pgvector/pgvector:pg16` (staging host) | 5432 (internal) | Staging PostgreSQL (DB: `daatan_staging`) |
-| `daatan-certbot` | `certbot/dns-route53` (prod) / `certbot/certbot` (staging) | - | SSL certificate renewal |
+| `daatan-certbot` | `certbot/certbot` (prod and staging, HTTP-01; the AWS prod box used `certbot/dns-route53`) | - | SSL certificate renewal |
 
 ### Volumes
 
@@ -191,7 +191,7 @@ src/
 │   │   ├── news-indexer/       # news-indexer integration (active-forecasts, context push)
 │   │   ├── notifications/      # Notification endpoints
 │   │   ├── profile/            # User profile update
-│   │   │   └── avatar/         # Avatar upload → S3
+│   │   │   └── avatar/         # Avatar upload → local volume on the VM (#2555)
 │   │   ├── push/               # Browser push subscription management
 │   │   ├── ai/                 # AI-powered endpoints
 │   │   ├── cron/               # Cron job endpoints hit by scheduled workflows
@@ -241,7 +241,6 @@ src/
 │   │   ├── providers/          # Provider implementations
 │   │   │   ├── vertex.ts       # Gemini via Vertex AI (primary, #1472)
 │   │   │   ├── gemini.ts       # Gemini Developer API (key-based; self-host)
-│   │   │   ├── oracle.ts       # Oracul /llm — Bedrock / Amazon Nova fallback
 │   │   │   ├── ollama.ts       # Ollama (self-hosted fallback)
 │   │   │   └── openrouter.ts   # OpenRouter (fallback + bots)
 │   │   ├── registry.ts         # Model registry: every model, chain leg, stage param and panel member (#2287)
@@ -286,7 +285,7 @@ terraform/
 ├── vpc.tf                      # VPC, subnets, routing
 ├── security_groups.tf          # Firewall rules
 ├── route53.tf                  # DNS records
-├── s3.tf                       # Backup + upload buckets, EC2 role/profile
+├── s3.tf                       # Backup buckets (the uploads buckets went in #2508), EC2 role/profile
 ├── state.tf                    # S3 backend + DynamoDB state locking config
 ├── iam_ssm.tf                  # SSM access
 ├── iam_ecr.tf / ecr.tf         # ECR repository, lifecycle policy, EC2 pull access
@@ -402,8 +401,8 @@ tests/
 | Component | Provider/Service | Purpose |
 |-----------|------------------|---------|
 | Domain Registrar | Namecheap | Owns `daatan.com` |
-| DNS Management | Route 53 | Hosted zone |
-| Nameservers | AWS | 4 NS records delegated from Namecheap |
+| DNS Management | Google Cloud DNS (platform `gcp/dns.tf`) since 2026-12-14 | Authoritative zone. The Route 53 hosted zone (`terraform/route53.tf`) is kept unchanged for an NS rollback until at least 2026-12-21; a change made only there is not seen |
+| Nameservers | Google Cloud DNS | Delegated from Namecheap since the 2026-12-14 name-server switch (Daatan/platform#75); AWS Route 53 before |
 
 ### Security Group Rules
 
@@ -486,7 +485,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, backup freshness. Disk, CPU and memory are checked on the production VM by its `daatan-disk-check` / `daatan-health-check` timers (`docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
 | `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
-| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger on the GCE VM is `daatan-market-sync.timer` (:47; a person turns it on, `docs/GCP_MIGRATION.md`); the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) is `DISABLED` since the 2026-12-07 cutover; this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
+| `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger on the GCE VM is `daatan-market-sync.timer` (:47; a person turns it on, `docs/GCP_MIGRATION.md`); the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) was disabled at the 2026-12-07 cutover and deleted with the box on 2026-12-15 (#2566); this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
 | `news-indexer-watchdog.yml` | every 2 h :17 | news-indexer disk + pipeline health via its `/stats` |
 | `backfill-embeddings.yml` | 02:23 daily (starts 6–10 h late) | `/api/cron/backfill-embeddings` |
 | `backup.yml` | manual (`workflow_dispatch`) | Checks that the newest backup in GCS is under 13 h old and takes none (the production VM's timers do, daatan#2466). See `docs/DEPLOYMENT.md` "DB backups" |

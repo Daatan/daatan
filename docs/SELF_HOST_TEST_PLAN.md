@@ -109,7 +109,7 @@ Checklist:
 ## Layer 5 — SaaS non-regression
 
 - Layer 0 pins the unit-level invariants.
-- The existing `deploy.yml` auto-deploys **staging** on every merge to `main`; smoke `https://staging.daatan.com` after a self-host PR merges (Google login works, `/api/health` green, an avatar upload round-trips to S3).
+- The existing `deploy.yml` auto-deploys **staging** on every merge to `main`; smoke `https://staging.daatan.com` after a self-host PR merges (Google login works, `/api/health` green, an avatar upload round-trips through the local volume, #2555).
 - Production ships only on a `v*` tag (unchanged).
 
 **Pass criteria:** staging behaves exactly as before each self-host merge.
