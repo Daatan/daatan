@@ -893,8 +893,7 @@ const LIGHT_SNAPSHOT_SELECT = {
 
 /**
  * The head's `oracle_snapshot`s by id: the newest row's whole, every other row's without
- * `sources` — the only rows whose pool a reader shows is the newest (`slimContextSnapshots`,
- * `slimTimelineRows`). A row written since the last daily strip (daatan#2434) still carries
+ * `sources` — the only rows whose pool a reader shows is the newest (`slimTimelineRows`). A row written since the last daily strip (daatan#2434) still carries
  * its full pool, ~10 MB on the busiest forecasts, so returning the head whole shipped
  * ~130 MB to the app per render (daatan#2453). Postgres still detoasts each blob to drop
  * the key, but no longer serializes or sends it.
@@ -964,6 +963,47 @@ export async function getContextTimeline(idOrSlug: string) {
   })
   if (!prediction) return prediction
   return { ...prediction, contextSnapshots: await loadTimelineSnapshots(prediction.id) }
+}
+
+/**
+ * What the forecast page itself carries of the timeline: the newest update whole, and how many
+ * came before it. Those load when the reader opens them (`getPreviousUpdates`, daatan#2453).
+ */
+export async function getLatestUpdate(predictionId: string) {
+  const where = { predictionId, ...NOT_CLOCK }
+  const [latest, total] = await Promise.all([
+    prisma.contextSnapshot.findFirst({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      select: { ...LIGHT_SNAPSHOT_SELECT, sources: true, oracleSnapshot: true },
+    }),
+    prisma.contextSnapshot.count({ where }),
+  ])
+  return { latest, previousCount: Math.max(0, total - 1) }
+}
+
+/**
+ * The updates before `beforeId`, newest first, as lines of "previous updates". Keyed on the
+ * update the reader's page shows, so one written since doesn't shift the list. As in the full
+ * timeline, only the most recent rows carry the articles they cite.
+ */
+export async function getPreviousUpdates(predictionId: string, beforeId: string) {
+  const page = {
+    where: { predictionId, ...NOT_CLOCK },
+    orderBy: [{ createdAt: 'desc' as const }, { id: 'desc' as const }],
+    cursor: { id: beforeId },
+    skip: 1,
+  }
+  const [rows, cited] = await Promise.all([
+    prisma.contextSnapshot.findMany({ ...page, select: { id: true, createdAt: true, summary: true } }),
+    prisma.contextSnapshot.findMany({
+      ...page,
+      take: CONTEXT_TIMELINE_HEAVY_LIMIT - 1,
+      select: { id: true, sources: true },
+    }),
+  ])
+  const sources = new Map(cited.map((row) => [row.id, row.sources]))
+  return rows.map((row) => ({ ...row, sources: sources.get(row.id) ?? [] }))
 }
 
 /** Fetch prediction with newsAnchor for the POST context-update endpoint. */

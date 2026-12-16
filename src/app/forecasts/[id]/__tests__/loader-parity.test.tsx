@@ -20,7 +20,7 @@ const m = vi.hoisted(() => ({
   getUserCommitment: vi.fn(),
   getCachedPredictionTranslation: vi.fn(),
   listComments: vi.fn(),
-  getContextTimeline: vi.fn(),
+  getLatestUpdate: vi.fn(),
   getProbabilityHistory: vi.fn(),
   getPanelSeries: vi.fn(),
   getForecastVoters: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock('@/lib/services/translation', () => ({
 }))
 vi.mock('@/lib/services/comment', () => ({ listComments: m.listComments }))
 vi.mock('@/lib/services/context', () => ({
-  getContextTimeline: m.getContextTimeline,
+  getLatestUpdate: m.getLatestUpdate,
   getProbabilityHistory: m.getProbabilityHistory,
 }))
 vi.mock('@/lib/services/ai-panel-read', () => ({ getPanelSeries: m.getPanelSeries }))
@@ -207,7 +207,7 @@ beforeEach(() => {
   m.getUserCommitment.mockResolvedValue(null)
   m.getCachedPredictionTranslation.mockResolvedValue({})
   m.listComments.mockResolvedValue({ comments: [] })
-  m.getContextTimeline.mockResolvedValue(null)
+  m.getLatestUpdate.mockResolvedValue({ latest: null, previousCount: 0 })
   m.getProbabilityHistory.mockResolvedValue([])
   m.getPanelSeries.mockResolvedValue([])
   m.getForecastVoters.mockResolvedValue([])

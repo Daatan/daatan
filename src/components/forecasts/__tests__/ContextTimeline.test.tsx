@@ -206,6 +206,72 @@ describe('ContextTimeline', () => {
     expect(screen.getByText('Older update')).toBeInTheDocument()
   })
 
+  describe('previous updates the page did not carry (daatan#2453)', () => {
+    const newest = { id: 's3', summary: '', sources: [], createdAt: '2026-02-20T10:00:00Z' }
+    const older = [
+      { id: 's2', summary: 'Older update', sources: [], createdAt: '2026-02-19T10:00:00Z' },
+      { id: 's1', summary: 'Oldest update', sources: [], createdAt: '2026-02-18T10:00:00Z' },
+    ]
+    const renderPage = (canAnalyze = false) =>
+      renderWithIntl(
+        <ContextTimeline predictionId="p1" initialContext="Latest" initialSnapshots={[newest]} previousCount={2} canAnalyze={canAnalyze} commitmentsOpen={false} />,
+      )
+    const toggle = () => fireEvent.click(screen.getByText('2 previous updates'))
+    const previousCalls = () => mockFetch.mock.calls.filter(([url]) => String(url).includes('/context/previous'))
+
+    it('names their number without asking for them', () => {
+      renderPage()
+      expect(screen.getByText('2 previous updates')).toBeInTheDocument()
+      expect(previousCalls()).toHaveLength(0)
+    })
+
+    it('loads them when the list is opened, and only once', async () => {
+      mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ snapshots: older }) })
+      renderPage()
+      toggle()
+      expect(screen.getByRole('status')).toHaveTextContent(enMessages.common.loading)
+      expect(await screen.findByText('Older update')).toBeInTheDocument()
+      expect(screen.getByText('Oldest update')).toBeInTheDocument()
+      expect(screen.queryByRole('status')).toBeNull()
+      toggle()
+      expect(screen.queryByText('Older update')).toBeNull()
+      toggle()
+      expect(screen.getByText('Older update')).toBeInTheDocument()
+      expect(previousCalls()).toEqual([['/api/forecasts/p1/context/previous?before=s3']])
+    })
+
+    it('says so when the request fails, and tries again on the next opening', async () => {
+      mockFetch.mockResolvedValue({ ok: false, status: 500 })
+      renderPage()
+      toggle()
+      expect(await screen.findByRole('alert')).toHaveTextContent(enMessages.common.error)
+      mockFetch.mockResolvedValue({ ok: true, json: () => Promise.resolve({ snapshots: older }) })
+      toggle()
+      toggle()
+      expect(await screen.findByText('Older update')).toBeInTheDocument()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('does not put the old list over the timeline of an analyze run that finished first', async () => {
+      let answer: (v: unknown) => void = () => {}
+      const timeline = [{ ...newest, id: 's4' }, newest, ...older]
+      mockFetch.mockImplementation((url: string, init?: { method?: string }) => {
+        if (url.includes('/context/previous')) return new Promise((resolve) => { answer = resolve })
+        if (init?.method !== 'POST') return Promise.resolve({ ok: false })
+        const body = new TextEncoder().encode(`data: ${JSON.stringify({ type: 'done', timeline })}\n\n`)
+        const read = vi.fn().mockResolvedValueOnce({ done: false, value: body }).mockResolvedValue({ done: true })
+        return Promise.resolve({ ok: true, body: { getReader: () => ({ read }) } })
+      })
+      renderPage(true)
+      toggle()
+      fireEvent.click(screen.getByText(enMessages.context.analyze))
+      expect(await screen.findByText('3 previous updates')).toBeInTheDocument()
+      await act(async () => answer({ ok: true, json: () => Promise.resolve({ snapshots: older }) }))
+      expect(screen.getByText('3 previous updates')).toBeInTheDocument()
+      expect(screen.getAllByText(/Old(er|est) update/)).toHaveLength(2)
+    })
+  })
+
   it("links a previous update's source chip to the source page, and its icon to the article (#2298)", async () => {
     mockFetch.mockResolvedValue({
       ok: true,

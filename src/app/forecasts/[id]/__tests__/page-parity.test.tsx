@@ -13,7 +13,7 @@ const m = vi.hoisted(() => ({
   findUniqueUser: vi.fn(),
   auth: vi.fn(),
   listComments: vi.fn(),
-  getContextTimeline: vi.fn(),
+  getLatestUpdate: vi.fn(),
   getProbabilityHistory: vi.fn(),
   getPanelSeries: vi.fn(),
   getForecastVoters: vi.fn(),
@@ -37,7 +37,7 @@ vi.mock('@/lib/prisma', () => ({
 vi.mock('@/auth', () => ({ auth: m.auth }))
 vi.mock('@/lib/services/comment', () => ({ listComments: m.listComments }))
 vi.mock('@/lib/services/context', () => ({
-  getContextTimeline: m.getContextTimeline,
+  getLatestUpdate: m.getLatestUpdate,
   getProbabilityHistory: m.getProbabilityHistory,
 }))
 vi.mock('@/lib/services/ai-panel-read', () => ({ getPanelSeries: m.getPanelSeries }))
@@ -118,8 +118,8 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
     m.findFirst.mockResolvedValue(row())
     m.auth.mockResolvedValue(null)
     m.listComments.mockResolvedValue({ comments: [] })
-    m.getContextTimeline.mockResolvedValue({
-      contextSnapshots: [{
+    m.getLatestUpdate.mockResolvedValue({
+      latest: {
         id: 's1',
         summary: '',
         sources: [],
@@ -128,7 +128,8 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
         externalReasoning: 'TruthMachine Oracle',
         oracleSnapshot: null,
         insufficientData: true,
-      }],
+      },
+      previousCount: 7,
     })
     m.getProbabilityHistory.mockResolvedValue([])
     m.getPanelSeries.mockResolvedValue([])
@@ -175,6 +176,7 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
     const props = clientProps(await LocalePage({ params: Promise.resolve({ locale: 'he', id: SLUG }) }))!
     expect((props.initialContextSnapshots as { insufficientData?: boolean }[])[0].insufficientData).toBe(true)
     expect(props.usableEvidenceCount).toBe(4)
+    expect(props.previousUpdatesCount).toBe(7)
     expect(props.initialSourcesPanel).toMatchObject({
       total: 1,
       outlets: [{ domain: 'oracul.example', articles: [{ url: 'https://oracul.example/a', origin: 'oracle', stance: 0.4 }] }],
