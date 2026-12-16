@@ -15,6 +15,7 @@ import { checkContent } from '../services/moderation'
 import { callGeminiTranslate, localizeForecastForAuthor, type LocalizedForecast } from '../services/translation'
 import { getProviderForUrl, resolveMarketByUrl, getLatestMarketPrice, PROVIDER_LABEL } from '../services/external-markets'
 import { findClaimTextDeadlineMismatch } from '../utils/extractDatesFromText'
+import { findAssumedYear, type AssumedYear } from '../utils/assumedYear'
 import { lookupGroundedEventDate, type GroundedDateLookup, type UnavailableReason } from './groundedDateLookup'
 import { checkGroundedDateRelease, keepsDate, needsReleaseCheck, type DroppedRelease } from './groundedDateRelease'
 import { ensureRulesDirection, type RulesDirectionOutcome } from './rulesDirection'
@@ -180,6 +181,9 @@ export interface ExpressPredictionResult {
   // or null when the claim has no explicit date phrase or it agrees with
   // resolveByDatetime.
   claimDeadlineMismatch: string | null
+  // #2586: set when the author named a month and no year, so the year in resolveByDatetime
+  // is ours. The review screen says so and offers the other year, which re-drafts.
+  assumedYear: AssumedYear | null
   // #1813: whether the resolution rules resolve YES when the claim is true. Inverted
   // rules are rewritten before the author sees them; `direction: 'inverted'` means the
   // rewrite failed and the review screen warns. Null for MULTIPLE_CHOICE.
@@ -731,6 +735,7 @@ async function runExpressPrediction(
       market: null,
       ungroundedYears,
       claimDeadlineMismatch: claimDeadlineMismatch ? claimDeadlineMismatch.toISOString() : null,
+      assumedYear: findAssumedYear(userInput, prediction.resolveByDatetime, now),
       rulesDirection,
       rulesStrength,
       definedness,
@@ -1073,6 +1078,7 @@ URL: ${article.url}
       { datesFromSearch: datesFromSearch(prediction, draftSearch) },
     ),
     claimDeadlineMismatch: claimDeadlineMismatch ? claimDeadlineMismatch.toISOString() : null,
+    assumedYear: findAssumedYear(userInput, prediction.resolveByDatetime, now),
     rulesDirection,
     rulesStrength,
     definedness,

@@ -259,6 +259,18 @@ export default function ExpressForecastClient({
     void handleGenerate({ input: option, skipSources })
   }
 
+  // #2586: spelled out in the input and re-drafted, so the claim, rules and date move together.
+  const otherYear = generated?.assumedYear
+    ? new Date(Date.UTC(generated.assumedYear.otherYear, generated.assumedYear.month, 1))
+        .toLocaleDateString(intlLocale(locale), { month: 'long', year: 'numeric', timeZone: 'UTC' })
+    : null
+  const handleTakeOtherYear = () => {
+    const input = `${userInput} (${otherYear})`
+    handleUserInputChange(input)
+    dispatch({ type: 'definednessRecheckReset' })
+    void handleGenerate({ input, skipSources })
+  }
+
   const recheckDefinedness = async (draft: GeneratedPrediction) => {
     dispatch({ type: 'recheckStarted' })
     const result = await recheckClaimDefinedness({ userInput, claimText: draft.claimText, resolutionRules: draft.resolutionRules })
@@ -741,7 +753,23 @@ export default function ExpressForecastClient({
               </WarningBanner>
             )}
 
-            {!isEditing && generated.dateBasis === 'assumed'
+            {!isEditing && otherYear && (
+              <WarningBanner
+                icon={<AlertCircle className="w-4 h-4" />}
+                title={t('assumedYearTitle', { date: formatDisplayDate(generated.resolveByDatetime, locale) })}
+              >
+                <p className="text-xs text-gray-500">{t('assumedYearHint')}</p>
+                <button
+                  type="button"
+                  onClick={handleTakeOtherYear}
+                  className="text-start text-sm px-3 py-2 rounded-lg border border-cobalt/40 text-text-primary hover:bg-cobalt/10 transition-colors"
+                >
+                  {t('assumedYearSwitch', { month: otherYear })}
+                </button>
+              </WarningBanner>
+            )}
+
+            {!isEditing && !otherYear && generated.dateBasis === 'assumed'
               && !generated.isDefaultHorizonDate && (
               <WarningBanner
                 icon={<AlertCircle className="w-4 h-4" />}
