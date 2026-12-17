@@ -7,6 +7,8 @@ import { Avatar } from './Avatar'
 interface UserLinkProps {
   userId: string
   username?: string | null
+  /** Overrides the profile URL: the signed-in user's own links go to /profile. */
+  href?: string
   name?: string | null
   image?: string | null
   showAvatar?: boolean
@@ -25,6 +27,7 @@ interface UserLinkProps {
 export function UserLink({
   userId,
   username,
+  href,
   name,
   image,
   showAvatar = false,
@@ -34,10 +37,8 @@ export function UserLink({
   children,
   onClick
 }: UserLinkProps) {
-  // Use username if available, otherwise fallback to userId
-  // We prefer linking to /profile/username if possible for SEO/UX, 
-  // but /profile/userId is more robust if username is missing.
-  const profileHref = `/profile/${userId}`
+  // The canonical profile URL; an id URL of a user with a username only redirects to it.
+  const profileHref = href ?? `/profile/${username || userId}`
   const displayName = name || (username ? `@${username}` : 'Anonymous')
 
   return (

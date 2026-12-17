@@ -1,14 +1,21 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const { mockFindFirst, mockTagFindMany } = vi.hoisted(() => ({
+const { mockFindFirst, mockTagFindMany, mockAuth } = vi.hoisted(() => ({
   mockFindFirst: vi.fn(),
   mockTagFindMany: vi.fn(),
+  mockAuth: vi.fn(),
+}))
+
+vi.mock('next/navigation', () => ({
+  notFound: () => { throw new Error('NOT_FOUND') },
+  redirect: (url: string) => { throw new Error(`307 ${url}`) },
+  permanentRedirect: (url: string) => { throw new Error(`308 ${url}`) },
 }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: { user: { findFirst: mockFindFirst }, tag: { findMany: mockTagFindMany } },
 }))
-vi.mock('@/auth', () => ({ auth: vi.fn().mockResolvedValue(null) }))
+vi.mock('@/auth', () => ({ auth: mockAuth }))
 vi.mock('@/lib/services/profile', () => ({
   loadProfileScores: vi.fn(),
   loadProfileTab: vi.fn(),
@@ -116,12 +123,87 @@ describe('profile/[id] page generateMetadata', () => {
     expect(metadata.title).toBe('Yoel — Forecast Track Record')
   })
 
+  // daatan#2379: Google indexed these under their own URL in place of the bare profile.
+  it.each([
+    ['a topic', { tag: 'israel' }],
+    ['a non-default tab', { tab: 'resolved' }],
+    ['a later page', { page: '3' }],
+  ])('noindexes %s of an indexable profile, with no canonical or hreflang', async (_, query) => {
+    mockFindFirst.mockResolvedValue({
+      id: 'cuid1',
+      name: 'Alice',
+      username: 'alice',
+      isPublic: true,
+      _count: { predictions: 1, commitments: 0 },
+    })
+
+    const metadata = await generateMetadata({ params, searchParams: Promise.resolve(query) })
+
+    expect(metadata.robots).toEqual({ index: false, follow: true })
+    expect(metadata.alternates).toBeNull()
+  })
+
+  it.each([
+    ['the default tab', { tab: 'created' }],
+    ['an unknown tab', { tab: 'nonsense' }],
+    ['page 1', { page: '1' }],
+    ['an empty topic', { tag: '' }],
+  ])('keeps %s indexable: it renders the bare profile', async (_, query) => {
+    mockFindFirst.mockResolvedValue({
+      id: 'cuid1',
+      name: 'Alice',
+      username: 'alice',
+      isPublic: true,
+      _count: { predictions: 1, commitments: 0 },
+    })
+
+    const metadata = await generateMetadata({ params, searchParams: Promise.resolve(query) })
+
+    expect(metadata.robots).toBeUndefined()
+    expect(metadata.alternates?.canonical).toMatch(/\/profile\/alice$/)
+  })
+
   it('noindexes an unknown user', async () => {
     mockFindFirst.mockResolvedValue(null)
 
     const metadata = await generateMetadata({ params, searchParams: Promise.resolve({}) })
 
     expect(metadata.robots).toEqual({ index: false })
+  })
+})
+
+describe('profile/[id] page redirects (#2379)', () => {
+  const open = (id: string, searchParams = {}) =>
+    PublicProfilePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve(searchParams) })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockAuth.mockResolvedValue(null)
+    mockTagFindMany.mockResolvedValue([])
+    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Alice', username: 'alice', image: null, website: null })
+  })
+
+  it('moves the id URL to the username URL', async () => {
+    await expect(open('cuid1')).rejects.toThrow(/^308 \/profile\/alice$/)
+  })
+
+  it('keeps the tab, topic and page', async () => {
+    await expect(open('cuid1', { tab: 'resolved', tag: 'israel', page: '2' }))
+      .rejects.toThrow(/^308 \/profile\/alice\?tab=resolved&tag=israel&page=2$/)
+  })
+
+  it('renders the username URL', async () => {
+    await expect(open('alice')).resolves.toBeTruthy()
+  })
+
+  it('renders the id URL of a user without a username', async () => {
+    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Alice', username: null, image: null, website: null })
+    await expect(open('cuid1')).resolves.toBeTruthy()
+  })
+
+  it.each(['cuid1', 'alice'])('sends the owner from /profile/%s to their own profile', async (id) => {
+    mockAuth.mockResolvedValue({ user: { id: 'cuid1' } })
+    await expect(open(id)).rejects.toThrow(/^307 \/profile$/)
   })
 })
 
@@ -134,7 +216,7 @@ describe('profile/[id] page header counts', () => {
     await PublicProfilePage({ params: Promise.resolve({ id: 'alice' }), searchParams: Promise.resolve({}) })
 
     const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
-    const query = mockFindFirst.mock.calls[0][0]
+    const query = mockFindFirst.mock.calls.map(([q]) => q).find(q => q.select._count)
     expect(query.select._count).toEqual({
       select: { predictions: { where: published }, commitments: { where: { prediction: published } } },
     })

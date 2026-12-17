@@ -60,7 +60,17 @@ describe('UserLink Component', () => {
   it('links to the correct profile URL', () => {
     render(<UserLink {...mockUser} />)
     const link = screen.getByRole('link')
-    expect(link).toHaveAttribute('href', '/profile/user-123')
+    expect(link).toHaveAttribute('href', '/profile/jdoe')
+  })
+
+  it('links by id when the user has no username', () => {
+    render(<UserLink userId="user-123" username={null} name="John Doe" />)
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/profile/user-123')
+  })
+
+  it('uses an explicit href over the profile URL', () => {
+    render(<UserLink {...mockUser} href="/profile" />)
+    expect(screen.getByRole('link')).toHaveAttribute('href', '/profile')
   })
 
   it('calls onClick when clicked', () => {
@@ -84,7 +94,7 @@ describe('UserLink Component', () => {
     render(<UserLink {...mockUser} showAvatar showName={false} />)
     expect(screen.queryByText('John Doe')).not.toBeInTheDocument()
     expect(screen.getByTestId('mock-avatar')).toBeInTheDocument()
-    expect(screen.getByRole('link', { name: 'John Doe' })).toHaveAttribute('href', '/profile/user-123')
+    expect(screen.getByRole('link', { name: 'John Doe' })).toHaveAttribute('href', '/profile/jdoe')
   })
 
   it('shows the name and sets no aria-label by default', () => {
