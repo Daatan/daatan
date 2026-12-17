@@ -9,6 +9,18 @@ export function articleHost(url: string | null | undefined): string | null {
 }
 
 /**
+ * A Telegram post's channel handle, lowercased, from `t.me/<channel>/<post>` or its web preview
+ * `t.me/s/<channel>/<post>`. Null for any other URL, and for a private chat (`t.me/c/<id>/…`),
+ * which has no handle.
+ */
+export function telegramChannel(url: string | null | undefined): string | null {
+  if (!url || articleHost(url) !== 't.me') return null
+  const path = new URL(url).pathname.split('/').filter(Boolean)
+  const handle = path[0] === 's' ? path[1] : path[0]
+  return handle && handle !== 'c' ? handle.toLowerCase() : null
+}
+
+/**
  * The `/sources/[name]` path for an outlet (#2298): its resolved news-indexer outlet name when
  * there is one, otherwise the article's host. A bare host is enough because news-indexer's
  * `GET /outlets/{name}` resolves a domain to every feed on that host and never 404s, so an

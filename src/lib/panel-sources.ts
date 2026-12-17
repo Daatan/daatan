@@ -1,7 +1,7 @@
 import type { ContributingSource } from '@/lib/services/forecast-sources'
 import { getSide, stanceProbYes, type Side } from '@/lib/source-vote'
 import { canonicalKey } from '@/lib/utils/canonical-url'
-import { articleHost, sourcePagePath } from '@/lib/utils/source-page'
+import { articleHost, sourcePagePath, telegramChannel } from '@/lib/utils/source-page'
 
 /** One article as the sources panel (`ContributingSources`) reads it. */
 export type PanelSource = Omit<ContributingSource, 'similarity' | 'claim' | 'oracleProbability' | 'outcome'>
@@ -28,18 +28,20 @@ const RECENT_MS = 30 * 24 * 60 * 60 * 1000
 
 /** One outlet's card. Every number is over all of the outlet's articles, not the ones carried. */
 export type PanelOutlet = {
-  /** Host without www, the grouping key and the `outlet` the "Show all" request asks for. */
+  /** The grouping key and the `outlet` the "Show all" request asks for: the host without www, or
+   *  `t.me/<channel>` for a Telegram channel (daatan#2581). */
   domain: string
   name: string
   /** The outlet's /sources/[name] page: its resolved news-indexer outlet name when an article
    *  in the group carries one, else the lead article's host (#2298). The Oracul's own
-   *  web-search finds never resolve a name, and they still have a page under their domain. */
+   *  web-search finds never resolve a name, and they still have a page under their domain. A
+   *  Telegram channel goes by its name instead: the page for `t.me` is nobody's. */
   href: string | null
   /** Side and P(YES) of the lead: the single most decisive article, not an outlet-wide average. */
   side: Side
   pct: number | null
   /** Min/max of every article's P(YES) — the spread the lead's pct doesn't show. A group can
-   *  span both sides, since grouping is by domain only. */
+   *  span both sides, since grouping is by outlet only. */
   range: { min: number; max: number }
   total: number
   /** Some article of the outlet reported the outcome as already decided (#1250). */
@@ -62,8 +64,13 @@ export function articlePct(s: PanelSource): number {
   return Math.round(stanceProbYes(s.stance) * 100)
 }
 
-/** The grouping key for an outlet. */
+/**
+ * The grouping key for an outlet. Every Telegram channel has the host `t.me`, so a channel is
+ * keyed by its handle too: one card for all of them put 13 authors under one name (daatan#2581).
+ */
 function outletDomain(s: PanelSource): string {
+  const channel = telegramChannel(s.url)
+  if (channel) return `t.me/${channel}`
   return articleHost(s.url) ?? ((s.source ?? '').toLowerCase() || 'unknown')
 }
 
@@ -134,10 +141,14 @@ export function buildSourcesPanel(sources: PanelSource[]): SourcesPanel | null {
     const lead = sorted[0]
     const side = getSide(lead.stance)
     const pcts = articles.map(articlePct)
+    const source = articles.find((a) => a.source)?.source
+    const outletName = articles.find((a) => a.outletName)?.outletName
     return {
       domain,
-      name: articles.find((a) => a.source)?.source || domain,
-      href: sourcePagePath(articles.find((a) => a.outletName)?.outletName, lead.url),
+      name: source || domain,
+      href: telegramChannel(lead.url)
+        ? sourcePagePath(outletName || source)
+        : sourcePagePath(outletName, lead.url),
       side,
       pct: side !== 'neutral' ? articlePct(lead) : null,
       range: { min: Math.min(...pcts), max: Math.max(...pcts) },

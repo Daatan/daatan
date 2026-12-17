@@ -132,4 +132,55 @@ describe('buildSourcesPanel (daatan#2453)', () => {
     expect(all[0]).toBe(c.articles[0])
     expect(outletArticles(roster, 'nowhere.com')).toEqual([])
   })
+
+  describe('Telegram channels (daatan#2581)', () => {
+    const post = (channel: string, name: string | null, over: Partial<ContributingSource> = {}) =>
+      art({ url: `https://t.me/${channel}/${n++}`, source: name, outletName: null, ...over })
+
+    it('gives every channel its own card, numbers and link', () => {
+      const panel = buildSourcesPanel([
+        post('orlybarlev', 'Or-ly Barlev', { stance: -0.4 }),
+        ...Array.from({ length: 3 }, () => post('amitsegal', 'Amit Segal', { stance: 0.6 })),
+        post('ben_caspit', 'Ben Caspit', { stance: -1, certainty: 1 }),
+      ])!
+      expect(panel.outlets.map((o) => [o.domain, o.name, o.total, o.side, o.href])).toEqual([
+        ['t.me/amitsegal', 'Amit Segal', 3, 'yes', '/sources/Amit%20Segal'],
+        ['t.me/orlybarlev', 'Or-ly Barlev', 1, 'no', '/sources/Or-ly%20Barlev'],
+        ['t.me/ben_caspit', 'Ben Caspit', 1, 'no', '/sources/Ben%20Caspit'],
+      ])
+      expect(panel.total).toBe(5)
+    })
+
+    it('reads one channel from any spelling of its post URL', () => {
+      const panel = buildSourcesPanel([
+        art({ url: 'https://t.me/amitsegal/1', source: 'Amit Segal' }),
+        art({ url: 'https://t.me/s/amitsegal/2', source: 'Amit Segal' }),
+        art({ url: 'https://www.t.me/AmitSegal/3?single', source: 'Amit Segal' }),
+      ])!
+      expect(panel.outlets.map((o) => [o.domain, o.total])).toEqual([['t.me/amitsegal', 3]])
+    })
+
+    it('names a channel with no label by its handle and gives it no link', () => {
+      const c = card([post('somechannel', null)])
+      expect([c.name, c.href]).toEqual(['t.me/somechannel', null])
+    })
+
+    it('"Show all" returns that channel only', () => {
+      const roster = [...Array.from({ length: 12 }, () => post('amitsegal', 'Amit Segal')), post('ben_caspit', 'Ben Caspit')]
+      const c = card(roster)
+      expect(c.articles).toHaveLength(ARTICLES_PER_OUTLET)
+      const all = outletArticles(roster, c.domain)
+      expect(all).toHaveLength(12)
+      expect(all.every((s) => s.source === 'Amit Segal')).toBe(true)
+    })
+
+    it('leaves private chats and other hosts grouped by host', () => {
+      const panel = buildSourcesPanel([
+        art({ url: 'https://t.me/c/1234/5', source: null }),
+        art({ url: 'https://x.com/orlybarlev/status/1', source: 'Or-ly Barlev' }),
+        art({ url: 'https://x.com/YairGolan1/status/2', source: 'Or-ly Barlev' }),
+      ])!
+      expect(panel.outlets.map((o) => [o.domain, o.total])).toEqual([['x.com', 2], ['t.me', 1]])
+    })
+  })
 })

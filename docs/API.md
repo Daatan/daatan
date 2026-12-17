@@ -268,7 +268,7 @@ The app then dedupes by `canonicalKey`, so `www.` and tracking-param variants in
 ---
 
 ### `GET /api/forecasts/[id]/outlet-articles?outlet=<host>`
-Every article of one outlet in the forecast page's sources panel, for "Show all" in its card (daatan#2453). The page itself carries at most 10 per outlet. `[id]` is the forecast id or slug, `outlet` the host without `www.` (`ynet.co.il`); without it the answer is a 400. Same visibility as the forecast page: a forecast the caller can't see is a 404, and its articles are not read.
+Every article of one outlet in the forecast page's sources panel, for "Show all" in its card (daatan#2453). The page itself carries at most 10 per outlet. `[id]` is the forecast id or slug, `outlet` the host without `www.` (`ynet.co.il`), or `t.me/<channel>` for a Telegram channel (daatan#2581); without it the answer is a 400. Same visibility as the forecast page: a forecast the caller can't see is a 404, and its articles are not read.
 
 **Response** — `{ articles: PanelSource[] }` (`src/lib/panel-sources.ts`), the most decisive first, voting articles only. An unknown outlet gives an empty list.
 
