@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useEffect } from 'react'
+import { useState, useRef, useEffect, useEffectEvent } from 'react'
 import { useTranslations } from 'next-intl'
 import { CheckCircle, XCircle, Ban, HelpCircle, Sparkles, Loader2, ShieldAlert, Clock } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
@@ -76,8 +76,9 @@ async function fetchStatus(predictionId: string, delaysMs: number[]): Promise<st
   return null
 }
 
+const CLOSED_STATUSES = ['RESOLVED_CORRECT', 'RESOLVED_WRONG', 'VOID', 'UNRESOLVABLE']
 const isClosed = (status: string | null): status is string =>
-  status !== null && status !== 'ACTIVE' && status !== 'PENDING'
+  status !== null && CLOSED_STATUSES.includes(status)
 
 export function ResolutionForm({ predictionId, outcomeType, options, settled, confidence, claimDeadline, resolveByDatetime, onResolved, recheckDelaysMs = RECHECK_DELAYS_MS }: ResolutionFormProps) {
   const t = useTranslations('forecast')
@@ -102,6 +103,15 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
   const [closedElsewhere, setClosedElsewhere] = useState(false)
   const aiPrefill = useRef<{ outcome: typeof outcome; note: string } | null>(null)
 
+  // An effect event: the parent passes a new onResolved on every render, and next-auth
+  // re-renders it on the same visibilitychange, which would cancel the check below.
+  const showClosedElsewhere = useEffectEvent((status: string) => {
+    setResolvedAs(status.replace('RESOLVED_', '').toLowerCase())
+    setClosedElsewhere(true)
+    setResolved(true)
+    onResolved?.()
+  })
+
   // Another tab or another resolver may have closed the forecast while this form was open.
   useEffect(() => {
     if (resolved || isSubmitting) return
@@ -109,18 +119,14 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
     const recheck = async () => {
       if (document.hidden) return
       const status = await fetchStatus(predictionId, [0])
-      if (cancelled || !isClosed(status)) return
-      setResolvedAs(status.replace('RESOLVED_', '').toLowerCase())
-      setClosedElsewhere(true)
-      setResolved(true)
-      onResolved?.()
+      if (!cancelled && isClosed(status)) showClosedElsewhere(status)
     }
     document.addEventListener('visibilitychange', recheck)
     return () => {
       cancelled = true
       document.removeEventListener('visibilitychange', recheck)
     }
-  }, [predictionId, resolved, isSubmitting, onResolved])
+  }, [predictionId, resolved, isSubmitting])
 
   const selectOutcome = (next: typeof outcome) => {
     setOutcome(next)

@@ -6,11 +6,13 @@ import messages from '../../../../messages/en.json'
 import { ResolutionForm } from '../ResolutionForm'
 
 const render = (ui: ReactElement) =>
-  rtlRender(
-    <NextIntlClientProvider locale="en" messages={messages}>
-      {ui}
-    </NextIntlClientProvider>,
-  )
+  rtlRender(ui, {
+    wrapper: ({ children }) => (
+      <NextIntlClientProvider locale="en" messages={messages}>
+        {children}
+      </NextIntlClientProvider>
+    ),
+  })
 
 const mockFetch = vi.fn()
 
@@ -208,6 +210,23 @@ describe('ResolutionForm', () => {
 
     expect(await screen.findByText('Already resolved as: Wrong')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /Confirm Resolution/i })).not.toBeInTheDocument()
+    expect(onResolved).toHaveBeenCalledTimes(1)
+  })
+
+  // next-auth refetches the session on the same event, so the parent re-renders with a new
+  // onResolved while the status request is still on its way.
+  it('still replaces the form when the parent re-renders during the status check', async () => {
+    let answer!: (value: unknown) => void
+    mockFetch.mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+    const onResolved = vi.fn()
+
+    const { rerender } = render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={vi.fn()} />)
+    fireEvent(document, new Event('visibilitychange'))
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
+    rerender(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} />)
+    answer({ ok: true, json: async () => ({ status: 'RESOLVED_CORRECT' }) })
+
+    expect(await screen.findByText('Already resolved as: Correct')).toBeInTheDocument()
     expect(onResolved).toHaveBeenCalledTimes(1)
   })
 
