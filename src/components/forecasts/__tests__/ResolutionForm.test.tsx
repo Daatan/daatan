@@ -1,6 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import type { ReactElement } from 'react'
+import { render as rtlRender, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { NextIntlClientProvider } from 'next-intl'
+import messages from '../../../../messages/en.json'
 import { ResolutionForm } from '../ResolutionForm'
+
+const render = (ui: ReactElement) =>
+  rtlRender(
+    <NextIntlClientProvider locale="en" messages={messages}>
+      {ui}
+    </NextIntlClientProvider>,
+  )
 
 const mockFetch = vi.fn()
 
@@ -162,6 +172,55 @@ describe('ResolutionForm', () => {
     await waitFor(() => {
       expect(screen.getByText(/HTTP 502\) and did not confirm the outcome\. Reload the page/)).toBeInTheDocument()
     })
+  })
+
+  it('says the forecast is already resolved when the server refuses a stale form', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: 'Prediction cannot be resolved' }) })
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'RESOLVED_CORRECT' }) })
+    const onResolved = vi.fn()
+
+    render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} />)
+    fireEvent.click(screen.getByText('Wrong'))
+    fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
+
+    expect(await screen.findByText('Already resolved as: Correct')).toBeInTheDocument()
+    expect(screen.queryByText('Prediction cannot be resolved')).not.toBeInTheDocument()
+    expect(onResolved).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the server error when the refused forecast is still open', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: false, status: 400, json: async () => ({ error: 'Deadline has not passed' }) })
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'ACTIVE' }) })
+
+    render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+    fireEvent.click(screen.getByText('Correct'))
+    fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
+
+    expect(await screen.findByText('Deadline has not passed')).toBeInTheDocument()
+  })
+
+  it('replaces the form on return to the tab when the forecast was closed elsewhere', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'RESOLVED_WRONG' }) })
+    const onResolved = vi.fn()
+
+    render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} />)
+    fireEvent(document, new Event('visibilitychange'))
+
+    expect(await screen.findByText('Already resolved as: Wrong')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Confirm Resolution/i })).not.toBeInTheDocument()
+    expect(onResolved).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the form and what was typed on return to the tab while the forecast is open', async () => {
+    mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({ status: 'PENDING' }) })
+
+    render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+    fireEvent.click(screen.getByText('Correct'))
+    fireEvent(document, new Event('visibilitychange'))
+
+    await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
+    await act(async () => {})
+    expect(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]).not.toBeDisabled()
   })
 
   it('stops spinning with a clear error when the request times out', async () => {

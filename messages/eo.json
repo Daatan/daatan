@@ -155,6 +155,7 @@
     "aiEstimateWithCiTooltip": "Takso laŭ la novaĵoj: {probability}% (intervalo {low}–{high}%)",
     "resolution": "Solvo",
     "resolvedAs": "Solvita kiel",
+    "alreadyResolvedAs": "Jam solvita: {outcome}",
     "evidence": "Pruvoj:",
     "forecastsHistory": "Historio de prognozoj",
     "youBadge": "Vi",

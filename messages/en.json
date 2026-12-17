@@ -155,6 +155,7 @@
     "aiEstimateWithCiTooltip": "Evidence estimate: {probability}% (range {low}–{high}%)",
     "resolution": "Resolution",
     "resolvedAs": "Resolved as",
+    "alreadyResolvedAs": "Already resolved as: {outcome}",
     "evidence": "Evidence:",
     "forecastsHistory": "Forecasts History",
     "youBadge": "You",
