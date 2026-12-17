@@ -37,7 +37,7 @@
 | Containerization | Docker | Latest |
 | Reverse Proxy | Nginx | Alpine |
 | SSL | Let's Encrypt (Certbot) | Latest |
-| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07, Cloud DNS since 2026-12-14; AWS (S3, ECR; the Route 53 zone is kept unchanged for an NS rollback until at least 2026-12-21) | - |
+| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07, Cloud DNS since 2026-12-14; AWS (S3; the Route 53 zone is kept unchanged for an NS rollback until at least 2026-12-21) | - |
 | IaC | Terraform | 1.x |
 | CI/CD | GitHub Actions | - |
 | AI Integration | Gemini `gemini-2.5-flash` via Vertex AI (primary; Developer-API key leg for self-host) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) | - |
@@ -287,7 +287,6 @@ terraform/
 ├── s3.tf                       # Backup buckets (the uploads buckets went in #2508), EC2 role/profile
 ├── state.tf                    # S3 backend + DynamoDB state locking config
 ├── iam_ssm.tf                  # SSM access
-├── iam_ecr.tf / ecr.tf         # ECR repository, lifecycle policy, EC2 pull access
 ├── oidc_github.tf              # GitHub Actions OIDC role (AWS_ROLE_ARN)
 ├── secrets.tf / secrets_ssm.tf # Secrets Manager env bundles, SSM parameters
 ├── ses.tf / iam_smtp.tf        # SES domain, mail forwarding, SMTP users
@@ -380,7 +379,6 @@ tests/
 | Route 53 | Hosted Zone | daatan.com |
 | S3 Bucket | Production DB backups | `daatan-db-backups-272007598366` |
 | S3 Bucket | Staging DB backups | `daatan-db-backups-staging-272007598366` |
-| ECR | Unused since daatan#2570; images live in Artifact Registry | `daatan-app` repository, kept until that issue removes it |
 | Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
 | IAM Role | EC2 Profile (prod) | `daatan-ec2-role-prod` — SSM + S3 backup/upload access (prod buckets) + Secrets Manager (`daatan-env-prod`) |
 | IAM Role | EC2 Profile (staging) | `daatan-ec2-role-staging` — SSM + S3 backup/upload access (staging buckets) + Secrets Manager (`daatan-env-staging`) |

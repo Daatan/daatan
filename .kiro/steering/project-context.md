@@ -28,5 +28,5 @@ All features must align with DAATAN_CORE.md. Key principles:
 ## Deployment
 - PR merged to `main` → auto-deploys to staging (never push to `main` directly)
 - Push tag `v*` → auto-deploys to production
-- Rollback: the Rollback workflow (`rollback.yml`; `docs/ROLLBACK.md`). `./scripts/rollback.sh` is AWS-era (ECR/SSM) and does not reach the GCE VMs
+- Rollback: the Rollback workflow (`rollback.yml`; `docs/ROLLBACK.md`)
 - Zero-downtime: `./scripts/blue-green-deploy.sh [staging|production] [--no-cache]`

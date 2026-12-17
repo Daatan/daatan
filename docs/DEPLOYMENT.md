@@ -432,9 +432,9 @@ a collation-sensitive index looks wrong afterwards, see
 `daatan-app` and `daatan-migrations`. The GCE VMs pull from there. It has no cleanup policy, so
 nothing expires (Daatan/platform#83 item 2).
 
-Until 2026-12-15 every build was also pushed to Amazon ECR
-(`272007598366.dkr.ecr.eu-central-1.amazonaws.com/daatan-app`). Nothing pushes or pulls there any
-more; removing the repository is daatan#2570.
+Until 2026-12-15 every build was also pushed to Amazon ECR. That repository was removed in
+daatan#2570, and with it the released versions 1.91.5 to 1.94.9, which were never in Artifact
+Registry.
 
 ### Image Tags
 

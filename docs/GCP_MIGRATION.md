@@ -382,7 +382,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 |---|---|---|---|
 | Container logs (CloudWatch `awslogs`) | `scripts/blue-green-deploy.sh` `awslogs_args`, `docker-compose.{staging,prod}.yml` | Container start fails | `gcplogs`, done for staging here |
 | Env blob (Secrets Manager) | `scripts/fetch-secrets.sh` | Old `.env` or none | Secret Manager, done for staging here |
-| ~~Images (ECR)~~ | `deploy.yml` | — | **Done:** Artifact Registry. Nothing is pushed to ECR since daatan#2570, which also removes the repository |
+| ~~Images (ECR)~~ | `deploy.yml` | — | **Done:** Artifact Registry. Nothing is pushed to ECR since daatan#2570, which also removed the repository |
 | ~~SSM SecureString keys (`OPENROUTER_API_KEY`, shared `ORACLE_API_KEY`)~~ | — | — | **Done in Daatan/platform#108:** the app reads both from env only; `src/lib/aws/secrets.ts` is gone |
 | ~~Bedrock AI-panel members (Qwen in eu-central-1; DeepSeek, Mistral, Gemma in us-east-1)~~ | `src/lib/llm/panel/client.ts`, `src/lib/llm/registry.ts` | — | **Done in daatan#2458:** every member runs on Vertex (three on Vertex MaaS, Gemini on Vertex), so no panel call needs AWS credentials |
 | ~~Avatar uploads (S3)~~ | `src/lib/services/storage.ts` | — | **Done in daatan#2507:** a local volume on the VM; see "Uploads (avatars)" below |
