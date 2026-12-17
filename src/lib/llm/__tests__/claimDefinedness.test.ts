@@ -24,6 +24,12 @@ describe('checkClaimDefinedness (#2166)', () => {
     expect(vi.mocked(llmService.generateContent).mock.calls[0][0]).toMatchObject({ stage: 'claim_definedness', temperature: 0 })
   })
 
+  it('tells the judge what day it is, so rules that count from today are not read as a conflict (#2589)', async () => {
+    vi.mocked(llmService.generateContent).mockResolvedValueOnce(reply({}))
+    await checkClaimDefinedness(CLAIM, RULES)
+    expect(vi.mocked(llmService.generateContent).mock.calls[0][0].prompt).toContain(`about today (${new Date().toISOString().slice(0, 10)})`)
+  })
+
   it('calls a common second reading with a real split unclear, with the question and options', async () => {
     vi.mocked(llmService.generateContent).mockResolvedValueOnce(reply(twoReadings))
     const out = await checkClaimDefinedness(CLAIM, RULES, 'הליכוד ינצח בבחירות')

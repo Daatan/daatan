@@ -87,7 +87,7 @@ export async function checkClaimDefinedness(
     const template = await getPromptTemplate('claim-definedness')
     const result = await llmService.generateContent({
       ...forStage('claim_definedness'),
-      prompt: fillPrompt(template, { claimText, resolutionRules, language }),
+      prompt: fillPrompt(template, { claimText, resolutionRules, language, currentDate: new Date().toISOString().slice(0, 10) }),
       schema: claimDefinednessSchema,
     })
     const parsed = JSON.parse(result.text) as Partial<Omit<ClaimDefinednessOutcome, 'verdict'>>

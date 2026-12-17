@@ -18,7 +18,7 @@
  * HELD_OUT: `date` 59/60, `none` 9/60. That misses the `none` bar, but none of the 9 changes the
  * answer ("figures published on or after ..."), so read the printed rules before blaming a FAIL.
  *
- * SET=tuning or SET=held-out runs one set (default both).
+ * SET=tuning or SET=held-out runs one set (default both); CASES_FILE=<json> runs your own.
  * TEMPLATE_FILE swaps in another text of the prompt, to compare against an older version. RUNS
  * per case (default 3), WORKERS (default 6), OUT=<jsonl> keeps every draft. Auth: your gcloud
  * user token (or VERTEX_ACCESS_TOKEN), handed to the app's Vertex leg as in
@@ -142,7 +142,8 @@ const HELD_OUT: Case[] = [
   { want: 'once', input: "Khamenei's successor will be removed from office by the end of 2027" },
 ]
 
-const CASES = process.env.SET === 'tuning' ? TUNING : process.env.SET === 'held-out' ? HELD_OUT : [...TUNING, ...HELD_OUT]
+const CASES: Case[] = process.env.CASES_FILE ? JSON.parse(readFileSync(process.env.CASES_FILE, 'utf8'))
+  : process.env.SET === 'tuning' ? TUNING : process.env.SET === 'held-out' ? HELD_OUT : [...TUNING, ...HELD_OUT]
 
 function articles(c: Case): string {
   return Array.from({ length: 4 }, (_, i) => `

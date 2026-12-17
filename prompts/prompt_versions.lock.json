@@ -42,9 +42,9 @@
       "schema_chars": 166
     },
     "claim-definedness": {
-      "version": "v1",
-      "hash": "90bc40719b3ebc21",
-      "chars": 3293,
+      "version": "v2",
+      "hash": "9cc9021add327972",
+      "chars": 3514,
       "schema": "claimDefinednessSchema",
       "schema_hash": "ced428afb74eff8d",
       "schema_chars": 1344
