@@ -155,6 +155,7 @@
     "aiEstimateWithCiTooltip": "הערכה לפי הכתבות: {probability}% (טווח {low}–{high}%)",
     "resolution": "הכרעה",
     "resolvedAs": "הוכרע כ",
+    "alreadyResolvedAs": "כבר הוכרע: {outcome}",
     "evidence": "ראיות:",
     "forecastsHistory": "היסטוריית תחזיות",
     "youBadge": "אתה",

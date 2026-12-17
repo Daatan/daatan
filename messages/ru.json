@@ -155,6 +155,7 @@
     "aiEstimateWithCiTooltip": "Оценка по новостям: {probability}% (диапазон {low}–{high}%)",
     "resolution": "Итог",
     "resolvedAs": "Разрешён как",
+    "alreadyResolvedAs": "Уже разрешён: {outcome}",
     "evidence": "Доказательства:",
     "forecastsHistory": "История прогнозов",
     "youBadge": "Вы",

@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useRef } from 'react'
+import { useState, useRef, useEffect, useEffectEvent } from 'react'
+import { useTranslations } from 'next-intl'
 import { CheckCircle, XCircle, Ban, HelpCircle, Sparkles, Loader2, ShieldAlert, Clock } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useCapabilities } from '@/components/CapabilitiesProvider'
@@ -60,11 +61,7 @@ const RESOLVE_TIMEOUT_MS = 90_000
 const GATEWAY_STATUSES = [502, 503, 504]
 const RECHECK_DELAYS_MS = [2_000, 6_000, 12_000]
 
-/**
- * A gateway error says the answer was lost, not that the write failed: the app can
- * restart around a resolution (daatan#2530). Ask the server what it holds: the forecast's
- * status, or `null` if it never answered.
- */
+/** The forecast's status on the server, or `null` if it never answered. */
 async function fetchStatus(predictionId: string, delaysMs: number[]): Promise<string | null> {
   for (const delayMs of delaysMs) {
     await new Promise((resolve) => setTimeout(resolve, delayMs))
@@ -79,7 +76,12 @@ async function fetchStatus(predictionId: string, delaysMs: number[]): Promise<st
   return null
 }
 
+const CLOSED_STATUSES = ['RESOLVED_CORRECT', 'RESOLVED_WRONG', 'VOID', 'UNRESOLVABLE']
+const isClosed = (status: string | null): status is string =>
+  status !== null && CLOSED_STATUSES.includes(status)
+
 export function ResolutionForm({ predictionId, outcomeType, options, settled, confidence, claimDeadline, resolveByDatetime, onResolved, recheckDelaysMs = RECHECK_DELAYS_MS }: ResolutionFormProps) {
+  const t = useTranslations('forecast')
   const { aiResearch } = useCapabilities()
   const [outcome, setOutcome] = useState<'correct' | 'wrong' | 'void' | 'unresolvable' | null>(null)
   const [correctOptionId, setCorrectOptionId] = useState<string>('')
@@ -98,7 +100,33 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
   const [error, setError] = useState<string | null>(null)
   const [resolved, setResolved] = useState(false)
   const [resolvedAs, setResolvedAs] = useState<string | null>(null)
+  const [closedElsewhere, setClosedElsewhere] = useState(false)
   const aiPrefill = useRef<{ outcome: typeof outcome; note: string } | null>(null)
+
+  // An effect event: the parent passes a new onResolved on every render, and next-auth
+  // re-renders it on the same visibilitychange, which would cancel the check below.
+  const showClosedElsewhere = useEffectEvent((status: string) => {
+    setResolvedAs(status.replace('RESOLVED_', '').toLowerCase())
+    setClosedElsewhere(true)
+    setResolved(true)
+    onResolved?.()
+  })
+
+  // Another tab or another resolver may have closed the forecast while this form was open.
+  useEffect(() => {
+    if (resolved || isSubmitting) return
+    let cancelled = false
+    const recheck = async () => {
+      if (document.hidden) return
+      const status = await fetchStatus(predictionId, [0])
+      if (!cancelled && isClosed(status)) showClosedElsewhere(status)
+    }
+    document.addEventListener('visibilitychange', recheck)
+    return () => {
+      cancelled = true
+      document.removeEventListener('visibilitychange', recheck)
+    }
+  }, [predictionId, resolved, isSubmitting])
 
   const selectOutcome = (next: typeof outcome) => {
     setOutcome(next)
@@ -239,21 +267,23 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
         }),
       })
 
-      if (GATEWAY_STATUSES.includes(response.status)) {
-        const status = await fetchStatus(predictionId, recheckDelaysMs)
-        if (status && status !== 'ACTIVE' && status !== 'PENDING') {
+      if (!response.ok) {
+        // A gateway error says the answer was lost, not that the write failed: the app can
+        // restart around a resolution (daatan#2530). Any other error is a real refusal,
+        // which happens when the forecast is already closed.
+        const answerLost = GATEWAY_STATUSES.includes(response.status)
+        const status = await fetchStatus(predictionId, answerLost ? recheckDelaysMs : [0])
+        if (isClosed(status)) {
           // Show what the server holds, which need not be this click's outcome.
           setResolvedAs(status.replace('RESOLVED_', '').toLowerCase())
+          setClosedElsewhere(!answerLost)
           setResolved(true)
           onResolved?.()
           return
         }
-        if (status === null) {
+        if (answerLost && status === null) {
           throw new Error(`The server returned an error (HTTP ${response.status}) and did not confirm the outcome. Reload the page to check whether the forecast was resolved before retrying.`)
         }
-      }
-
-      if (!response.ok) {
         // A proxy error page (502/504) is HTML, not JSON — don't surface a parse error.
         const data = await response.json().catch(() => ({}))
         throw new Error(data.error || `Failed to resolve prediction (HTTP ${response.status})`)
@@ -288,7 +318,11 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
       <div className="bg-teal/10 border border-green-500/40 rounded-lg p-6 flex items-center gap-3 text-green-300">
         <CheckCircle className="w-6 h-6 text-green-400 shrink-0" />
         <div>
-          <div className="font-semibold">Forecast resolved as: {resolvedAs ?? outcome}</div>
+          <div className="font-semibold">
+            {closedElsewhere && resolvedAs
+              ? t('alreadyResolvedAs', { outcome: t(resolvedAs) })
+              : <>Forecast resolved as: {resolvedAs ?? outcome}</>}
+          </div>
           <div className="text-sm text-green-400">Page will refresh shortly.</div>
         </div>
       </div>
