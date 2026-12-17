@@ -217,6 +217,14 @@ the same condition (via a filtered `_count`), so a profile reached by direct lin
 sitemap) still isn't indexed while empty. Both re-enter automatically — sitemap inclusion and
 the `index: true` default — the moment the user has such a prediction or a commitment on one.
 
+### One indexable URL per profile
+
+`/profile/[username]` without parameters is the only indexable one (#2379). A topic, a tab other
+than `created` and page 2+ (`?tag=`, `?tab=`, `?page=`) are `noindex, follow` with no canonical. They
+used to declare the bare profile as canonical, but their content differs, so Google ignored that and
+indexed them while leaving the bare profile out. `/profile/<id>` of a user who has a username
+308-redirects to `/profile/<username>`, parameters kept, and `UserLink` links there directly.
+
 ## Auth-gated pages are noindexed
 
 `/create` requires a session and redirects anonymous visitors, so it has nothing for Google to
@@ -355,7 +363,9 @@ as **"Crawled - currently not indexed / Failed"** in Search Console (49% of that
 2026-07).
 
 Fix: `src/proxy.ts` sets `X-Robots-Tag: noindex` on any response whose path ends in
-`/opengraph-image`. This moves them to the clean "Excluded by noindex tag" bucket instead.
+`/opengraph-image`. They stay out of the index, but not out of that bucket: on 2026-12-17 Search
+Console still filed freshly recrawled images under "Crawled - currently not indexed" (about 450 of
+806 URLs), so validating a fix for that bucket keeps failing.
 Deliberately **not** done via a `robots.txt` `Disallow`: blocking only Googlebot from a path
 requires a `User-agent: Googlebot`-specific block, and per RFC 9309 user-agent groups don't
 merge with the wildcard `User-agent: *` group — every other `Disallow` rule would need

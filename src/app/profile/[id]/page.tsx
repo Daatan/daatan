@@ -1,9 +1,10 @@
-import { notFound, redirect } from 'next/navigation'
+import { notFound, permanentRedirect, redirect } from 'next/navigation'
 import type { Metadata } from 'next'
 import { auth } from '@/auth'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { UserProfileView } from '@/components/profile/UserProfileView'
+import { buildProfileUrl } from '@/components/profile/profile-url'
 import { loadProfileScores, loadProfileTab } from '@/lib/services/profile'
 import type { ProfileTab } from '@/lib/services/profile'
 import { JsonLd } from '@/components/JsonLd'
@@ -20,9 +21,19 @@ function profileUrl(user: { id: string; username: string | null }): string {
   return `${getAppUrl()}/profile/${user.username ?? user.id}`
 }
 
+type ProfileSearchParams = { tag?: string; tab?: string; page?: string }
+
 interface ProfilePageProps {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ tag?: string; tab?: string; page?: string }>
+  searchParams: Promise<ProfileSearchParams>
+}
+
+function parseProfileQuery({ tag, tab, page }: ProfileSearchParams) {
+  return {
+    selectedTag: tag || null,
+    tab: VALID_TABS.includes(tab as ProfileTab) ? (tab as ProfileTab) : 'created',
+    page: Math.max(1, parseInt(page ?? '1', 10) || 1),
+  }
 }
 
 /** The profile's forecast and commitment counts, over forecasts an anonymous visitor may view: what the profile lists. */
@@ -36,8 +47,9 @@ function publicProfileCounts() {
   }
 }
 
-export async function generateMetadata({ params }: ProfilePageProps): Promise<Metadata> {
+export async function generateMetadata({ params, searchParams }: ProfilePageProps): Promise<Metadata> {
   const { id } = await params
+  const { selectedTag, tab, page } = parseProfileQuery(await searchParams)
   const user = await prisma.user.findFirst({
     where: { OR: [{ id }, { username: id }] },
     select: {
@@ -67,11 +79,16 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
     : `${user.name} — Forecast Track Record`
   const description = `Check out ${user.name}'s prediction track record on DAATAN.`
   const url = profileUrl(user)
+  // A tab, topic or later page of the profile. Google ignored a canonical to the bare profile and
+  // indexed these instead of it, so they are noindexed (daatan#2379). No canonical then: paired
+  // with a noindex it could take the bare profile out of the index too.
+  const isFilteredView = selectedTag !== null || tab !== 'created' || page > 1
 
   return {
     title,
     description,
-    alternates: { canonical: url },
+    // null, not absent: otherwise the root layout's homepage hreflang links are inherited.
+    alternates: isFilteredView ? null : { canonical: url },
     openGraph: {
       title: `${title} | DAATAN`,
       description,
@@ -79,23 +96,29 @@ export async function generateMetadata({ params }: ProfilePageProps): Promise<Me
       url,
     },
     twitter: { card: 'summary_large_image', title: `${title} | DAATAN`, description },
-    ...(!hasContent ? { robots: { index: false, follow: true } } : {}),
+    ...(!hasContent || isFilteredView ? { robots: { index: false, follow: true } } : {}),
   }
 }
 
 export default async function PublicProfilePage({ params, searchParams }: ProfilePageProps) {
   const { id } = await params
-  const { tag: selectedTag = null, tab: tabParam, page: pageParam } = await searchParams
+  const { selectedTag, tab, page } = parseProfileQuery(await searchParams)
 
-  const tab: ProfileTab = VALID_TABS.includes(tabParam as ProfileTab)
-    ? (tabParam as ProfileTab)
-    : 'created'
-  const page = Math.max(1, parseInt(pageParam ?? '1', 10) || 1)
-
-  // Check session before try/catch — redirect() throws internally
-  const session = await auth()
-  if (session?.user?.id === id) {
-    redirect('/profile')
+  // Outside loadPublicProfile's try/catch: redirect() throws internally
+  const [session, target] = await Promise.all([
+    auth(),
+    prisma.user.findFirst({
+      where: { OR: [{ id }, { username: id }] },
+      select: { id: true, username: true },
+    }),
+  ])
+  const hrefOn = (path: string) => buildProfileUrl(path, { tab, tag: selectedTag, page }, new URLSearchParams())
+  if (target && session?.user?.id === target.id) {
+    redirect(hrefOn('/profile'))
+  }
+  // One URL per profile (daatan#2379): the id URL moves to the username one.
+  if (target?.username && id !== target.username) {
+    permanentRedirect(hrefOn(`/profile/${target.username}`))
   }
 
   const { user, userTags, scores, tabData, personJsonLd, breadcrumbJsonLd } = await loadPublicProfile({ id, selectedTag, tab, page })

@@ -240,6 +240,7 @@ const Sidebar = () => {
             <UserLink
               userId={session.user.id}
               username={session.user.username}
+              href="/profile"
               name={session.user.name}
               image={session.user.image}
               showAvatar={true}
@@ -403,6 +404,7 @@ const Sidebar = () => {
               <UserLink
                 userId={session.user.id}
                 username={session.user.username}
+                href="/profile"
                 name={session.user.name}
                 image={session.user.image}
                 showAvatar={true}
