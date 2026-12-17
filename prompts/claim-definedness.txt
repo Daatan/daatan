@@ -10,6 +10,7 @@ These are not faults:
 - a term with one meaning most people would take, even if a pedant could find another;
 - a choice of official source, unit or measurement detail;
 - anything about time: the deadline, the date of the event, a postponement, how long after an event something must happen. Another check handles dates;
+- rules that count only what happens from a start date on, when that date is about today ({{currentDate}}). The forecast is being made today, so people vote on what happens next, and an earlier occurrence is not a split;
 - a split that needs an exception rather than an ordinary course of events, such as a postponed vote, a party switch, a recount or a government replaced before the deadline;
 - uncertainty about what will happen, as opposed to what the words mean.
 When unsure, there is no fault.

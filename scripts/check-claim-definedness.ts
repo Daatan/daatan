@@ -13,7 +13,8 @@
  *
  * JUDGE_ONLY_FILE=<jsonl> skips drafting and judges rows {id, claimText, resolutionRules}
  * instead (the read-only false-positive sweep over prod; keep such files out of the repo).
- * VERDICTS_OUT=<jsonl> appends each verdict there.
+ * VERDICTS_OUT=<jsonl> appends each verdict there. TODAY=<YYYY-MM-DD> is the day the rows were
+ * drafted: rules that count from that day on are not a fault (#2589).
  * TEMPLATE_FILE swaps in another text of the express prompt. RUNS per case (default 3),
  * MODEL (default gemini-2.5-flash). Auth: VERTEX_ACCESS_TOKEN if set, else
  * `gcloud auth print-access-token`. GOOGLE_VERTEX_PROJECT_ID defaults to `daatan`; use
@@ -25,7 +26,7 @@ import { appendFileSync, readFileSync } from 'node:fs'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 const MODEL = process.env.MODEL ?? 'gemini-2.5-flash'
-const TODAY = '2026-08-20'
+const TODAY = process.env.TODAY ?? '2026-08-20'
 
 interface Case { id: string; input: string; expect: 'flag' | 'pass'; context: string }
 const KNESSET = `Israel's general election for the 26th Knesset is scheduled for October 27, 2026. Polls show Likud as the largest party, with no bloc certain to reach 61 seats.`
@@ -87,7 +88,7 @@ async function main() {
   const judgeTemplate = await getPromptTemplate('claim-definedness')
   let shownRaw = false
   async function judge(claimText: string, resolutionRules: string, language = 'English'): Promise<Verdict> {
-    const raw = await ask(fillPrompt(judgeTemplate, { claimText, resolutionRules, language }), claimDefinednessSchema, 0)
+    const raw = await ask(fillPrompt(judgeTemplate, { claimText, resolutionRules, language, currentDate: TODAY }), claimDefinednessSchema, 0)
     if (!shownRaw) { shownRaw = true; console.log(`raw key order: ${raw.slice(0, 160).replace(/\s+/g, ' ')}\n`) }
     const v = JSON.parse(raw) as Omit<Verdict, 'blocked'>
     // Same gate as claimDefinedness.ts.

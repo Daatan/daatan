@@ -42,9 +42,9 @@
       "schema_chars": 166
     },
     "claim-definedness": {
-      "version": "v1",
-      "hash": "90bc40719b3ebc21",
-      "chars": 3293,
+      "version": "v2",
+      "hash": "9cc9021add327972",
+      "chars": 3514,
       "schema": "claimDefinednessSchema",
       "schema_hash": "ced428afb74eff8d",
       "schema_chars": 1344
@@ -66,9 +66,9 @@
       "schema_chars": null
     },
     "express-prediction": {
-      "version": "v13",
-      "hash": "1a0fe5899a173641",
-      "chars": 12006,
+      "version": "v14",
+      "hash": "6960123210fb21e1",
+      "chars": 12787,
       "schema": "expressPredictionSchema",
       "schema_hash": "bf6fdd2ba8803489",
       "schema_chars": 2310

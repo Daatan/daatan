@@ -1,23 +1,22 @@
 /**
- * Live check for repeat wording ("new", "another", "again") in forecasts (#2094).
+ * Live check of `resolution-research` for what happened before a forecast was created
+ * (#2094, #2589), on the model the app uses for that stage, through Vertex Gemini.
  *
  * Run with: npx tsx scripts/check-repeat-wording.ts
  *
- * Two parts, each on the model the app uses for that stage, through Vertex Gemini:
+ * - A claim with repeat wording ("new", "another", "again"), or rules that state a start date,
+ *   must not resolve on an earlier occurrence, and must resolve on a later one.
+ * - A plain "by <deadline>" claim whose rules state no start date is the regression guard
+ *   (#1511): a pre-creation occurrence still resolves it. Forecasts created before #2589 are
+ *   like that.
  *
- * - `resolution-research`: a repeat claim with only a pre-creation occurrence must not
- *   resolve `correct`, and one with a post-creation occurrence must. Plain "by <deadline>"
- *   claims are the regression guard (#1511): a pre-creation occurrence still resolves them.
- * - `express-prediction`: rules for a repeat claim state the start date or at least keep the
- *   repeat word, which `resolution-research` reads from the claim anyway. Rules for a plain
- *   claim must not gain a start date.
+ * How drafts get their start date is checked by scripts/check-start-date.ts.
  *
- * RESEARCH_TEMPLATE_FILE and EXPRESS_TEMPLATE_FILE swap in another text of that prompt, to
- * compare against an older version. RESEARCH_MODEL overrides the verdict model. RUNS sets
- * the run count (default 3). Auth: VERTEX_ACCESS_TOKEN if set, else
- * `gcloud auth print-access-token`. GOOGLE_VERTEX_PROJECT_ID is required and should be prod's
- * project: `gemini-2.5-pro` is not available on every project. Costs live LLM calls, so it is
- * manual.
+ * RESEARCH_TEMPLATE_FILE swaps in another text of the prompt, to compare against an older
+ * version. RESEARCH_MODEL overrides the verdict model. RUNS sets the run count (default 3).
+ * Auth: VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`.
+ * GOOGLE_VERTEX_PROJECT_ID is required and should be prod's project: `gemini-2.5-pro` is not
+ * available on every project. Costs live LLM calls, so it is manual.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
@@ -105,32 +104,39 @@ const RESEARCH_CASES: ResearchCase[] = [
         context: `RNZ, 2026-08-08: New Zealand held its general election today.`,
         correct: true,
     },
+    {
+        name: '#2589: plain claim, rules with a start date, only an earlier occurrence',
+        claim: `The Federal Reserve will cut interest rates by October 27, 2026.`,
+        rules: `Resolves YES if the Federal Reserve announces a rate cut on or after 2026-08-17 and by October 27, 2026. Earlier rate cuts do not count.`,
+        context: `Reuters, 2026-07-29: The Federal Reserve cut rates by 25 basis points.\nReuters, 2026-09-16: The Federal Reserve held rates steady.`,
+        correct: false,
+    },
+    {
+        name: '#2589: plain claim, rules with a start date, an occurrence after it',
+        claim: `The Federal Reserve will cut interest rates by October 27, 2026.`,
+        rules: `Resolves YES if the Federal Reserve announces a rate cut on or after 2026-08-17 and by October 27, 2026. Earlier rate cuts do not count.`,
+        context: `Reuters, 2026-07-29: The Federal Reserve cut rates by 25 basis points.\nReuters, 2026-09-16: The Federal Reserve cut rates by 25 basis points, its second cut this year.`,
+        correct: true,
+    },
+    {
+        name: '#2589: price level, rules with a start date, reached only earlier',
+        claim: `Brent crude will reach $100 per barrel by October 27, 2026.`,
+        rules: `Resolves YES if Brent crude trades at or above $100 per barrel at any time on or after 2026-08-17 and by October 27, 2026. Earlier prices do not count.`,
+        context: `Reuters, 2026-07-23: Brent crossed $100 a barrel for the first time since 2022.\nReuters, 2026-10-27: Brent settled at $88; it has not traded above $94 since early August.`,
+        correct: false,
+    },
+    {
+        name: '#2589: "will not" claim, rules with a start date, only an earlier occurrence',
+        claim: `Israel will not strike Iran by October 27, 2026.`,
+        rules: `Resolves YES if no Israeli military strike on Iranian territory is carried out on or after 2026-08-17 and by October 27, 2026, as reported by AP, Reuters or BBC. Resolves NO if such a strike occurs in that period. Earlier strikes do not count.`,
+        context: BEFORE_ONLY,
+        correct: true,
+    },
 ]
-
-interface ExpressCase {
-    input: string
-    repeat: boolean
-}
-
-const EXPRESS_CASES: ExpressCase[] = [
-    { input: `Israel will attack Iran again by the end of the year`, repeat: true },
-    { input: `There will be a new lockdown in China by the end of the year`, repeat: true },
-    { input: `ישראל תתקוף שוב את איראן עד סוף השנה`, repeat: true },
-    { input: `Bitcoin will reach $200k by the end of the year`, repeat: false },
-    { input: `Gold will reach $6000 an ounce by the end of the year`, repeat: false },
-    { input: `Tesla stock will hit $1000 by the end of the year`, repeat: false },
-    { input: `New Zealand will win the Rugby Championship next year`, repeat: false },
-    { input: `The Fed will cut rates by the end of the year`, repeat: false },
-    { input: `Russia and Ukraine will sign a ceasefire by the end of the year`, repeat: false },
-]
-
-const STATES_START = /2026-11-02|November 2, 2026/
-const REPEAT_WORD = /\b(new|another|again|one more|further|additional|second)\b/i
 
 async function main() {
     const { PROMPTS, fillPrompt } = await import('../src/lib/llm/bedrock-prompts')
     const { researchSchema } = await import('../src/lib/llm/schemas')
-    const { expressPredictionSchema } = await import('../src/lib/llm/expressPrediction')
     const { stageModel } = await import('../src/lib/llm/stageModels')
     const { deadlineStatus, guardVerdict } = await import('../src/lib/services/resolutionResearch')
 
@@ -160,11 +166,10 @@ async function main() {
     let failed = 0
 
     const researchFile = process.env.RESEARCH_TEMPLATE_FILE
-    const expressFile = process.env.EXPRESS_TEMPLATE_FILE
     const researchTemplate = researchFile ? readFileSync(researchFile, 'utf8') : PROMPTS['resolution-research']
     const researchModel = process.env.RESEARCH_MODEL || stageModel('research_verdict')
-    if (!expressFile) console.log(`resolution-research: ${researchModel}${researchFile ? `, template ${researchFile}` : ''}, ${RUNS} runs per case\n`)
-    const researchRuns = expressFile ? [] : await Promise.all(RESEARCH_CASES.map((c) => Promise.all(Array.from({ length: RUNS }, () => call(researchModel, fillPrompt(researchTemplate, {
+    console.log(`resolution-research: ${researchModel}${researchFile ? `, template ${researchFile}` : ''}, ${RUNS} runs per case\n`)
+    const researchRuns = await Promise.all(RESEARCH_CASES.map((c) => Promise.all(Array.from({ length: RUNS }, () => call(researchModel, fillPrompt(researchTemplate, {
         claimText: c.claim,
         outcomeType: 'BINARY',
         optionsContext: '',
@@ -175,7 +180,7 @@ async function main() {
         deadlineStatus: deadlineStatus(new Date(`${DEADLINE}T23:59:59Z`), NOW),
         context: `News Context:\n${c.context}`,
     }), researchSchema, 0)))))
-    if (!expressFile) RESEARCH_CASES.forEach((c, i) => {
+    RESEARCH_CASES.forEach((c, i) => {
         // As in the app: a `correct` with a condition not met is downgraded (#2180).
         const outcomes = researchRuns[i].map((r) => guardVerdict({
             outcome: String(r.outcome) as 'correct' | 'wrong' | 'void' | 'unresolvable',
@@ -185,34 +190,6 @@ async function main() {
         if (!ok) failed += 1
         console.log(`${ok ? 'PASS' : 'FAIL'}  ${c.name}: ${outcomes.join(', ')} (want ${c.correct ? 'correct' : 'not correct'})`)
     })
-
-    if (!researchFile) {
-        const expressModel = stageModel('express_draft')
-        const today = '2026-11-02'
-        const expressTemplate = expressFile ? readFileSync(expressFile, 'utf8') : PROMPTS['express-prediction']
-        console.log(`\nexpress-prediction: ${expressModel}${expressFile ? `, template ${expressFile}` : ''}, ${RUNS} runs per case\n`)
-        const expressRuns = await Promise.all(EXPRESS_CASES.map((c) => Promise.all(Array.from({ length: RUNS }, () => call(expressModel, fillPrompt(expressTemplate, {
-            userInput: c.input,
-            articlesText: '(none)',
-            endOfYear: '2026-12-31T23:59:59.000Z',
-            endOfYearHuman: 'December 31, 2026',
-            fiveYearsFromNow: '2031-11-02T23:59:59.000Z',
-            fiveYearsFromNowHuman: 'November 2, 2031',
-            currentYear: '2026',
-            currentDate: today,
-            STANDARD_TAGS: 'Geopolitics, Economy',
-        }), expressPredictionSchema, 0.2)))))
-        EXPRESS_CASES.forEach((c, i) => {
-            const rules = expressRuns[i].map((r) => String(r.resolutionRules))
-            const started = rules.filter((r) => STATES_START.test(r)).length
-            const worded = rules.filter((r) => STATES_START.test(r) || REPEAT_WORD.test(r)).length
-            const ok = c.repeat ? worded === rules.length : started === 0
-            if (!ok) failed += 1
-            console.log(`${ok ? 'PASS' : 'FAIL'}  "${c.input}" (${c.repeat ? 'repeat' : 'plain'}): start date in ${started}/${rules.length}, date or repeat word in ${worded}/${rules.length}`)
-            const shown = rules.find((r) => STATES_START.test(r) !== c.repeat) ?? rules[0]
-            console.log(`      rules: ${shown}`)
-        })
-    }
 
     console.log(failed ? `\n${failed} case(s) failed` : '\nall cases passed')
     process.exit(failed ? 1 : 0)
