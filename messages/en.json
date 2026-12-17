@@ -286,6 +286,7 @@
     "unlisted": "Unlisted",
     "unlistedDesc": "Only visible via direct link",
     "saveChanges": "Save Changes",
+    "saveDone": "Saved",
     "cancel": "Cancel",
     "saveSuccess": "Changes saved successfully!",
     "saveError": "Failed to save",
