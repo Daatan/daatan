@@ -102,7 +102,7 @@ The bot's webhook stays for the rating buttons and `/status`; see
 ## Option B: Manual rollback (when GitHub Actions is unavailable)
 
 Still to be written for the GCE VM: daatan#2503. The AWS-era version of this option (SSM, ECR) went
-with the AWS box; the VM has no AWS credentials, so `scripts/rollback.sh` does not work on it either.
+with the AWS box, and its script, `scripts/rollback.sh`, with daatan#2570.
 
 ---
 

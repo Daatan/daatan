@@ -38,7 +38,9 @@ services:
       args:
         - DATABASE_URL=postgresql://daatan:${POSTGRES_PASSWORD}@postgres-staging:5432/daatan_staging
         - NEXTAUTH_URL=https://staging.daatan.com
-    image: ${ECR_REGISTRY:-272007598366.dkr.ecr.eu-central-1.amazonaws.com}/daatan-app:staging-latest
+    # The local tag infra/gcp/deploy-on-vm.sh gives the image it pulls from Artifact Registry.
+    # blue-green-deploy.sh starts this container with `docker run` from the same tag.
+    image: daatan-app:staging-latest
     container_name: daatan-app-staging
     restart: unless-stopped
     expose:
@@ -108,7 +110,7 @@ services:
       start_period: 40s
 
   app-next:
-    image: ${ECR_REGISTRY:-272007598366.dkr.ecr.eu-central-1.amazonaws.com}/daatan-app:next-latest
+    image: daatan-app:next-latest
     container_name: daatan-app-next
     restart: unless-stopped
     expose:
