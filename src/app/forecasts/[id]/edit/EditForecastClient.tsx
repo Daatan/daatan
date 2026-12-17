@@ -53,6 +53,26 @@ interface Prediction {
   original?: { claimText?: string; detailsText?: string; resolutionRules?: string }
 }
 
+interface EditForm {
+  claimText: string
+  detailsText: string
+  resolutionRules: string
+  resolveByDatetime: string
+  isPublic: boolean
+  options: string[]
+}
+
+const EMPTY_FORM: EditForm = {
+  claimText: '',
+  detailsText: '',
+  resolutionRules: '',
+  resolveByDatetime: '',
+  isPublic: true,
+  options: [],
+}
+
+const sameValue = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
+
 // RTL scripts whose edit fields need dir="rtl".
 const RTL_LANGS = new Set(['he', 'ar', 'fa', 'ur'])
 
@@ -75,14 +95,10 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
   // the English canonical is then re-derived server-side on save.
   const [editLang, setEditLang] = useState<string | null>(null)
 
-  const [formData, setFormData] = useState({
-    claimText: '',
-    detailsText: '',
-    resolutionRules: '',
-    resolveByDatetime: '',
-    isPublic: true,
-    options: [] as string[],
-  })
+  const [formData, setFormData] = useState<EditForm>(EMPTY_FORM)
+  // What the server holds, in the form's shape. Save is active only while the form differs.
+  const [savedForm, setSavedForm] = useState<EditForm>(EMPTY_FORM)
+  const isDirty = !sameValue(formData, savedForm)
 
   useEffect(() => {
     async function fetchPrediction() {
@@ -104,14 +120,16 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
 
         // Initialize form
         const resolveDate = new Date(data.resolveByDatetime)
-        setFormData({
+        const loaded: EditForm = {
           claimText: src.claimText || data.claimText || '',
           detailsText: src.detailsText ?? data.detailsText ?? '',
           resolutionRules: src.resolutionRules ?? data.resolutionRules ?? '',
           resolveByDatetime: toLocalDatetimeInput(resolveDate),
           isPublic: data.isPublic !== false,
           options: data.options?.map((o: PredictionOption) => o.text) || [],
-        })
+        }
+        setFormData(loaded)
+        setSavedForm(loaded)
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Something went wrong')
       } finally {
@@ -122,7 +140,7 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
     fetchPrediction()
   }, [id, t])
 
-  const handleChange = <K extends keyof typeof formData>(field: K, value: (typeof formData)[K]) => {
+  const handleChange = <K extends keyof EditForm>(field: K, value: EditForm[K]) => {
     setFormData(prev => ({ ...prev, [field]: value }))
     setSaveSuccess(false)
     setSaveError(null)
@@ -164,16 +182,17 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
 
   const handleSave = async () => {
     if (!prediction) return
+    const submitted = formData
     setIsSaving(true)
     setSaveError(null)
     setSaveSuccess(false)
 
     try {
-      const { options, ...rest } = formData
+      const { options, ...rest } = submitted
       // Only send options if MULTIPLE_CHOICE
       const payload = {
         ...rest,
-        resolveByDatetime: new Date(formData.resolveByDatetime).toISOString(),
+        resolveByDatetime: new Date(submitted.resolveByDatetime).toISOString(),
         ...(prediction.outcomeType === 'MULTIPLE_CHOICE' ? { options } : {}),
       }
 
@@ -196,14 +215,22 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
       // response carries the (re-derived) ENGLISH text — keep the author's original
       // wording in the fields instead of flipping them to English.
       const resolveDate = new Date(updated.resolveByDatetime)
-      setFormData(prev => ({
-        claimText: editLang ? prev.claimText : (updated.claimText || ''),
-        detailsText: editLang ? prev.detailsText : (updated.detailsText || ''),
-        resolutionRules: editLang ? prev.resolutionRules : (updated.resolutionRules || ''),
+      const saved: EditForm = {
+        claimText: editLang ? submitted.claimText : (updated.claimText || ''),
+        detailsText: editLang ? submitted.detailsText : (updated.detailsText || ''),
+        resolutionRules: editLang ? submitted.resolutionRules : (updated.resolutionRules || ''),
         resolveByDatetime: toLocalDatetimeInput(resolveDate),
         isPublic: updated.isPublic !== false,
         options: updated.options?.map((o: PredictionOption) => o.text) || [],
-      }))
+      }
+      setSavedForm(saved)
+      // A field edited while the request was running is not saved yet: keep it as typed.
+      setFormData(prev => {
+        const kept = (Object.keys(saved) as (keyof EditForm)[]).filter(
+          (key) => !sameValue(prev[key], submitted[key]),
+        )
+        return { ...saved, ...Object.fromEntries(kept.map((key) => [key, prev[key]])) }
+      })
     } catch (err) {
       log.error({ err }, 'Error saving forecast')
       setSaveError(err instanceof Error ? err.message : t('saveError'))
@@ -239,6 +266,7 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
   const isDraft = prediction.status === 'DRAFT'
   const isMultipleChoice = prediction.outcomeType === 'MULTIPLE_CHOICE'
   const textDir = editLang && RTL_LANGS.has(editLang) ? 'rtl' : undefined
+  const justSaved = saveSuccess && !isDirty
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
@@ -441,16 +469,28 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
           </div>
         </div>
 
+        {/* Above the buttons: below them it falls off the screen. */}
+        {saveError && (
+          <div
+            role="alert"
+            className="bg-red-900/20 border border-red-800/40 text-red-400 px-4 py-3 rounded-xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0" />
+            <span className="text-sm font-medium">{saveError}</span>
+          </div>
+        )}
+
         {/* Action Buttons */}
         <div className="pt-6 border-t border-navy-600 flex flex-col sm:flex-row gap-3">
           <Button
+            variant={isDirty || isSaving ? 'primary' : 'secondary'}
             onClick={handleSave}
             loading={isSaving}
-            disabled={!formData.claimText || !formData.resolveByDatetime}
-            className="sm:flex-1"
-            leftIcon={<Save className="w-4 h-4" />}
+            disabled={isSaving || !isDirty || !formData.claimText || !formData.resolveByDatetime}
+            className={`sm:flex-1 ${justSaved ? 'text-teal! opacity-100!' : ''}`}
+            leftIcon={justSaved ? <CheckCircle2 className="w-4 h-4" /> : <Save className="w-4 h-4" />}
           >
-            {t('saveChanges')}
+            {t(justSaved ? 'saveDone' : 'saveChanges')}
           </Button>
           <Button
             variant="ghost"
@@ -461,20 +501,8 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
           </Button>
         </div>
 
-        {/* Status Messages */}
-        {saveSuccess && (
-          <div className="bg-teal/10 border border-teal/20 text-teal px-4 py-3 rounded-xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
-            <CheckCircle2 className="w-4 h-4" />
-            <span className="text-sm font-medium">{t('saveSuccess')}</span>
-          </div>
-        )}
-
-        {saveError && (
-          <div className="bg-red-900/20 border border-red-800/40 text-red-400 px-4 py-3 rounded-xl flex items-center gap-2 animate-in fade-in slide-in-from-top-2">
-            <AlertCircle className="w-4 h-4" />
-            <span className="text-sm font-medium">{saveError}</span>
-          </div>
-        )}
+        {/* The button shows this by itself; screen readers need it announced. */}
+        <p role="status" className="sr-only">{justSaved ? t('saveSuccess') : ''}</p>
       </div>
 
       {editLang && (
@@ -485,7 +513,9 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
           language={editLang}
           english={prediction}
           onSaved={(changes) => {
-            setFormData((prev) => ({ ...prev, ...followCorrection(prev, prediction, changes) }))
+            const follow = (form: EditForm) => ({ ...form, ...followCorrection(form, prediction, changes) })
+            setFormData(follow)
+            setSavedForm(follow)
             setPrediction({ ...prediction, ...changes })
           }}
         />

@@ -135,24 +135,99 @@ describe('EditForecastClient', () => {
     expect(screen.getByText('Visible to everyone and on feed')).toBeInTheDocument()
   })
 
-  it('shows "No changes to save" when nothing changed', async () => {
-    // Note: Our current logic allows saving even if nothing changed, 
-    // it just sends all form fields. If we want to test "no changes", 
-    // we'd need to modify the component to track changes specifically.
-    // For now, let's just test that clicking Save works.
-    mockFetchLoad()
-    renderWithIntl(<EditForecastClient id="pred-1" />)
+  describe('Save button state', () => {
+    const CLAIM = BASE_PREDICTION.claimText
+    const saveButton = () => screen.getByRole('button', { name: /^(Save Changes|Saved)$/ })
+    const type = (from: string, to: string) =>
+      fireEvent.change(screen.getByDisplayValue(from), { target: { value: to } })
+    const answerSave = (body: object, status = 200) =>
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify(body), { status }))
 
-    await waitFor(() => screen.getByText('Save Changes'))
+    it('is off until something changes, and off again when the change is undone', async () => {
+      mockFetchLoad()
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+      await screen.findByDisplayValue(CLAIM)
 
-    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify(BASE_PREDICTION), { status: 200 })
-    )
+      expect(saveButton()).toBeDisabled()
+      type(CLAIM, 'Another claim')
+      expect(saveButton()).toBeEnabled()
+      type('Another claim', CLAIM)
+      expect(saveButton()).toBeDisabled()
 
-    fireEvent.click(screen.getByText('Save Changes'))
+      fireEvent.click(screen.getByText('Unlisted'))
+      expect(saveButton()).toBeEnabled()
+    })
 
-    await waitFor(() => {
-      expect(screen.getByText('Changes saved successfully!')).toBeInTheDocument()
+    it('follows the date and the options too', async () => {
+      const options = ['Yes', 'No', 'Maybe'].map((text, displayOrder) => ({ id: text, text, displayOrder }))
+      mockFetchLoad({ ...BASE_PREDICTION, outcomeType: 'MULTIPLE_CHOICE', options } as never)
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+      await screen.findByDisplayValue('01/01/2027')
+
+      type('01/01/2027', '02/01/2027')
+      expect(saveButton()).toBeEnabled()
+      type('02/01/2027', '01/01/2027')
+      expect(saveButton()).toBeDisabled()
+
+      type('Maybe', 'Perhaps')
+      expect(saveButton()).toBeEnabled()
+      type('Perhaps', 'Maybe')
+      expect(saveButton()).toBeDisabled()
+      fireEvent.click(screen.getAllByTitle('Remove option')[2])
+      expect(saveButton()).toBeEnabled()
+    })
+
+    it('says "Saved" after a save, until the next edit', async () => {
+      mockFetchLoad()
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+      await screen.findByDisplayValue(CLAIM)
+
+      type(CLAIM, 'Another claim')
+      answerSave({ ...BASE_PREDICTION, claimText: 'Another claim' })
+      fireEvent.click(saveButton())
+
+      await waitFor(() => expect(saveButton()).toHaveTextContent('Saved'))
+      expect(saveButton()).toBeDisabled()
+      expect(screen.getByRole('status')).toHaveTextContent('Changes saved successfully!')
+
+      type('Another claim', 'A third claim')
+      expect(saveButton()).toHaveTextContent('Save Changes')
+      expect(saveButton()).toBeEnabled()
+    })
+
+    it('stays on after a failed save, with the error above the button', async () => {
+      mockFetchLoad()
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+      await screen.findByDisplayValue(CLAIM)
+
+      type(CLAIM, 'Another claim')
+      answerSave({ error: 'Unauthorized' }, 401)
+      fireEvent.click(saveButton())
+
+      const alert = await screen.findByRole('alert')
+      expect(alert).toHaveTextContent('Unauthorized')
+      expect(alert.compareDocumentPosition(saveButton())).toBe(Node.DOCUMENT_POSITION_FOLLOWING)
+      expect(saveButton()).toBeEnabled()
+    })
+
+    it.each([
+      ['English', BASE_PREDICTION],
+      ['original-language', { ...BASE_PREDICTION, originalLanguage: 'he', original: { claimText: CLAIM } }],
+    ])('keeps what was typed during the request, still unsaved (%s)', async (_name, prediction) => {
+      mockFetchLoad(prediction as never)
+      renderWithIntl(<EditForecastClient id="pred-1" />)
+      await screen.findByDisplayValue(CLAIM)
+
+      type(CLAIM, 'Sent claim')
+      let answer!: (r: Response) => void
+      vi.spyOn(globalThis, 'fetch').mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+      fireEvent.click(saveButton())
+      type('Sent claim', 'Typed later')
+      answer(new Response(JSON.stringify({ ...prediction, claimText: 'Sent claim' }), { status: 200 }))
+
+      await waitFor(() => expect(saveButton()).toBeEnabled())
+      expect(screen.getByDisplayValue('Typed later')).toBeInTheDocument()
+      expect(saveButton()).toHaveTextContent('Save Changes')
     })
   })
 
