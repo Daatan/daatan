@@ -24,7 +24,7 @@
 ## Deployment Notes
 - PR merged to main → auto-deploys to staging (never push to main directly)
 - Push tag v* → auto-deploys to production
-- Rollback: the **Rollback** workflow (`rollback.yml`, job `rollback-gce` for production; see `docs/ROLLBACK.md`). `./scripts/rollback.sh` is the AWS-era ECR/SSM script and does not reach the GCE VMs
+- Rollback: the **Rollback** workflow (`rollback.yml`, job `rollback-gce` for production; see `docs/ROLLBACK.md`).
 - Zero-downtime: `./scripts/blue-green-deploy.sh`
 
 ## Known Issues / Gotchas

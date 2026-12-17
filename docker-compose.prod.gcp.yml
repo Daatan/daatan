@@ -13,12 +13,6 @@ services:
         mode: non-blocking
         max-buffer-size: 4m
 
-  # blue-green-deploy.sh starts this container with `docker run` from the local tag that
-  # infra/gcp/deploy-on-vm.sh pulls from Artifact Registry; this only keeps a stray
-  # `docker compose up` from reaching for ECR.
-  app:
-    image: daatan-app:latest
-
   postgres:
     logging: !override
       driver: gcplogs

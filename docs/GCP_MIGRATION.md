@@ -54,7 +54,7 @@ changes three things:
 |---|---|
 | `scripts/fetch-secrets.sh` | Reads Google Secret Manager. A failed read is fatal; on AWS it falls back to the old `.env` |
 | `scripts/blue-green-deploy.sh` | Layers `docker-compose.staging.gcp.yml` over the compose file (nginx and postgres log through `gcplogs`) and starts the app with `--log-driver gcplogs` |
-| `scripts/cleanup-docker-images.sh` | No change of its own. `IMAGE_REPO` selects the registry to prune |
+| `scripts/cleanup-docker-images.sh` | No change of its own. `IMAGE_REPO` (required) names the image repository to prune |
 
 ### Verifying on the VM, and the certificates
 
@@ -394,7 +394,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 |---|---|---|
 | Backup and restore verification (`aws s3`) | `scripts/backup-db.sh`, `verify-backup.sh` | **Done for both:** with `DEPLOY_PLATFORM=gcp` they use `gcloud storage` against `GCS_BACKUP_BUCKET` (default the production bucket); without it nothing changes. The bucket keeps each object 14 days and refuses to delete it, so a dump goes to `backups/incoming/` first and is copied into `backups/` only once it is complete; the bucket's 30-day lifecycle rule expires both, in place of the keep-60 prune. `gce-deploy` ships both scripts to the VM |
 | Snapshot strip (`aws s3`) | `scripts/strip-snapshot-sources.sh` | **Done:** with `DEPLOY_PLATFORM=gcp` it keeps the archive in `gs://<GCS_BACKUP_BUCKET>/archive/context-snapshot-sources/` with `gcloud storage`; without it nothing changes. `gce-deploy` ships it to the VM. **Before its first run on GCE, sync `archive/` from S3 and compare object counts and sizes:** the archive is the only copy of what the strip removed, and a restore reads only from the platform's own bucket |
-| Operator scripts: `restore_secrets.sh` (Secrets Manager), `rollback.sh` (ECR), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
+| Operator scripts: `restore_secrets.sh` (Secrets Manager), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
 | EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | **Done:** the EC2 path with `curl -f`, the host name anywhere else. Both run from timers on the VM (`daatan-disk-check`, `daatan-health-check`) |
 | EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | Deleted from `terraform/` (daatan#2566) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Turned on by hand in the cutover window |
 | EventBridge staging stop, 03 UTC | Deleted from `terraform/` | **Done:** systemd timer |

@@ -266,7 +266,6 @@ src/
 | Script | Purpose | Usage |
 |--------|---------|-------|
 | `blue-green-deploy.sh` | Zero-downtime deployment | `./scripts/blue-green-deploy.sh [production\|staging]` |
-| `rollback.sh` | Quick rollback to previous commit | `./scripts/rollback.sh [production\|staging]` |
 | `verify-health.sh` | HTTP health check (CI-safe) | `./scripts/verify-health.sh <url>` |
 | `verify-logs.sh` | Docker log inspection (server-only) | `./scripts/verify-logs.sh <staging\|production>` |
 | `verify-deploy.sh` | Wrapper: health check + log inspection | `./scripts/verify-deploy.sh <url> [environment]` |

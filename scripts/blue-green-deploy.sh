@@ -222,7 +222,7 @@ echo ""
 echo "🧹 Pre-build cleanup: pruning unused Docker images to free space..."
 docker image prune -f || true
 # docker builder prune -af is intentionally omitted: CI deploys use SKIP_BUILD=true
-# (images arrive pre-built from ECR), so there is no build cache on the server to prune.
+# (images arrive pre-built from Artifact Registry), so there is no build cache on the server to prune.
 # Running it would destroy BuildKit cache uselessly and takes 10-20 seconds.
 # docker volume prune -f || true  <-- DISABLING TO PREVENT DATA LOSS
 
@@ -244,37 +244,6 @@ BUILD_ARGS="$BUILD_ARGS --build-arg BUILD_TIMESTAMP=$BUILD_TIMESTAMP"
 # Build the image without stopping the running container
 if [ "${SKIP_BUILD}" == "true" ]; then
     echo "[+${SECONDS}s] 🔨 Phase 2: Skipping build (using pre-pulled image)..."
-
-    # Login and Pull if ECR info provided
-    if [ -n "$ECR_REGISTRY" ] && [ -n "$IMAGE_TAG" ]; then
-        echo "🔐 Logging in to ECR ($ECR_REGISTRY)..."
-        # Determine region from registry URL (e.g. 123.dkr.ecr.eu-central-1.amazonaws.com)
-        # ECR_REGISTRY is set by deploy.yml env or passed to this script
-        REGION=$(echo "$ECR_REGISTRY" | cut -d'.' -f4)
-        if [ -z "$REGION" ]; then REGION="eu-central-1"; fi # Fallback to Frankfurt as per docker-compose
-
-        aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$ECR_REGISTRY"
-
-        FULL_IMAGE="$ECR_REGISTRY/daatan-app:$IMAGE_TAG"
-        echo "⬇️  Pulling image $FULL_IMAGE..."
-        docker pull "$FULL_IMAGE"
-
-        echo "🏷️  Tagging image..."
-        if [ "$ENVIRONMENT" = "staging" ]; then
-             docker tag "$FULL_IMAGE" "daatan-app:staging-latest"
-             IMAGE_NAME="daatan-app:staging-latest"
-        else
-             docker tag "$FULL_IMAGE" "daatan-app:latest"
-             IMAGE_NAME="daatan-app:latest"
-        fi
-    else
-        echo "⚠️  ECR_REGISTRY or IMAGE_TAG not set, assuming image exists locally."
-        if [ "$ENVIRONMENT" = "staging" ]; then
-            IMAGE_NAME="daatan-app:staging-latest"
-        else
-            IMAGE_NAME="daatan-app:latest"
-        fi
-    fi
     # Build the image without stopping the running container
     # docker compose -f docker-compose.prod.yml build $NO_CACHE_FLAG $BUILD_ARGS $SERVICE
     echo "⚠️ Skipping build on server (source not available). Using pulled image."
