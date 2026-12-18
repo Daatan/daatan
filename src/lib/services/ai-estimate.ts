@@ -3,6 +3,7 @@ import { llmService } from '@/lib/llm'
 import { withRetry } from '@/lib/utils/retry'
 import { createLogger } from '@/lib/logger'
 import { forStage } from '@/lib/llm/stageModels'
+import { fillPrompt, promptTemplate } from '@/lib/llm/bedrock-prompts'
 import { CLAIM_LLM_SOURCE } from '@/lib/services/ai-source'
 
 const log = createLogger('ai-estimate')
@@ -21,7 +22,7 @@ export async function triggerAiProbabilityEstimate(
       async () => {
         const response = await llmService.generateContent({
           ...forStage('ai_estimate'),
-          prompt: `You are a calibrated forecasting assistant. Given the following prediction claim, estimate the probability (0–100) that it will resolve as TRUE/correct. Reply with ONLY a single integer between 0 and 100, nothing else.\n\nClaim: ${claimText}`,
+          prompt: fillPrompt(promptTemplate('ai-estimate'), { claimText }),
         })
         const text = response.text.trim()
         const value = parseInt(text, 10)

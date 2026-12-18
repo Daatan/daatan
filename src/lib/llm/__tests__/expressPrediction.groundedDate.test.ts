@@ -5,7 +5,8 @@ vi.mock('../../utils/scraper', () => ({ fetchUrlContent: vi.fn() }))
 vi.mock('../../services/oracleSearch', () => ({ oracleSearch: vi.fn(async () => []) }))
 vi.mock('../index', () => ({ llmService: { generateContent: vi.fn(), primarySearches: vi.fn(() => false) } }))
 vi.mock('../searchQuery', () => ({ buildSearchQuery: vi.fn(async (t: string) => t) }))
-vi.mock('../bedrock-prompts', () => ({
+vi.mock('../bedrock-prompts', async (importOriginal) => ({
+  promptTemplate: (await importOriginal<typeof import('../bedrock-prompts')>()).promptTemplate,
   getPromptTemplate: vi.fn(async () => 'TEMPLATE'),
   // Echo the articles text into the prompt so a test can see what the model was shown.
   fillPrompt: vi.fn((_t: string, vars: Record<string, unknown>) => `PROMPT\n${String(vars.articlesText ?? '')}`),

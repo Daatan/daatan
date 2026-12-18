@@ -1,6 +1,7 @@
 import { llmService } from './index'
 import { createLogger } from '@/lib/logger'
 import { forStage } from '@/lib/llm/stageModels'
+import { fillPrompt, promptTemplate } from './bedrock-prompts'
 
 const log = createLogger('search-query')
 
@@ -34,15 +35,6 @@ export function cleanClaimForSearch(claim: string): string {
     .trim()
 }
 
-const EXTRACTION_PROMPT = `Turn this forecast claim into a concise web-search query that retrieves news coverage of the underlying topic.
-- Keep the key named entities and the core subject.
-- Drop filler, hedging, probability wording, and specific dates.
-- Output 3-8 words only. No quotes, no punctuation, no explanation.
-
-Claim: "{claim}"
-
-Search query:`
-
 /**
  * Turn a full-sentence forecast claim into a focused search query via a fast
  * LLM call. Sentence-style claims retrieve poorly; key entities/topic do better.
@@ -56,7 +48,7 @@ export async function buildSearchQuery(claim: string): Promise<string> {
   if (cleaned.length === 0) return claim.trim()
 
   const extraction = (async (): Promise<string> => {
-    const prompt = EXTRACTION_PROMPT.replace('{claim}', () => cleaned)
+    const prompt = fillPrompt(promptTemplate('search-query'), { claim: cleaned })
     // Thinking off (daatan#1890): the answer is 3-8 words, but default dynamic thinking on
     // gemini-2.5-flash spent ~630 tokens reasoning about it. That made p50 3.1 s and p90
     // 6.2 s, and 7 of 26 prod calls hit QUERY_TIMEOUT_MS, so search fell back to the raw

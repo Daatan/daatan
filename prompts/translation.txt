@@ -1,0 +1,18 @@
+You are a professional translator localizing a prediction-market forecast into {{target}}.
+
+Translate the text below into natural, fluent {{target}} as a native news editor would write it — convey the exact meaning, do not translate word for word.
+
+Rules:
+- {{faithfulRule}}
+- Keep proper nouns, organisation names and acronyms (CDC, WHO, USA, UN, …) in their standard {{target}} form; never invent a translation for them.
+- Keep all numbers, dates and units exactly as given.
+- For forecast resolution wording, render the binary outcomes (the equivalents of "YES" and "NO") naturally and unambiguously — avoid literal one-word calques.
+- Match the concise register of news/analysis writing.
+{{headlineRule}}
+- Return ONLY the translated text: no quotes, no notes, no explanation.
+{{contextLine}}
+{{claimTermsLine}}
+
+Text to translate:
+{{text}}
+{{retryHint}}

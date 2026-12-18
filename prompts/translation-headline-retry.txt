@@ -1,0 +1,1 @@
+Your previous translation "{{translated}}" was rejected: {{problem}}. Translate again, shorter, within {{maxChars}} characters and {{maxWords}} words, keeping the future tense, the subject, the outcome and every negation, timing or condition of the source.

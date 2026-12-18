@@ -13,6 +13,7 @@ import {
     retroEventCheckSchema,
     topicSuggestSchema,
     groundedDateReleaseSchema,
+    translationCheckSchema,
     rulesSchema,
     voteDecisionSchema,
 } from './schemas'
@@ -70,6 +71,25 @@ export const PROMPT_SCHEMAS: Record<PromptName, Schema | null> = {
     'retro-event-check': retroEventCheckSchema,
     'topic-suggest': topicSuggestSchema,
     'grounded-date-release': groundedDateReleaseSchema,
+    // #2602. Only the meaning check has a schema; the detect and date-lookup prompts ask for
+    // JSON in prose because they also run with Google Search, which Vertex will not combine
+    // with a response schema.
+    'headline': null,
+    'headline-polarity-retry': null,
+    'headline-shorten-retry': null,
+    'translation': null,
+    'translation-faithful-rule': null,
+    'translation-headline-rule': null,
+    'translation-context': null,
+    'translation-claim-terms': null,
+    'translation-headline-retry': null,
+    'translation-detect': null,
+    'translation-grounded-retry': null,
+    'translation-check': translationCheckSchema,
+    'grounded-date-lookup': null,
+    'express-search-block': null,
+    'search-query': null,
+    'ai-estimate': null,
 }
 
 /**
@@ -100,6 +120,7 @@ export const PROMPT_SCHEMA_NAMES: Partial<Record<PromptName, string>> = {
     'retro-event-check': 'retroEventCheckSchema',
     'topic-suggest': 'topicSuggestSchema',
     'grounded-date-release': 'groundedDateReleaseSchema',
+    'translation-check': 'translationCheckSchema',
 }
 
 export interface PromptFingerprint {
