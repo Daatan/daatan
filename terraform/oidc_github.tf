@@ -26,13 +26,10 @@ resource "aws_iam_role" "github_actions" {
         # rename), plus an owner-agnostic sub pattern on the repo name — case-proof
         # regardless of the org login's casing.
         #
-        # sub is limited to the two contexts that legitimately need AWS (platform#34):
-        #  - main: scheduled/dispatched workflows on the default branch, and the
-        #    main-branch image build + staging deploy in deploy.yml
-        #  - environment:production: was the deploy to the AWS box. No job uses it
-        #    for AWS since daatan#2564; it goes with the ECR grants (daatan#2570)
-        # Feature branches, PRs and other tags get no credentials, so pushing a
-        # branch with a modified workflow can no longer reach the servers.
+        # sub is limited to main (platform#34): the scheduled and dispatched report and
+        # watchdog workflows on the default branch. Feature branches, PRs, tags and
+        # environment:production get no credentials. The last one was the deploy to the
+        # AWS box and went with the ECR grants (daatan#2570).
         Condition = {
           StringEquals = {
             "token.actions.githubusercontent.com:aud"           = "sts.amazonaws.com"
@@ -41,7 +38,6 @@ resource "aws_iam_role" "github_actions" {
           StringLike = {
             "token.actions.githubusercontent.com:sub" = [
               "repo:*/${split("/", var.github_repository)[1]}:ref:refs/heads/main",
-              "repo:*/${split("/", var.github_repository)[1]}:environment:production",
             ]
           }
         }
@@ -52,40 +48,6 @@ resource "aws_iam_role" "github_actions" {
   tags = {
     Name = "daatan-github-actions-${var.environment}"
   }
-}
-
-# ECR permissions: push/pull images
-resource "aws_iam_role_policy" "github_actions_ecr" {
-  name = "daatan-github-ecr"
-  role = aws_iam_role.github_actions.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = [
-          "ecr:GetAuthorizationToken"
-        ]
-        Resource = "*"
-      },
-      {
-        Effect = "Allow"
-        Action = [
-          "ecr:BatchCheckLayerAvailability",
-          "ecr:GetDownloadUrlForLayer",
-          "ecr:BatchGetImage",
-          # rollback.yml lists/checks version tags with describe-images
-          "ecr:DescribeImages",
-          "ecr:PutImage",
-          "ecr:InitiateLayerUpload",
-          "ecr:UploadLayerPart",
-          "ecr:CompleteLayerUpload"
-        ]
-        Resource = aws_ecr_repository.daatan_app.arn
-      }
-    ]
-  })
 }
 
 # Cost Explorer (read-only) + the one SSM parameter it needs — for the daily

@@ -10,8 +10,8 @@
 # recovery is the GCE runbook, Daatan/docs runbooks/prod-restore-gce.md.
 #
 # Kept: the VPC, subnet, security group, key pair and the EC2 role/instance profile (no running
-# cost; the role is still named in Daatan/elections' ECR repository policy), and the prod backup
-# bucket (Object Lock on its newest dump; removed separately in Daatan/platform#76).
+# cost), and the prod backup bucket (Object Lock on its newest dump; removed separately in
+# Daatan/platform#76).
 
 # ====================================================================
 # STAGING INSTANCE: removed (Daatan/platform#76)

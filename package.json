@@ -1,6 +1,6 @@
 {
   "name": "daatan",
-  "version": "1.96.41",
+  "version": "1.96.42",
   "private": true,
   "engines": {
     "node": ">=24.0.0 <25"
