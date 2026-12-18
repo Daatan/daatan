@@ -5,7 +5,8 @@ vi.mock('../../utils/scraper', () => ({ fetchUrlContent: vi.fn() }))
 vi.mock('../../services/oracleSearch', () => ({ oracleSearch: vi.fn() }))
 vi.mock('../index', () => ({ llmService: { generateContent: vi.fn() } }))
 vi.mock('../searchQuery', () => ({ buildSearchQuery: vi.fn(async (t: string) => t) }))
-vi.mock('../bedrock-prompts', () => ({
+vi.mock('../bedrock-prompts', async (importOriginal) => ({
+  promptTemplate: (await importOriginal<typeof import('../bedrock-prompts')>()).promptTemplate,
   getPromptTemplate: vi.fn(async () => 'TEMPLATE'),
   fillPrompt: vi.fn(() => 'PROMPT'),
 }))

@@ -1,0 +1,3 @@
+BEGIN
+ARTICLES {{target}} {{claim}} {{text}} {claim} $& $1 `tick`
+END

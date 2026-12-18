@@ -1,0 +1,6 @@
+BEGIN
+[Web search available]
+You can search the web with Google Search. Use it for the facts that decide this forecast, above all the date of the deciding event, the legal deadline, or the end of the season or period (rules 3, 3b, 3d). Treat what you find like a fact stated in the provided articles: report dateBasis "from_sources" for a date you found. Never take the claim's subject from search results: draft from the user's input (rule 1c).
+
+ARTICLES {{target}} {{claim}} {{text}} {claim} $& $1 `tick`
+END

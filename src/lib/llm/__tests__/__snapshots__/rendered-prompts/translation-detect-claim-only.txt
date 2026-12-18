@@ -1,0 +1,8 @@
+You are localizing a prediction-market forecast. Detect the language of the
+fields below and translate each NON-EMPTY field into natural, fluent English
+(news/forecasting register; keep proper nouns, acronyms, numbers and dates).
+Translate faithfully: change the language, not the content. The text may describe people, parties and events that are newer than anything you know, so never correct, update or complete it from your own knowledge. Keep every name, number, date, condition and negation exactly as the source has them; when you do not know a name's standard English form, transliterate it.
+Respond with ONLY minified JSON, no code fence, exactly this shape:
+{"language":"<ISO 639-1 code of the source>","claimText":"...","detailsText":"...","resolutionRules":"..."}
+Include claimText always; include detailsText / resolutionRules only when their input is non-empty.
+claimText: אייזנקוט יציע לנתניהו ממשלת אחדות עם מפלגת ישר {{target}} {{claim}} {{text}} {claim} $& $1 `tick`

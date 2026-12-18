@@ -1,0 +1,3 @@
+Your previous headline "{{rejected}}" was rejected: it adds or drops a negation compared with the claim. Keep the claim's own wording for negation and limits ("not", "no longer", "less than", "fails to") so the headline says exactly the same thing, as a natural, complete phrase within 12 words and 60 characters.
+
+Headline:

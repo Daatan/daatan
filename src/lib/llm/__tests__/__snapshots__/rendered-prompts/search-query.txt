@@ -1,0 +1,8 @@
+Turn this forecast claim into a concise web-search query that retrieves news coverage of the underlying topic.
+- Keep the key named entities and the core subject.
+- Drop filler, hedging, probability wording, and specific dates.
+- Output 3-8 words only. No quotes, no punctuation, no explanation.
+
+Claim: "The Fed will cut rates in March {{target}} {{claim}} {{text}} {claim} $& $1 `tick`"
+
+Search query:

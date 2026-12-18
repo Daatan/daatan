@@ -1,0 +1,1 @@
+- This is a news-feed card headline that must fit on two lines of a phone screen. Keep the future tense and every qualifier (timing, condition, negation) of the source, and keep it about as short as the source: one short sentence, no added words, no trailing period.

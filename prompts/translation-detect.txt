@@ -1,0 +1,8 @@
+You are localizing a prediction-market forecast. Detect the language of the
+fields below and translate each NON-EMPTY field into natural, fluent English
+(news/forecasting register; keep proper nouns, acronyms, numbers and dates).
+{{faithfulRule}}{{groundedRetry}}
+Respond with ONLY minified JSON, no code fence, exactly this shape:
+{"language":"<ISO 639-1 code of the source>","claimText":"...","detailsText":"...","resolutionRules":"..."}
+Include claimText always; include detailsText / resolutionRules only when their input is non-empty.
+{{fields}}

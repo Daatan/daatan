@@ -1,6 +1,14 @@
 {
   "_comment": "Source of truth for src/lib/llm/__tests__/promptLock.test.ts. Each entry pins BOTH halves of the text one prompt sends: `hash`/`chars` cover the prose in PROMPTS (hashed with {{appName}} still a placeholder), and `schema_hash`/`schema_chars` cover the paired response schema as JSON.stringify emits it — its `description` fields are model-facing instructions, and retro measured the schema half at 27% of its extractor prompt (retro#700). `schema: null` means the prompt genuinely has no schema; its prose is still locked. `chars` sits beside each hash so growth shows as a number in the diff rather than as an opaque hash change. Hashes are the first 16 hex chars of SHA-256. Regenerate with `npx tsx scripts/update-prompt-lock.ts`; `version` is never written by the script — bump it by hand in the same commit when the edit changes model behaviour, and add a row to docs/PROMPTS.md. Versions all start at v1: the Bedrock version numbers these prompts carried until #1658 counted edits to the prose alone, so they do not describe the same thing and are not carried forward (issue #1658 records what each was on).",
   "prompts": {
+    "ai-estimate": {
+      "version": "v1",
+      "hash": "76c7f89503fd17ac",
+      "chars": 240,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
     "backfill-rules": {
       "version": "v1",
       "hash": "27cf32cce7e08038",
@@ -73,6 +81,14 @@
       "schema_hash": "bf6fdd2ba8803489",
       "schema_chars": 2310
     },
+    "express-search-block": {
+      "version": "v1",
+      "hash": "5386b45d67c320f6",
+      "chars": 441,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
     "extract-prediction": {
       "version": "v1",
       "hash": "c99646d91552643e",
@@ -85,6 +101,14 @@
       "version": "v1",
       "hash": "49bf5312ccfe39ff",
       "chars": 1087,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "grounded-date-lookup": {
+      "version": "v1",
+      "hash": "3f39d96d1abf87c5",
+      "chars": 1566,
       "schema": null,
       "schema_hash": null,
       "schema_chars": null
@@ -104,6 +128,30 @@
       "schema": "guessChancesSchema",
       "schema_hash": "23d6ee05b2166419",
       "schema_chars": 429
+    },
+    "headline": {
+      "version": "v1",
+      "hash": "27ad1d085cc516d6",
+      "chars": 1938,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "headline-polarity-retry": {
+      "version": "v1",
+      "hash": "d5f8a66f858b10c6",
+      "chars": 324,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "headline-shorten-retry": {
+      "version": "v1",
+      "hash": "bb84d12afc446de9",
+      "chars": 334,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
     },
     "panel-estimate": {
       "version": "v1",
@@ -177,6 +225,14 @@
       "schema_hash": "61c9938bf39f33b0",
       "schema_chars": 793
     },
+    "search-query": {
+      "version": "v1",
+      "hash": "c0b1b95881702f3a",
+      "chars": 330,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
     "suggest-tags": {
       "version": "v1",
       "hash": "14d83d6cb870e53f",
@@ -208,6 +264,78 @@
       "schema": "topicSuggestSchema",
       "schema_hash": "cc26041087d0917f",
       "schema_chars": 1371
+    },
+    "translation": {
+      "version": "v1",
+      "hash": "66bb101f2bfac323",
+      "chars": 858,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-check": {
+      "version": "v1",
+      "hash": "56e488279e641f42",
+      "chars": 931,
+      "schema": "translationCheckSchema",
+      "schema_hash": "8c679807f7789b80",
+      "schema_chars": 596
+    },
+    "translation-claim-terms": {
+      "version": "v1",
+      "hash": "21272f68f52ce223",
+      "chars": 153,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-context": {
+      "version": "v1",
+      "hash": "60dbb780bcf90a3c",
+      "chars": 151,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-detect": {
+      "version": "v1",
+      "hash": "fc39625d13177bdc",
+      "chars": 550,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-faithful-rule": {
+      "version": "v1",
+      "hash": "68164d6febfa21be",
+      "chars": 372,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-grounded-retry": {
+      "version": "v1",
+      "hash": "5022446fd8dab8d1",
+      "chars": 278,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-headline-retry": {
+      "version": "v1",
+      "hash": "ff784fbfe4405216",
+      "chars": 256,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
+    },
+    "translation-headline-rule": {
+      "version": "v1",
+      "hash": "107574a79fc7ea00",
+      "chars": 266,
+      "schema": null,
+      "schema_hash": null,
+      "schema_chars": null
     },
     "update-context": {
       "version": "v1",

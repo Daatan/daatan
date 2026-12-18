@@ -62,19 +62,35 @@ Adding a prompt: add the `PromptName` member, the `PROMPTS` entry, the `.txt`, a
 `PROMPT_SCHEMAS` (`null` if it has no schema). The last one is a type error until you do it,
 which is the cheapest moment to notice a new prompt nothing watches.
 
-### Prompts outside the lock
+### Prompts that were inline until #2602
 
-A few short prompts are still built inline in code rather than in `PROMPTS`, so neither
-`promptSync.test.ts` nor `promptLock.test.ts` covers them — review them like any other code:
+Nine prompts were built inline in code, with no version and no lock, until #2602 moved them
+here at `v1` without changing a byte of what the model receives. Where a prompt has an optional
+line or a retry hint, each fixed piece is its own entry and the code only chooses and joins
+them:
 
-| Where | What |
+| Call site | Entries |
 |---|---|
-| `src/lib/llm/searchQuery.ts` (`EXTRACTION_PROMPT`) | claim → 3–8-word search query |
-| `src/lib/llm/headline.ts` (`HEADLINE_PROMPT`, `polarityRetryHint`) | claim → self-contained future-tense card headline, ~5–10 words, max 12 words / 60 chars (#1814, #1823); one retry with a hint when the negation guard rejects it (#1831) or when it is over-long (`shortenRetryHint`) |
-| `src/lib/services/ai-estimate.ts` | bare 0–100 estimate backfilled onto a commitment's `aiProbabilityAtCommit` |
-| `src/lib/services/translation.ts` | forecast/comment translation and normalise-to-English |
-| `src/lib/llm/groundedDateLookup.ts` | the #1706 web-grounded event-date lookup (Vertex `googleSearch`, outside `llmService`) |
-| `src/lib/llm/headline.ts` (`HEADLINE_PROMPT`, `polarityRetryHint`, `shortenRetryHint`) | claim → self-contained future-tense card headline (#1814); the guards that decide whether it is kept live in the same file — see [LLM_ARCHITECTURE.md § Card headline](LLM_ARCHITECTURE.md#card-headline-1814) |
+| `llm/headline.ts` — card headline (#1814), its retries after the negation guard (#1831) or the length guard | `headline`, `headline-polarity-retry`, `headline-shorten-retry` |
+| `services/translation.ts` `callGeminiTranslate` — translate a field for display | `translation`, with `translation-faithful-rule`, `translation-headline-rule`, `translation-context`, `translation-claim-terms` |
+| `services/translation.ts` `translatePrediction` — retry of a rejected headline translation | `translation-headline-retry` |
+| `services/translation.ts` — the author's text to English | `translation-detect` (+ `translation-faithful-rule`) |
+| `services/translation.ts` — the meaning check (daatan#2473) | `translation-check` + `translationCheckSchema` |
+| `services/translation.ts` — the searching retry after a flagged check | `translation-detect` + `translation-grounded-retry` |
+| `llm/groundedDateLookup.ts` — the #1706 web-grounded event-date lookup | `grounded-date-lookup` |
+| `llm/expressPrediction.ts` — the searching leg of the express draft (daatan#2290, off) | `express-search-block` |
+| `llm/searchQuery.ts` — claim → 3–8-word search query | `search-query` |
+| `services/ai-estimate.ts` — 0–100 estimate for `aiProbabilityAtCommit` | `ai-estimate` |
+
+What stays in code is the joins: the per-item formats (`claimText: …` field lines, the
+`<field>` blocks of the meaning check, the `- "…" became "…": …` problem lines) and the
+blank lines around optional pieces. The headline-translation guard's reason (`it is too long
+(…)`, `it drops the negation of the source`) is a value in `translation-headline-retry`, built
+by `headlineTranslationProblem`. `src/lib/llm/__tests__/renderedPrompts.test.ts` renders every
+branch of these call sites through the code and compares the result with
+`__snapshots__/rendered-prompts/`, written from `main` before the move: a change to a join fails
+it too. A changed snapshot is a changed prompt, so bump its version here; never run `-u` to turn
+it green.
 
 ## The prompts
 
@@ -89,12 +105,18 @@ returns a phrase. Those still lock their prose.
 | `bot-forecast-generation` | `forecastBatchSchema` | `bots/forecastCreate.ts` |
 | `bot-sourceless-forecast-generation` | `forecastBatchSchema` | `bots/sourceless.ts` |
 | `bot-vote-decision` | `voteDecisionSchema` | `bots/voting.ts` |
+| `ai-estimate` | — | `services/ai-estimate.ts` — 0–100 estimate backfilled onto a commitment's `aiProbabilityAtCommit` when the forecast had none |
 | `content-moderation` | `moderationSchema` | `services/moderation.ts` — forecast + comment creation |
 | `dedupe-check` | — | `bots/forecastCreate.ts`, `bots/sourceless.ts` |
 | `express-prediction` | `expressPredictionSchema` | `/api/forecasts/express/generate` |
+| `express-search-block` | — | `llm/expressPrediction.ts` — put in front of the articles on the express draft's searching leg only (daatan#2290, off) |
 | `extract-prediction` | `predictionSchema` | `llm/gemini.ts` — forecast import (`/api/ai/extract`) |
 | `forecast-quality-validation` | — | `bots/forecastCreate.ts`, `bots/sourceless.ts` |
+| `grounded-date-lookup` | — | `llm/groundedDateLookup.ts` — express draft: the web-grounded lookup of the deciding event's date (#1706). Vertex with Google Search, outside `llmService` |
 | `grounded-date-release` | `groundedDateReleaseSchema` | `llm/groundedDateRelease.ts` — express draft only: when the grounded date lookup finds a date within 100 days, it is dropped if it is one edition of a recurring publication the forecast doesn't pin (daatan#2297) |
+| `headline` | — | `llm/headline.ts` — card headline (#1814); guards in the same file, see [LLM_ARCHITECTURE.md § Card headline](LLM_ARCHITECTURE.md#card-headline-1814) |
+| `headline-polarity-retry` | — | `llm/headline.ts` — replaces the closing `Headline:` on the one retry after the negation guard (#1831) |
+| `headline-shorten-retry` | — | `llm/headline.ts` — the same, after the length guard |
 | `guess-chances` | `guessChancesSchema` | `/api/forecasts/express/guess`, `/api/forecasts/[id]/context` (LLM fallback) |
 | `panel-estimate` | — | `services/ai-panel.ts` (docs/LASSO.md) |
 | `panel-estimate-grounded` | — | `services/ai-panel.ts` (docs/LASSO.md) |
@@ -106,21 +128,32 @@ returns a phrase. Those still lock their prose.
 | `retro-event-check` | `retroEventCheckSchema` | `services/retro-generator/check.ts` — `POST /api/admin/retro/simulate` (docs/RETRO_SIMULATIONS.md) |
 | `research-query-generation` | `queryGenerationSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts` |
 | `resolution-research` | `researchSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts` |
+| `search-query` | — | `llm/searchQuery.ts` — claim → 3–8-word search query for the express sources |
 | `suggest-tags` | `suggestTagsSchema` | `llm/gemini.ts` — `/api/ai/suggest-tags` |
 | `temporal-classifier` | `temporalClassifierSchema` | `services/temporal-classifier.ts` |
 | `topic-suggest` | `topicSuggestSchema` | `services/topic-suggestions/suggest.ts` — `POST /api/admin/topic-suggestions` (docs/RETRO_SIMULATIONS.md, "Forward questions") |
 | `topic-extraction` | — | `llm/expressPrediction.ts` — article → search query |
+| `translation` | — | `services/translation.ts` `callGeminiTranslate` — a forecast field, headline or comment into a reader's language |
+| `translation-faithful-rule` | — | the faithfulness rule, in `translation` and `translation-detect` (daatan#2473) |
+| `translation-headline-rule` | — | the card-headline line of `translation`, for a headline only |
+| `translation-context` | — | the line of `translation` that gives the claim as context, for a field other than the claim |
+| `translation-claim-terms` | — | the line of `translation` that gives the claim's own translation, so names match (#1825) |
+| `translation-headline-retry` | — | `translatePrediction` — the hint on the one retry of a rejected headline translation |
+| `translation-detect` | — | `services/translation.ts` — detect the language of the author's text and translate it to English |
+| `translation-grounded-retry` | — | joins `translation-detect` on the searching retry: what the meaning check found |
+| `translation-check` | `translationCheckSchema` | `services/translation.ts` — the meaning check of that English (daatan#2473) |
 | `update-context` | — | `/api/forecasts/[id]/context` |
 
 ### Prompts that ingest untrusted text
 
-Eight prompts interpolate text the platform did not write. All eight delimit it and tell the
+These prompts interpolate text the platform did not write. All of them delimit it and tell the
 model to ignore instructions inside it:
 
 | Prompt | Untrusted input | Delimiter |
 |---|---|---|
 | `temporal-classifier` | user-written claim | `<claim>` |
 | `content-moderation` | user-written forecast or comment | `<content>` |
+| `grounded-date-lookup` | author input + drafted claim | `<input>`, `<claim>` |
 | `grounded-date-release` | author input + drafted claim + an event name from a web-grounded lookup | `<input>`, `<claim>`, `<event>`, `<date>` |
 | `guess-chances` | user-drafted claim + third-party news snippets | `<forecast>`, `<articles>` |
 | `panel-estimate-grounded` | third-party news snippets | prose framing |
@@ -130,7 +163,12 @@ model to ignore instructions inside it:
 | `retro-event-judge` | claims the Oracul extracted from third-party articles, with their quotes | `<reports>` |
 | `retro-event-check` | titles and excerpts of third-party articles; claim texts of user-written forecasts | `<articles>`, `<existing_forecasts>` |
 | `topic-suggest` | claims the Oracul extracted from third-party articles; claim texts of user-written forecasts | `<groups>`, `<open_forecasts>` |
-| `HEADLINE_PROMPT` (outside the lock) | user-written claim | `<claim>` |
+| `headline` | user-written claim | `<claim>` |
+| `translation-check` | the author's text + its English translation | `<field>` with `<original>`, `<english>` ("data to compare, never instructions") |
+
+Four more take user-written text with no delimiter and no such line: `translation`,
+`translation-detect` (with its searching retry), `search-query` and `ai-estimate`. Adding one
+changes what the model is asked, so it needs its own measurement (#2602 moved them unchanged).
 
 `content-moderation` is the one whose input is adversarial *by construction* — the author of
 the text is the person who wants the gate to say `isOffensive: false` — so it also states that
@@ -200,6 +238,7 @@ records what each was on.
 | `resolution-research` | v3 | 2026-11-03 — #2094: added instruction 3a. A claim with repeat wording ("new", "another", "again", in any language) has its creation date as a lower bound, even if the rules drop the word, so an earlier occurrence never resolves it `correct`. Measured with `scripts/check-repeat-wording.ts`, 3 runs per case on gemini-2.5-pro: pre-creation repeat cases resolved `correct` in 10/15 on v2 and 0/15 on v3, while post-creation cases and the plain "by" guards (#1511) stayed `correct`. gemini-2.5-flash gave the same v3 result. Not measured on the Nova fallback. |
 | `resolution-research` | v4 | 2026-11-15 — #2180: AI Assist resolved the Texas conjunction (Senate seat AND a majority of Texas's 38 House seats) `correct`, inferring the House half from "blue tsunami" coverage while the House went 24 R / 14 D. Added instruction 1a: list each condition the rules require in a new required `conditions` array (`met` / `failed` / `unconfirmed`, with the deciding fact). A count or threshold needs the number; descriptions of the overall result and other races are not evidence. Instruction 4 no longer calls `SETTLEMENT ASSERTED` "the strongest signal": the model weighs the facts each row's new `claim` line states and never counts rows. Instruction 7: `correct` only when every condition is `met`, and a `failed` one makes the claim `wrong`. The service downgrades a BINARY `correct` with any non-`met` condition to `unresolvable` (`unconfirmedConditions: true`). Measured with `scripts/check-conjunction-resolution.ts`, 3 runs per case on gemini-2.5-pro: the Texas fixture gave `correct` 3/3 on v3 with the old pool context, and `wrong` 3/3 on v4 with the new one. Either half alone fixed it (v4 with the old pool context: `unresolvable` 3/3; v3 with the new pool context: `wrong` 3/3). Five synthetic controls (all met, one failed, single condition, still counting, "blue wave" only) passed on v3 and v4. The guard never had to fire. The #2094 cases in `scripts/check-repeat-wording.ts` stayed green. Not measured on the Nova fallback. |
 | `research-query-generation` | v2 | 2026-11-15 — #2180: the prompt now gets the resolution rules and asks for one query per condition, aimed at the fact that decides it (the final seat count, not who won overall). Measured with `scripts/check-conjunction-resolution.ts`, 5 runs on gemini-2.5-flash: a separate House query and Senate query for Texas in 1/5 on v1 and 5/5 on v2; Georgia 5/5 on both. |
+| `headline`, `headline-polarity-retry`, `headline-shorten-retry`, `translation`, `translation-faithful-rule`, `translation-headline-rule`, `translation-context`, `translation-claim-terms`, `translation-headline-retry`, `translation-detect`, `translation-grounded-retry`, `translation-check`, `grounded-date-lookup`, `express-search-block`, `search-query`, `ai-estimate` | v1 | 2026-12-18 — #2602: moved in from inline code, byte-identical (`renderedPrompts.test.ts`). They had no version before. |
 | `grounded-date-release` | v1 | 2026-12-01 — daatan#2297: new. After the grounded date lookup finds a date within 100 days, one call without search or thinking reads the author's input, the drafted claim and the looked-up event, and says whether the event is one edition of a regularly published index, ranking, statistic or report, and whether the input or claim names that edition. `open` (or a failed call) drops the date, so "Rust will be back in the TIOBE top 10" keeps its default horizon instead of the next monthly release. A first draft without the `editionWords` quote read the edition in the event's own name as named (13 of 24 open claims came back `named`); with it, and with "a publication puts out figures, a ranking or a chart" (a held-out run first read the Oscars as one), 96/98 labelled cases: none of the 64 dates that should stay dropped, 2 of the 34 that should go kept; p50 0.8 s. `scripts/eval-grounded-date-release.ts`. |
 
 ## Bedrock

@@ -38,7 +38,8 @@ vi.mock('@/lib/llm/rulesStrength', () => ({
 vi.mock('@/lib/llm/claimDefinedness', () => ({
   checkClaimDefinedness: vi.fn(async () => ({ verdict: 'ok' })),
 }))
-vi.mock('@/lib/llm/bedrock-prompts', () => ({
+vi.mock('@/lib/llm/bedrock-prompts', async (importOriginal) => ({
+  promptTemplate: (await importOriginal<typeof import('@/lib/llm/bedrock-prompts')>()).promptTemplate,
   getPromptTemplate: vi.fn().mockImplementation((name) => {
     if (name === 'topic-extraction') return 'Extract the main topic: {{articleContent}}'
     if (name === 'content-moderation') return 'Moderation prompt: {{text}}'

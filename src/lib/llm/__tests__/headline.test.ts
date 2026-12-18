@@ -6,9 +6,12 @@ const updateMany = vi.fn()
 vi.mock('@/lib/prisma', () => ({ prisma: { prediction: { updateMany: (...a: unknown[]) => updateMany(...a) } } }))
 
 import {
-  generateHeadline, generateAndStoreHeadline, polarityMatches, HEADLINE_PROMPT,
+  generateHeadline, generateAndStoreHeadline, polarityMatches,
   HEADLINE_MAX_CHARS, HEADLINE_MAX_WORDS,
 } from '../headline'
+import { PROMPTS } from '../bedrock-prompts'
+
+const HEADLINE_PROMPT = PROMPTS.headline
 
 describe('polarityMatches', () => {
   it('accepts matching polarity', () => {
@@ -30,7 +33,7 @@ describe('polarityMatches', () => {
   })
 })
 
-describe('HEADLINE_PROMPT', () => {
+describe('headline prompt', () => {
   it('asks for the future tense, not present-tense headlinese (#1823)', () => {
     expect(HEADLINE_PROMPT).toMatch(/Future tense/)
     expect(HEADLINE_PROMPT).toContain('Russia will unblock Telegram')

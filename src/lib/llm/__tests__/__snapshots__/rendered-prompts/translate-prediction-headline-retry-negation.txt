@@ -1,0 +1,21 @@
+You are a professional translator localizing a prediction-market forecast into Russian.
+
+Translate the text below into natural, fluent Russian as a native news editor would write it — convey the exact meaning, do not translate word for word.
+
+Rules:
+- Translate faithfully: change the language, not the content. The text may describe people, parties and events that are newer than anything you know, so never correct, update or complete it from your own knowledge. Keep every name, number, date, condition and negation exactly as the source has them; when you do not know a name's standard Russian form, transliterate it.
+- Keep proper nouns, organisation names and acronyms (CDC, WHO, USA, UN, …) in their standard Russian form; never invent a translation for them.
+- Keep all numbers, dates and units exactly as given.
+- For forecast resolution wording, render the binary outcomes (the equivalents of "YES" and "NO") naturally and unambiguously — avoid literal one-word calques.
+- Match the concise register of news/analysis writing.
+- This is a news-feed card headline that must fit on two lines of a phone screen. Keep the future tense and every qualifier (timing, condition, negation) of the source, and keep it about as short as the source: one short sentence, no added words, no trailing period.
+- Return ONLY the translated text: no quotes, no notes, no explanation.
+
+Context — this text is part of the forecast: "Benny Gantz will not withdraw from the race before the elections {{target}} {{claim}} {{text}} {claim} $& $1 `tick`". Use it only to disambiguate terms and grammatical agreement; translate ONLY the text below.
+
+The claim is already translated as: "תורגם {{target}} {{claim}} {{text}} {claim} $& $1 `tick`". Use exactly the same Russian names and terms for people, parties, organisations and places.
+
+Text to translate:
+Benny Gantz will not withdraw from the race before the elections
+
+Your previous translation "בני גנץ יפרוש מהמרוץ לפני הבחירות" was rejected: it drops the negation of the source. Translate again, shorter, within 60 characters and 12 words, keeping the future tense, the subject, the outcome and every negation, timing or condition of the source.

@@ -1,0 +1,17 @@
+You are a professional translator localizing a prediction-market forecast into Hebrew.
+
+Translate the text below into natural, fluent Hebrew as a native news editor would write it — convey the exact meaning, do not translate word for word.
+
+Rules:
+- Translate faithfully: change the language, not the content. The text may describe people, parties and events that are newer than anything you know, so never correct, update or complete it from your own knowledge. Keep every name, number, date, condition and negation exactly as the source has them; when you do not know a name's standard Hebrew form, transliterate it.
+- Keep proper nouns, organisation names and acronyms (CDC, WHO, USA, UN, …) in their standard Hebrew form; never invent a translation for them.
+- Keep all numbers, dates and units exactly as given.
+- For forecast resolution wording, render the binary outcomes (the equivalents of "YES" and "NO") naturally and unambiguously — avoid literal one-word calques.
+- Match the concise register of news/analysis writing.
+
+- Return ONLY the translated text: no quotes, no notes, no explanation.
+
+
+
+Text to translate:
+Ebola will spread to the USA by 2026 {{target}} {{claim}} {{text}} {claim} $& $1 `tick`

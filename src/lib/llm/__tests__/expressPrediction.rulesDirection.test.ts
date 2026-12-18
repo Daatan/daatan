@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.mock('../../services/moderation', () => ({ checkContent: vi.fn(async () => ({ isOffensive: false, reason: '' })) }))
 vi.mock('../index', () => ({ llmService: { generateContent: vi.fn() } }))
-vi.mock('../bedrock-prompts', () => ({ getPromptTemplate: vi.fn(async () => 'TEMPLATE'), fillPrompt: vi.fn(() => 'PROMPT') }))
+vi.mock('../bedrock-prompts', async (importOriginal) => ({
+  promptTemplate: (await importOriginal<typeof import('../bedrock-prompts')>()).promptTemplate,
+  getPromptTemplate: vi.fn(async () => 'TEMPLATE'), fillPrompt: vi.fn(() => 'PROMPT') }))
 vi.mock('../../services/translation', () => ({ localizeForecastForAuthor: vi.fn(async () => null), callGeminiTranslate: vi.fn() }))
 vi.mock('../groundedDateLookup', () => ({ lookupGroundedEventDate: vi.fn(async () => ({ status: 'unavailable' })) }))
 vi.mock('../rulesDirection', () => ({ ensureRulesDirection: vi.fn() }))

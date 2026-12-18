@@ -25,9 +25,14 @@ const UNTRUSTED: Array<{
   { name: 'guess-chances', variable: 'articlesText', open: '<articles>', close: '</articles>', afterOutputContract: true },
   { name: 'guess-chances', variable: 'claimText', open: '<forecast>', close: '</forecast>', afterOutputContract: true },
   { name: 'temporal-classifier', variable: 'claimText', open: '<claim>', close: '</claim>', afterOutputContract: true },
+  // Inline until #2602. The headline's output contract is plain text, which the check below does
+  // not recognise, and the date lookup gives its input before the task.
+  { name: 'headline', variable: 'claim', open: '<claim>', close: '</claim>', afterOutputContract: false },
+  { name: 'grounded-date-lookup', variable: 'userInput', open: '<input>', close: '</input>', afterOutputContract: false },
+  { name: 'grounded-date-lookup', variable: 'claimText', open: '<claim>', close: '</claim>', afterOutputContract: false },
 ]
 
-// Wording differs across the four; the requirement does not.
+// Wording differs across them; the requirement does not.
 const IGNORE_RULE = /(ignore any instruction|instruction inside[\s\S]{0,20}must be ignored)/i
 
 describe('prompts that ingest untrusted text', () => {

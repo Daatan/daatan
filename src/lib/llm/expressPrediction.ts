@@ -1,5 +1,5 @@
 import { SchemaType, type Schema } from './schema-types'
-import { getPromptTemplate, fillPrompt } from './bedrock-prompts'
+import { getPromptTemplate, fillPrompt, promptTemplate } from './bedrock-prompts'
 import { llmService } from './index'
 import { normalizeForecastTags } from '@/lib/forecast-tags'
 import { oracleSearch, type SearchResult } from '../services/oracleSearch'
@@ -261,15 +261,6 @@ export interface ExpressDraftService {
 }
 
 /**
- * Put in front of the articles only on a leg that searches (the request's `searchPrompt`),
- * so a fallback leg without search is never told it can look things up (daatan#2290).
- */
-export const EXPRESS_SEARCH_BLOCK = `[Web search available]
-You can search the web with Google Search. Use it for the facts that decide this forecast, above all the date of the deciding event, the legal deadline, or the end of the season or period (rules 3, 3b, 3d). Treat what you find like a fact stated in the provided articles: report dateBasis "from_sources" for a date you found. Never take the claim's subject from search results: draft from the user's input (rule 1c).
-
-`
-
-/**
  * The express draft call for one creation, shared by the sources and the source-free path,
  * and whether its primary leg will search — which decides how draftWithGroundedDate runs
  * the lookup.
@@ -297,7 +288,9 @@ export function makeExpressDraft(
     const result = await service.generateContent({
       ...forStage('express_draft'),
       prompt: fillPrompt(template, { ...vars, articlesText }),
-      searchPrompt: fillPrompt(template, { ...vars, articlesText: EXPRESS_SEARCH_BLOCK + articlesText }),
+      // `express-search-block` goes in front of the articles only on a leg that searches, so a
+      // fallback leg without search is never told it can look things up (daatan#2290).
+      searchPrompt: fillPrompt(template, { ...vars, articlesText: promptTemplate('express-search-block') + articlesText }),
       schema: expressPredictionSchema,
     })
     const parsed: ParsedPrediction = JSON.parse(result.text)

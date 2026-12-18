@@ -1,0 +1,3 @@
+A check of an earlier translation of these fields found that it changed the meaning:
+{{problems}}
+Before translating a name of a party, person or organisation you are not sure of, search for it to find its standard English name. Do not repeat the earlier translation's mistakes.

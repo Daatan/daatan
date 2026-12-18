@@ -1,0 +1,1 @@
+Context — this text is part of the forecast: "{{context}}". Use it only to disambiguate terms and grammatical agreement; translate ONLY the text below.
