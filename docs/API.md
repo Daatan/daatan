@@ -938,21 +938,25 @@ persisted `evidence_weight` column, which is unrelated to the temporal window �
 module docstring in `src/lib/services/evidence-second-opinion.ts`), and for an in-window
 article whose stance deviates ≥20pp from its forecast's published `confidence`, gets a
 second opinion on that same article from a stronger model (`EVIDENCE_SECOND_OPINION` in
-`src/lib/llm/registry.ts`, Sonnet 5.5 on Bedrock; the `EVIDENCE_SECOND_OPINION_MODEL` env var
+`src/lib/llm/registry.ts`: the Sonnet 5.5 Bedrock id, which the Oracul maps to Gemini 3.1 Pro
+preview since 2026-12-14; the `EVIDENCE_SECOND_OPINION_MODEL` env var
 still overrides it). It escalates only when the cheap and expensive readings disagree with
 **each other** by ≥15pp — agreement, even against the published number, is treated as real
 new evidence the normal ingestion path already self-heals from. Detector 2 is pure SQL, no
 model calls: flags a same-source stance drift ≥25pp between an older and a newer article on
 the same forecast. Capped at 10 re-extractions per run (`MAX_REEXTRACTIONS_PER_RUN`), run
-concurrently via `Promise.all`. Each second-opinion call waits up to 100 s for the Oracul
-(`SECOND_OPINION_TIMEOUT_MS`, #2552): the stronger model is slower than the extractor, and
-since the calls run at once the route stays under nginx's 120 s `proxy_read_timeout`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401
+two at a time (`SECOND_OPINION_CONCURRENCY`): sent all at once, Google queues part of them past
+the Oracul's 75 s article limit (#2542). Each call waits up to 100 s for the Oracul
+(`SECOND_OPINION_TIMEOUT_MS`, #2552), and all of them together get 110 s
+(`SECOND_OPINION_RUN_BUDGET_MS`), under nginx's 120 s `proxy_read_timeout`; an article not
+reached in that time counts as `oracle_timeout`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401
 otherwise; 500 if the check itself fails. `?dryRun=true` computes the report without
 posting to Telegram or touching the dedup ledger. Returns
 `{ ok, dryRun, articlesChecked, suppressed, secondOpinionFailures, issues[] }` —
 `secondOpinionFailures` counts second opinions that returned no forecast, by Oracul
 `failureClass` (daatan#1798; detector 1 was silently dead 08-27→10-04 behind a missing IAM
-grant). The workflow turns red when every candidate failed (abstains excluded). Dedup/re-arm state is the
+grant). An article the Oracul ran out of time on counts as `oracle_timeout`, not
+`oracle_abstain`, although the Oracul answers "insufficient data" for it (#2542). The workflow turns red when every candidate failed (abstains excluded). Dedup/re-arm state is the
 `evidence_second_opinion_alerts` table — same reconcile-wholesale shape as evidence-health.
 Files no GitHub issues; a human triages via `/audit` or manually. Driven Mon/Thu by
 `.github/workflows/evidence-second-opinion.yml`.
