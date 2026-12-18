@@ -46,15 +46,16 @@ export const SECOND_OPINION_TIMEOUT_MS = 100_000
 /**
  * Second opinions in flight at once (daatan#2542). Google queues part of a burst of these large
  * (~26k-token) requests to Gemini 3.1 Pro. Measured 2026-12-17, calls slower than the Oracul's
- * 75 s: ten at once 16 of 30, five at once 2 of 10, two at once 0 of 10 (the ten took 102 s in
- * all), one by one 0 of 8.
+ * 75 s: ten at once 16 of 30, five at once 2 of 10, two at once 0 of 30 (slowest 70 s; ten
+ * calls took 84-102 s in all), one by one 0 of 8.
  */
 export const SECOND_OPINION_CONCURRENCY = 2
 
 /**
  * Time for all second opinions of one run. The route answers only when they are done, so this
  * stays under nginx's 120 s `proxy_read_timeout`. An article not reached in time is reported as
- * `oracle_timeout`; it can still be picked next time while it is inside the candidate window.
+ * `oracle_timeout` and named in the log. Candidates go in order of deviation, so the ones left
+ * out are the smallest. A later run sees one again only if it is still inside the candidate window.
  */
 export const SECOND_OPINION_RUN_BUDGET_MS = 110_000
 

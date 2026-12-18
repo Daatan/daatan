@@ -11,14 +11,14 @@ describe('runWithinBudget', () => {
     vi.useRealTimers()
   })
 
-  it('never runs more than `concurrency` calls at once, and runs them all', async () => {
+  it('never runs more than `concurrency` calls at once, runs them all, and keeps their order', async () => {
     let running = 0
     let most = 0
     const run = runWithinBudget(
       [1, 2, 3, 4, 5],
       async (n) => {
         most = Math.max(most, ++running)
-        await sleep(10_000)
+        await sleep((6 - n) * 1_000) // later items finish first
         running--
         return n * 10
       },
@@ -28,7 +28,7 @@ describe('runWithinBudget', () => {
 
     const { results, notStarted } = await run
     expect(most).toBe(2)
-    expect([...results].sort((a, b) => a - b)).toEqual([10, 20, 30, 40, 50])
+    expect(results).toEqual([10, 20, 30, 40, 50])
     expect(notStarted).toEqual([])
   })
 

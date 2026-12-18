@@ -949,7 +949,8 @@ two at a time (`SECOND_OPINION_CONCURRENCY`): sent all at once, Google queues pa
 the Oracul's 75 s article limit (#2542). Each call waits up to 100 s for the Oracul
 (`SECOND_OPINION_TIMEOUT_MS`, #2552), and all of them together get 110 s
 (`SECOND_OPINION_RUN_BUDGET_MS`), under nginx's 120 s `proxy_read_timeout`; an article not
-reached in that time counts as `oracle_timeout`. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401
+reached in that time counts as `oracle_timeout`; candidates go in order of deviation, so the
+ones left out are the smallest. Auth: `x-cron-secret` header (`BOT_RUNNER_SECRET`), 401
 otherwise; 500 if the check itself fails. `?dryRun=true` computes the report without
 posting to Telegram or touching the dedup ledger. Returns
 `{ ok, dryRun, articlesChecked, suppressed, secondOpinionFailures, issues[] }` —
