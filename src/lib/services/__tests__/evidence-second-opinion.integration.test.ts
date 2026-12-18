@@ -262,6 +262,25 @@ describe('checkEvidenceSecondOpinion — failed second opinions (daatan#1798)', 
     expect(result.secondOpinionFailures).toEqual({ oracle_http: 1 })
   })
 
+  it.each([
+    ['an article timeout as a timeout, not an abstain (daatan#2542)', { timeout: 1 }, { oracle_timeout: 1 }],
+    ['a real abstain as an abstain', { no_predictions: 1 }, { oracle_abstain: 1 }],
+    ['an abstain without a histogram as an abstain', null, { oracle_abstain: 1 }],
+  ])('counts %s', async (_name, outcomeCounts, expected) => {
+    const now = new Date()
+    const user = await makeUser()
+    const prediction = await makePrediction(user.id, { createdAt: now, confidence: 70 })
+    await makeArticle(prediction.id, { stance: -0.4, publishedDate: isoDate(daysAgo(1, now)) })
+    oracleMock.mockResolvedValue(
+      { forecast: null, logId: null, insufficientData: true, failureClass: 'oracle_abstain', outcomeCounts } as never,
+    )
+
+    const result = await checkEvidenceSecondOpinion(now, { dryRun: true })
+
+    expect(result.issues).toEqual([])
+    expect(result.secondOpinionFailures).toEqual(expected)
+  })
+
   it('reports no failures when the second opinion came back', async () => {
     const now = new Date()
     const user = await makeUser()

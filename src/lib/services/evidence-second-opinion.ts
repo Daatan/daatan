@@ -5,6 +5,7 @@ import { env } from '@/env'
 import { getOraculForecast, type OracleFailureClass } from '@/lib/services/oracle'
 import type { EvidenceSecondOpinionIssue } from '@/lib/services/telegram'
 import { EVIDENCE_SECOND_OPINION } from '@/lib/llm/registry'
+import { runWithinBudget } from '@/lib/utils/budgeted-run'
 
 const log = createLogger('evidence-second-opinion')
 
@@ -38,11 +39,28 @@ const log = createLogger('evidence-second-opinion')
  * How long one second-opinion call waits for the Oracul (daatan#2542). The stronger model is
  * slower than the extractor: on its first run on Gemini 3.1 Pro, 5 of 10 articles needed more
  * than the Oracul's usual 35 s an article. The Oracul now gives a request with a body `model`
- * 75 s an article inside its 90 s `/forecast` budget, so this waits past that budget. The calls
- * run at once, so the route's time is one call's time: it has to stay under nginx's 120 s
- * `proxy_read_timeout` and the workflow's `curl --max-time 280`.
+ * 75 s an article inside its 90 s `/forecast` budget, so this waits past that budget.
  */
 export const SECOND_OPINION_TIMEOUT_MS = 100_000
+
+/**
+ * Second opinions in flight at once (daatan#2542). Google queues part of a burst of these large
+ * (~26k-token) requests to Gemini 3.1 Pro. Measured 2026-12-17, calls slower than the Oracul's
+ * 75 s: ten at once 16 of 30, five at once 2 of 10, two at once 0 of 30 (slowest 70 s; ten
+ * calls took 84-102 s in all), one by one 0 of 8.
+ */
+export const SECOND_OPINION_CONCURRENCY = 2
+
+/**
+ * Time for all second opinions of one run. The route answers only when they are done, so this
+ * stays under nginx's 120 s `proxy_read_timeout`. An article not reached in time is reported as
+ * `oracle_timeout` and named in the log. Candidates go in order of deviation, so the ones left
+ * out are the smallest. A later run sees one again only if it is still inside the candidate window.
+ */
+export const SECOND_OPINION_RUN_BUDGET_MS = 110_000
+
+/** With less than this left, a new call would mostly be cut off, so none is started. */
+export const SECOND_OPINION_MIN_CALL_MS = 25_000
 
 /** Mirrors retro's `evidence_window_lookback_days` default (config.py) — see
  *  Daatan/docs decisions.md 2026-08-19 "Gate 0". */
@@ -180,6 +198,7 @@ async function findCandidates(now: Date): Promise<CandidateRow[]> {
  */
 async function secondOpinion(
   row: CandidateRow,
+  remainingMs: number,
 ): Promise<{ pct: number } | { failureClass: OracleFailureClass }> {
   const result = await getOraculForecast(
     row.claim_text,
@@ -194,7 +213,7 @@ async function secondOpinion(
         },
       ],
       model: expensiveModel(),
-      timeoutMs: SECOND_OPINION_TIMEOUT_MS,
+      timeoutMs: Math.min(SECOND_OPINION_TIMEOUT_MS, remainingMs),
       claimDirection: row.claim_direction,
       claimDeadline: row.claim_deadline,
       claimCreatedAt: row.created_at,
@@ -203,7 +222,12 @@ async function secondOpinion(
     },
     { source: 'evidence-second-opinion', predictionId: row.prediction_id },
   )
-  if (!result.forecast) return { failureClass: result.failureClass ?? 'oracle_network' }
+  if (!result.forecast) {
+    // The Oracul answers "insufficient data" when its one article ran out of time, which is not
+    // the model's answer (daatan#2542: 4 of the 5 "abstains" on 2026-12-17 were timeouts).
+    const ranOutOfTime = result.failureClass === 'oracle_abstain' && (result.outcomeCounts?.timeout ?? 0) > 0
+    return { failureClass: ranOutOfTime ? 'oracle_timeout' : (result.failureClass ?? 'oracle_network') }
+  }
   return { pct: stancePct(result.forecast.mean) }
 }
 
@@ -213,18 +237,18 @@ interface ModelDisagreementFinding {
 }
 
 /**
- * One expensive-model call per candidate, run CONCURRENTLY — they're independent
- * (different articles/predictions), and the cost guard is the SQL LIMIT on
- * `findCandidates`, not serialization. Sequential would risk the cron route's own
- * timeout at MAX_REEXTRACTIONS_PER_RUN x SECOND_OPINION_TIMEOUT_MS (over 16 minutes).
+ * One expensive-model call per candidate, SECOND_OPINION_CONCURRENCY at a time inside
+ * SECOND_OPINION_RUN_BUDGET_MS. All ten at once is what made Google queue them (daatan#2542).
+ * The cost guard is the SQL LIMIT on `findCandidates`.
  */
 async function runDetector1(
   candidates: CandidateRow[],
 ): Promise<{ findings: ModelDisagreementFinding[]; failures: SecondOpinionFailures }> {
   const failures: SecondOpinionFailures = {}
-  const results = await Promise.all(
-    candidates.map(async (row) => {
-      const opinion = await secondOpinion(row)
+  const { results, notStarted } = await runWithinBudget(
+    candidates,
+    async (row, remainingMs) => {
+      const opinion = await secondOpinion(row, remainingMs)
       if ('failureClass' in opinion) {
         failures[opinion.failureClass] = (failures[opinion.failureClass] ?? 0) + 1
         log.warn(
@@ -257,8 +281,20 @@ async function runDetector1(
         },
       }
       return finding
-    }),
+    },
+    {
+      concurrency: SECOND_OPINION_CONCURRENCY,
+      budgetMs: SECOND_OPINION_RUN_BUDGET_MS,
+      minCallMs: SECOND_OPINION_MIN_CALL_MS,
+    },
   )
+  if (notStarted.length > 0) {
+    failures.oracle_timeout = (failures.oracle_timeout ?? 0) + notStarted.length
+    log.warn(
+      { articleIds: notStarted.map((row) => row.article_id) },
+      'event=second_opinion_not_reached',
+    )
+  }
   return { findings: results.filter((f): f is ModelDisagreementFinding => f !== null), failures }
 }
 
