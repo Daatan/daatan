@@ -8,7 +8,7 @@ import { auth } from '@/auth'
 import { getCachedPredictionTranslation } from '@/lib/services/translation'
 import { getCanonicalSlugForAlias } from '@/lib/services/forecast'
 import { loadForecastView } from '@/lib/services/forecast-view'
-import { buildForecastDescription, buildForecastKeywords, publicDetailsText } from '@/lib/forecast-seo'
+import { buildForecastDescription, buildForecastKeywords, forecastTitleQuestion, publicDetailsText } from '@/lib/forecast-seo'
 import { ogLocale } from '@/lib/og-locale'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
@@ -68,6 +68,11 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const translatedLangs = new Set(translatedLocales.map((t) => t.language))
   const hasTranslation = translatedLangs.has(locale)
   const title = translations.claimText || prediction.claimText
+  // Only the <title> of an open forecast asks the claim as a question, and only from the locale's
+  // own text: an untranslated page shows the English claim (and is noindex), so it keeps it.
+  const isResolved = Boolean(prediction.resolvedAt && prediction.resolutionOutcome)
+  const pageTitle =
+    translations.claimText && !isResolved ? forecastTitleQuestion(translations.claimText, locale) : title
   // No ctx here: its extras ("3 forecasters have committed", en-US dates) are English.
   const description = buildForecastDescription(
     title,
@@ -77,7 +82,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const metaAppUrl = getAppUrl()
 
   return {
-    title,
+    title: pageTitle,
     description,
     // Translated claim first (Cyrillic has case, so RU pages lead with Russian
     // names — Yandex is why the tag exists), English claim second as the fallback

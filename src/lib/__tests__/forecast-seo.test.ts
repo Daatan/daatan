@@ -3,6 +3,7 @@ import {
   buildForecastDescription,
   buildForecastKeywords,
   extractClaimEntities,
+  forecastTitleQuestion,
   globalKeywords,
   isSelfReferentialContext,
   publicDetailsText,
@@ -240,5 +241,97 @@ describe('Russian claims', () => {
       'ru',
     )
     expect(kws).toEqual(['Russia', 'Владимир Путин', 'России', 'Vladimir Putin', 'прогноз', 'предсказание'])
+  })
+})
+
+describe('forecastTitleQuestion', () => {
+  it.each([
+    [
+      "Margaret Qualley will be cast as the next James Bond's partner by December 31, 2027.",
+      "Will Margaret Qualley be cast as the next James Bond's partner by December 31, 2027?",
+    ],
+    [
+      'The European Union will admit at least two new member states by May 28, 2028.',
+      'Will the European Union admit at least two new member states by May 28, 2028?',
+    ],
+    [
+      'At least one Arab party will be included in the next Israeli government.',
+      'Will at least one Arab party be included in the next Israeli government?',
+    ],
+    [
+      'A new military conflict will begin in Africa before December 3, 2026.',
+      'Will a new military conflict begin in Africa before December 3, 2026?',
+    ],
+    [
+      'Israel and Syria will normalize relations by December 31, 2026.',
+      'Will Israel and Syria normalize relations by December 31, 2026?',
+    ],
+    [
+      'The Rolling Stones will embark on a new world tour by December 31, 2028.',
+      'Will The Rolling Stones embark on a new world tour by December 31, 2028?',
+    ],
+    ['US forces will be deployed in Gaza by  2027.', 'Will US forces be deployed in Gaza by 2027?'],
+  ])('en: moves "will" to the front of a plain claim — %s', (claim, question) => {
+    expect(forecastTitleQuestion(claim, 'en')).toBe(question)
+  })
+
+  it.each([
+    // A leading clause, not a subject.
+    'By December 31, 2028, Montenegro will become a full member state of the European Union.',
+    'In the next Knesset elections, no single party will receive more than 25 seats.',
+    // A comma inside the subject (an apposition or a definition).
+    'The Blue and White party, led by Benny Gantz, will announce by the end of August 2026 that it will not run.',
+    // No "will" at all.
+    'The United States grants Ukraine a license to produce Patriot missile systems by October 31, 2026.',
+    // The first "will" sits in a relative clause.
+    'The party that will win the most seats will form the next government.',
+    // Negated: "Will Ukraine not launch …?" blurs what a yes means.
+    'Ukraine will not launch a direct military attack on Moscow by May 9, 2026.',
+    'Magnus Carlsen will no longer be the FIDE World No. 1 by December 31, 2028.',
+    'No single party will receive more than 25 seats.',
+    // No subject to move.
+    'There will be a ceasefire in Gaza by March 1, 2027.',
+    // "At" that is not "at least/most" opens a clause.
+    'At the next summit Trump will sign the deal.',
+    // A capitalised first word before a lower-case one: name or sentence start?
+    'Brent crude oil price will cross the $100 per barrel mark by December 31, 2026.',
+    'Cultivated meat will comprise more than 50% of global meat consumption by 2056.',
+    // A second "will".
+    'Israel will establish a buffer zone and official sources will confirm it by 2027.',
+    // Two sentences.
+    'Iran will strike Israel by May 2026. The strike will be direct.',
+  ])('en: keeps the claim when it is not "<subject> will <predicate>" — %s', (claim) => {
+    expect(forecastTitleQuestion(claim, 'en')).toBe(claim)
+  })
+
+  it('en: leaves a claim that is already a question alone', () => {
+    expect(forecastTitleQuestion('Who will win the FIDE Candidates Tournament 2026?', 'en'))
+      .toBe('Who will win the FIDE Candidates Tournament 2026?')
+    expect(forecastTitleQuestion('Will Ben Gurion Airport be closed by May 28, 2026', 'en'))
+      .toBe('Will Ben Gurion Airport be closed by May 28, 2026')
+  })
+
+  it('he: asks with האם and swaps the full stop for a question mark', () => {
+    expect(forecastTitleQuestion('וולודימיר זלנסקי ייפגש עם ולדימיר פוטין עד ל-17 ביולי 2026.', 'he'))
+      .toBe('האם וולודימיר זלנסקי ייפגש עם ולדימיר פוטין עד ל-17 ביולי 2026?')
+    expect(forecastTitleQuestion('בנימין נתניהו יסרב להצעת ממשלת האחדות של גדי איזנקוט', 'he'))
+      .toBe('האם בנימין נתניהו יסרב להצעת ממשלת האחדות של גדי איזנקוט?')
+  })
+
+  it('he: keeps a question, a negated claim and a two-sentence claim as they are', () => {
+    for (const claim of [
+      'האם תהיה הפסקת אש?',
+      'מדינה פלסטינית ריבונית ומוכרת בינלאומית לא תכונן רשמית עד ל-1 ביוני 2027.',
+      'איראן תתקוף את ישראל עד מאי 2026. התקיפה תהיה ישירה.',
+    ]) {
+      expect(forecastTitleQuestion(claim, 'he')).toBe(claim)
+    }
+  })
+
+  it('ru and other locales keep the claim', () => {
+    const ru = 'Дональд Трамп будет избран президентом США на третий срок к 7 ноября 2028 года.'
+    expect(forecastTitleQuestion(ru, 'ru')).toBe(ru)
+    const claim = 'Bitcoin will reach $200,000 by December 31, 2027.'
+    expect(forecastTitleQuestion(claim, 'eo')).toBe(claim)
   })
 })

@@ -151,3 +151,60 @@ describe('forecast page metadata — visibility rule', () => {
     })
   })
 })
+
+describe('forecast page <title> asks an open forecast as a question', () => {
+  const STATEMENT = 'The bridge will open by June 30, 2027.'
+  const QUESTION = 'Will the bridge open by June 30, 2027?'
+  const HE_STATEMENT = 'הגשר ייפתח עד 30 ביוני 2027.'
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    m.auth.mockResolvedValue(null)
+    m.getCachedPredictionTranslation.mockResolvedValue({})
+    m.findManyTranslations.mockResolvedValue([{ language: 'he' }])
+    m.getLocale.mockResolvedValue('en')
+    m.selfHosted = false
+  })
+
+  it('canonical: the <title> is the question, OG and Twitter keep the claim', async () => {
+    m.findFirst.mockResolvedValue(row({ claimText: STATEMENT }))
+    const result = await routes[0][1]()
+    expect(result.title).toEqual({ absolute: `${QUESTION} | DAATAN` })
+    expect(result.openGraph?.title).toBe(STATEMENT)
+    expect(result.twitter?.title).toBe(STATEMENT)
+  })
+
+  it('canonical: a resolved forecast keeps the claim', async () => {
+    m.findFirst.mockResolvedValue(
+      row({ claimText: STATEMENT, status: 'RESOLVED_CORRECT', resolutionOutcome: 'correct', resolvedAt: new Date('2027-07-01') }),
+    )
+    expect((await routes[0][1]()).title).toEqual({ absolute: `${STATEMENT} | DAATAN` })
+  })
+
+  it('he: a translated claim is asked with האם, OG keeps the translation', async () => {
+    m.findFirst.mockResolvedValue(row({ claimText: STATEMENT }))
+    m.getCachedPredictionTranslation.mockResolvedValue({ claimText: HE_STATEMENT })
+    const result = await routes[1][1]()
+    expect(result.title).toBe('האם הגשר ייפתח עד 30 ביוני 2027?')
+    expect(result.openGraph?.title).toBe(HE_STATEMENT)
+  })
+
+  it('he: an untranslated page keeps the English claim', async () => {
+    m.findFirst.mockResolvedValue(row({ claimText: STATEMENT }))
+    expect((await routes[1][1]()).title).toBe(STATEMENT)
+  })
+
+  it('he: a resolved forecast keeps the translated claim', async () => {
+    m.findFirst.mockResolvedValue(
+      row({ claimText: STATEMENT, status: 'RESOLVED_WRONG', resolutionOutcome: 'wrong', resolvedAt: new Date('2027-07-01') }),
+    )
+    m.getCachedPredictionTranslation.mockResolvedValue({ claimText: HE_STATEMENT })
+    expect((await routes[1][1]()).title).toBe(HE_STATEMENT)
+  })
+
+  it('a noindexed forecast shown to its owner keeps the claim', async () => {
+    m.auth.mockResolvedValue(sessions.owner)
+    m.findFirst.mockResolvedValue(row({ claimText: STATEMENT, status: 'DRAFT' }))
+    for (const [, metadata] of routes) expect((await metadata()).title).toBe(STATEMENT)
+  })
+})

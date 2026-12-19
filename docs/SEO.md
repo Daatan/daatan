@@ -16,7 +16,21 @@ Forecast detail pages (`src/app/forecasts/[id]/page.tsx`) override with per-fore
 
 `<title>`: forecast pages set `title: { absolute: '<claim> | <appName>' }` — the route does not inherit
 the root `%s | DAATAN` template, so without `absolute` the bare claim was the whole title
-(daatan#1870). `/about` is `absolute` too (brand-led, ≤ ~60 chars). Meta descriptions are cut at a
+(daatan#1870).
+
+**Question-form `<title>` (2026-12-19, an experiment).** On an open forecast, the `<title>` asks the
+claim as a yes/no question, because people search for these as questions: "Margaret Qualley will be
+cast as …" becomes "Will Margaret Qualley be cast as …? | DAATAN" (`forecastTitleQuestion()` in
+`src/lib/forecast-seo.ts`). The rule is fixed text work with no LLM, and any doubt keeps the claim.
+English moves "will" to the front only when the subject is a plain noun phrase: no leading clause,
+no comma in the subject, no negation, no second "will", and no capitalised first word that might
+be a name. Hebrew prepends "האם" and keeps negated claims. Russian is unchanged, because only a "?"
+would change and that adds no search words. Resolved forecasts, untranslated locale pages, the H1,
+`og:title` / `twitter:title` and the JSON-LD all keep the claim. **No probability goes in the title or
+the description:** a cached snippet would show a stale number. To measure it, compare forecast-page
+impressions, position and CTR in Search Console per locale, for 28 days before and after the
+production tag that shipped it. Forecasts that kept their old title (resolved, guarded, ru) are the
+control. If CTR doesn't move, revert. `/about` is `absolute` too (brand-led, ≤ ~60 chars). Meta descriptions are cut at a
 word boundary (`truncate()` in `src/lib/forecast-seo.ts`). Other pages set a **bare** title and let
 the template add the brand — a title that already carries it doubles it ("Ukraine forecasts | Daatan |
 DAATAN", daatan#2060); `og:title` / `twitter:title` add the brand explicitly. Profiles read
