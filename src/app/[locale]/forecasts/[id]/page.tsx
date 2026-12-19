@@ -196,37 +196,6 @@ export default async function LocaleForecastDetailPage({ params }: Props) {
     ],
   }
 
-  // Backfilled to match the canonical /forecasts/[id] route, which already has
-  // these two — this locale route previously only had Article + Breadcrumb.
-  const eventJsonLd = prediction.isPublic ? {
-    '@context': 'https://schema.org',
-    '@type': 'Event',
-    name: localizedPrediction.claimText,
-    description: publicDetailsText(prediction.detailsText, translations.detailsText) || localizedPrediction.claimText,
-    url: `${appUrl}/forecasts/${slug}`,
-    image: `${appUrl}/forecasts/${slug}/opengraph-image`,
-    startDate: prediction.publishedAt ?? prediction.createdAt,
-    endDate: prediction.resolveByDatetime,
-    eventStatus: prediction.status === 'VOID'
-      ? 'https://schema.org/EventCancelled'
-      : 'https://schema.org/EventScheduled',
-    eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
-    organizer: authorJsonLd(prediction.author, appUrl),
-    performer: authorJsonLd(prediction.author, appUrl),
-    location: {
-      '@type': 'VirtualLocation',
-      name: 'DAATAN',
-      url: `${appUrl}/forecasts/${slug}`,
-    },
-    offers: {
-      '@type': 'Offer',
-      price: '0',
-      priceCurrency: 'USD',
-      availability: 'https://schema.org/InStock',
-      url: `${appUrl}/forecasts/${slug}`,
-    },
-  } : null
-
   const claimReviewJsonLd =
     prediction.isPublic &&
     prediction.resolvedAt &&
@@ -299,7 +268,6 @@ export default async function LocaleForecastDetailPage({ params }: Props) {
     <>
       <JsonLd data={articleJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      {eventJsonLd && <JsonLd data={eventJsonLd} />}
       {claimReviewJsonLd && <JsonLd data={claimReviewJsonLd} />}
       {faqJsonLd && <JsonLd data={faqJsonLd} />}
       <Suspense fallback={<ForecastLoading />}>
