@@ -102,6 +102,106 @@ function truncate(s: string, max: number): string {
 }
 
 // ---------------------------------------------------------------------------
+// <title> in question form
+//
+// People search for these as questions ("will X happen by …"), while a claim is a
+// statement. Only the <title> of an open forecast asks it as a yes/no question; the
+// H1, OG/Twitter titles and JSON-LD keep the claim as written, and a resolved
+// forecast keeps it too (the callers decide that). Fixed text rules, no LLM, and any
+// doubt keeps the claim:
+//   en — "<subject> will <predicate>." becomes "Will <subject> <predicate>?" when the
+//        subject is a plain noun phrase. A leading clause ("By May 2026, …"), a comma
+//        in the subject, a negated predicate ("will not …"), a second "will", or a
+//        capitalised first word that may or may not be a name keeps the claim. Of 164
+//        open public forecasts, 132 change (2026-12-19).
+//   he — "האם <claim>?", grammatical for any declarative claim; a negated claim
+//        ("… לא …") keeps it, for the same reason as in English.
+// ru keeps the claim: without reordering the verb ("Будет ли …"), the only change
+// would be a "?", which adds no word anyone searches. It stays as the control for the
+// measurement, like eo (noindex). SEO review 2026-12-19.
+// ---------------------------------------------------------------------------
+
+// A claim whose text before "will" starts like this is a clause, not a subject.
+const EN_CLAUSE_LEADS = new Set([
+  'if', 'when', 'by', 'before', 'after', 'in', 'on', 'should', 'unless', 'once', 'as',
+  'during', 'within', 'following', 'between', 'over', 'for', 'from', 'until', 'whether',
+  'either', 'while', 'although', 'though', 'because', 'since',
+])
+// Sentence-initial function words that are lower-case once "Will" goes in front.
+const EN_LOWERCASE_LEADS = new Set([
+  'the', 'a', 'an', 'at', 'it', 'some', 'most', 'all', 'both', 'each', 'every', 'any',
+  'several', 'more', 'fewer',
+])
+const EN_SUBJECT_MAX = 140
+// Lower-case words that join two names ("Israel and Syria"), not a name and a common noun.
+const EN_NAME_CONNECTORS = new Set(['and', 'or', 'of', '&', 'de', 'al', 'von', 'van'])
+// Names whose "The" is part of the name, so it keeps its capital after "Will".
+const EN_THE_NAMES = /^The\s+(?:Hague|Netherlands|Gambia|Bahamas|Beatles|Rolling Stones|Economist|New York Times|Times|Guardian|Washington Post|Wall Street Journal|Simpsons|Weeknd|Lord of the Rings|Winds of Winter)\b/
+// "The party that will win … will form …": the first "will" sits in a relative clause.
+const EN_RELATIVE_ENDS = new Set(['who', 'that', 'which', 'whose', 'whom', 'what', 'where', 'when'])
+
+function withoutEndPunctuation(text: string): string {
+  return text.trim().replace(/[\s.!…]+$/u, '')
+}
+
+function englishQuestion(claim: string): string | null {
+  const m = /\s(will)\s/.exec(claim)
+  if (!m) return null
+  let subject = claim.slice(0, m.index).trim()
+  const predicate = withoutEndPunctuation(claim.slice(m.index + m[0].length)).replace(/\s+/g, ' ')
+  if (!subject || !predicate || subject.length > EN_SUBJECT_MAX || /[,;:]/.test(subject)) return null
+  const first = subject.split(/\s+/)[0]
+  const words = subject.split(/\s+/)
+  const lead = first.toLowerCase()
+  if (EN_CLAUSE_LEADS.has(lead)) return null
+  // "At least/most N" is a quantity; any other "At …" opens a clause ("At the summit, …").
+  if (lead === 'at' && !/^(?:least|most)$/i.test(words[1] ?? '')) return null
+  // "There will be" has no subject to move; "No party will" / "Neither …" and a negated
+  // predicate read as "Will no party …?" / "Will X not …?", which nobody searches for and
+  // which blur what a yes answer means.
+  if (lead === 'there' || lead === 'no' || lead === 'neither' || lead === 'none') return null
+  if (/^(?:not|never|no longer)\b/i.test(predicate)) return null
+  if (EN_RELATIVE_ENDS.has(words[words.length - 1].toLowerCase())) return null
+  // "Brent crude oil …" or "Cultivated meat …": a capitalised first word before a lower-case
+  // one may be a name or just the sentence start, and only a dictionary could tell which.
+  if (
+    !EN_LOWERCASE_LEADS.has(lead) &&
+    /^\p{Lu}[\p{Ll}-]+$/u.test(first) &&
+    words.length > 1 &&
+    /^\p{Ll}/u.test(words[1]) &&
+    !EN_NAME_CONNECTORS.has(words[1])
+  ) {
+    return null
+  }
+  // A second "will" ("… and official sources will confirm …") can't move to the front too.
+  if (/\bwill\b/i.test(predicate)) return null
+  // One sentence only: the "?" goes on the last one, so "X will Y. Z will W." can't be asked.
+  if (/[.!?]\s+\p{Lu}/u.test(predicate)) return null
+  if (EN_LOWERCASE_LEADS.has(lead) && /^\p{Lu}\p{Ll}*$/u.test(first) && !EN_THE_NAMES.test(subject)) {
+    subject = first.toLowerCase() + subject.slice(first.length)
+  }
+  return `Will ${subject} ${predicate}?`
+}
+
+/** The forecast's <title> text (without the brand suffix): the claim asked as a question. */
+export function forecastTitleQuestion(claim: string, locale: string): string {
+  const text = claim.trim()
+  if (!text) return claim
+  const alreadyQuestion = text.endsWith('?')
+  switch (locale) {
+    case 'en':
+      if (alreadyQuestion || /^will\b/i.test(text)) return text
+      return englishQuestion(text) ?? claim
+    case 'he':
+      if (alreadyQuestion || text.startsWith('האם')) return text
+      if (/(?:^|\s)לא\s/u.test(text) || /[.!?]\s+\S/u.test(withoutEndPunctuation(text))) return claim
+      return `האם ${withoutEndPunctuation(text)}?`
+    default:
+      return claim
+  }
+}
+
+// ---------------------------------------------------------------------------
 // <meta name="keywords">
 //
 // Google ignores the tag and Bing treats stuffed lists as a spam signal, so the

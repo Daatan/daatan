@@ -3,7 +3,7 @@ import type { Metadata } from 'next'
 import { getTranslations } from 'next-intl/server'
 import { prisma } from '@/lib/prisma'
 import { auth } from '@/auth'
-import { buildForecastDescription, buildForecastKeywords, publicDetailsText } from '@/lib/forecast-seo'
+import { buildForecastDescription, buildForecastKeywords, forecastTitleQuestion, publicDetailsText } from '@/lib/forecast-seo'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { getCanonicalSlugForAlias } from '@/lib/services/forecast'
 import { loadForecastView } from '@/lib/services/forecast-view'
@@ -62,8 +62,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
 
   return {
     // `absolute`: this route does not inherit the root `%s | DAATAN` template, so the bare claim
-    // was the whole <title> (he/ru pages already carry the brand). OG/Twitter keep the claim alone.
-    title: { absolute: `${prediction.claimText} | ${getAppName()}` },
+    // was the whole <title> (he/ru pages already carry the brand). An open forecast's <title> asks
+    // the claim as a question (forecastTitleQuestion); a resolved one, OG/Twitter, the H1 and the
+    // JSON-LD keep the claim.
+    title: {
+      absolute: `${resolution ? prediction.claimText : forecastTitleQuestion(prediction.claimText, 'en')} | ${getAppName()}`,
+    },
     description,
     keywords: buildForecastKeywords(prediction.claimText, prediction.tags, 'en'),
     alternates: {
