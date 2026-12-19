@@ -57,6 +57,7 @@ vi.mock('@/components/forecasts/RelatedForecasts', () => ({ default: () => null 
 vi.mock('../ForecastDetailClient', () => ({ default: function ForecastDetailClient() { return null } }))
 
 import ForecastDetailClient from '../ForecastDetailClient'
+import { JsonLd } from '@/components/JsonLd'
 import CanonicalPage from '../page'
 import LocalePage from '../../../[locale]/forecasts/[id]/page'
 
@@ -105,6 +106,15 @@ function clientProps(node: ReactNode): Record<string, unknown> | null {
   const el = node as ReactElement<{ children?: ReactNode }>
   if (el.type === ForecastDetailClient) return el.props as Record<string, unknown>
   return clientProps(el.props?.children)
+}
+
+/** The `@type` of every JsonLd script in a server component's tree. */
+function jsonLdTypes(node: ReactNode): string[] {
+  if (!node || typeof node !== 'object') return []
+  if (Array.isArray(node)) return node.flatMap(jsonLdTypes)
+  const el = node as ReactElement<{ children?: ReactNode; data?: { '@type'?: string } }>
+  if (el.type === JsonLd) return el.props.data?.['@type'] ? [el.props.data['@type']] : []
+  return jsonLdTypes(el.props?.children)
 }
 
 const withoutLocaleParts = (props: Record<string, unknown>) => {
@@ -170,6 +180,15 @@ describe('forecast page routes hand ForecastDetailClient the same data (daatan#2
     expect(anon.realCreator).toBeNull()
     expect(anon.showAiPanel).toBe(false)
     expect(anon.aiPanelSeries).toEqual([])
+  })
+
+  it.each([
+    ['canonical', () => CanonicalPage({ params: Promise.resolve({ id: SLUG }) })],
+    ['localized', () => LocalePage({ params: Promise.resolve({ locale: 'he', id: SLUG }) })],
+  ])('%s: no Event JSON-LD — a forecast is not an event (docs/SEO.md)', async (_route, renderPage) => {
+    const types = jsonLdTypes(await renderPage())
+    expect(types).toEqual(expect.arrayContaining(['Article', 'BreadcrumbList', 'FAQPage']))
+    expect(types).not.toContain('Event')
   })
 
   it('the localized page gets the abstention, the evidence count and the merged sources', async () => {

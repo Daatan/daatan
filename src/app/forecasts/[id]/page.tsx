@@ -163,37 +163,6 @@ export default async function ForecastDetailPage({ params }: Props) {
     ],
   }
 
-  const eventJsonLd = prediction.isPublic ? {
-    '@context': 'https://schema.org',
-    '@type': 'Event',
-    name: prediction.claimText,
-    description: publicDetailsText(prediction.detailsText) || prediction.claimText,
-    url: `${appUrl}/forecasts/${slug}`,
-    image: `${appUrl}/forecasts/${slug}/opengraph-image`,
-    startDate: prediction.publishedAt ?? prediction.createdAt,
-    endDate: prediction.resolveByDatetime,
-    eventStatus: prediction.status === 'VOID'
-      ? 'https://schema.org/EventCancelled'
-      : 'https://schema.org/EventScheduled',
-    // Without an online attendance mode Google assumes a physical event and
-    // rejects VirtualLocation ("Invalid object type for field location").
-    eventAttendanceMode: 'https://schema.org/OnlineEventAttendanceMode',
-    organizer: authorJsonLd(prediction.author, appUrl),
-    performer: authorJsonLd(prediction.author, appUrl),
-    location: {
-      '@type': 'VirtualLocation',
-      name: 'DAATAN',
-      url: `${appUrl}/forecasts/${slug}`,
-    },
-    offers: {
-      '@type': 'Offer',
-      price: '0',
-      priceCurrency: 'USD',
-      availability: 'https://schema.org/InStock',
-      url: `${appUrl}/forecasts/${slug}`,
-    },
-  } : null
-
   const claimReviewJsonLd =
     prediction.isPublic &&
     prediction.resolvedAt &&
@@ -261,7 +230,6 @@ export default async function ForecastDetailPage({ params }: Props) {
     <>
       <JsonLd data={articleJsonLd} />
       <JsonLd data={breadcrumbJsonLd} />
-      {eventJsonLd && <JsonLd data={eventJsonLd} />}
       {claimReviewJsonLd && <JsonLd data={claimReviewJsonLd} />}
       {faqJsonLd && <JsonLd data={faqJsonLd} />}
       <ForecastDetailClient initialData={prediction} {...detailProps} />

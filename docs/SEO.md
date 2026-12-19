@@ -62,24 +62,23 @@ sources (daatan#2351). `src/app/forecasts/[id]/__tests__/page-parity.test.tsx` f
 
 ## Structured data (JSON-LD)
 
-A forecast page emits up to five JSON-LD scripts (`src/app/forecasts/[id]/page.tsx`; the
-locale-prefixed route `src/app/[locale]/forecasts/[id]/page.tsx` mirrors all five for he/ru (for `eo` it emits the first four but no FAQPage — there is no eo question template; `/eo` pages are `noindex` anyway) —
+A forecast page emits up to four JSON-LD scripts (`src/app/forecasts/[id]/page.tsx`; the
+locale-prefixed route `src/app/[locale]/forecasts/[id]/page.tsx` mirrors all four for he/ru (for `eo` it emits the first three but no FAQPage — there is no eo question template; `/eo` pages are `noindex` anyway) —
 it previously emitted only Article + BreadcrumbList, fixed in #1295 so translated pages carry
 the same structured-data strength as the English canonical):
 
 1. **Article** (`schema.org/Article`) — `headline`, `description`, `datePublished`, `dateModified`, `author` + `creator` (both the forecast author as Person), `publisher` (DAATAN Organization). A forecast published as Daatan (#2301) has the DAATAN Organization in every author slot on the page instead of a Person; `authorJsonLd()` in `src/lib/author-json-ld.ts` builds all of them, and `/profile/daatan` describes itself as an Organization too.
 2. **BreadcrumbList** — Home → Forecasts → [claim text]
-3. **Event** (`schema.org/Event`, public forecasts only) — maps the forecast to a predictive event:
-   - `name`: forecast claim text
-   - `description`: details text, falling back to the claim text (Google warns when absent)
-   - `startDate`: `publishedAt` (or `createdAt` as fallback)
-   - `endDate`: `resolveByDatetime`
-   - `eventAttendanceMode`: `OnlineEventAttendanceMode` — **required** for the `VirtualLocation` below; without it Google assumes a physical event and fails the rich result with "Invalid object type for field location"
-   - `organizer` + `performer`: forecast author (Person, with profile URL)
-   - `location`: VirtualLocation pointing at the forecast URL
-   - `offers`: free Offer (`price: "0"`, `InStock`) pointing at the forecast URL — Google warns "Missing field 'offers'" without it
-4. **ClaimReview** (`schema.org/ClaimReview`, public + resolved correct/wrong only) — the forecast's resolution as a fact-check, with `author` + `creator` (DAATAN Organization), `reviewRating`, and an `itemReviewed` Claim carrying the forecast author as `author` + `creator`.
-5. **FAQPage** (`schema.org/FAQPage`, public forecasts only, #1295) — one `Question`/`Answer` pair wrapping the claim in question form ("What are the chances that …?", past-tense "Did this come true: …?" once resolved), pure builders in `src/lib/forecast-seo-schema.ts`. `dateModified` is valid here because FAQPage subtypes CreativeWork. Google restricted FAQ rich results to authoritative government/health sites in Aug 2023, so this earns no Search carousel on daatan.com — it's aimed at AI-search/LLM extraction (ChatGPT, Perplexity, AI Overviews), not a Google rich result. (A visible on-page question/answer line mirroring it was removed in #1635; the JSON-LD is built server-side and unaffected.)
+3. **ClaimReview** (`schema.org/ClaimReview`, public + resolved correct/wrong only) — the forecast's resolution as a fact-check, with `author` + `creator` (DAATAN Organization), `reviewRating`, and an `itemReviewed` Claim carrying the forecast author as `author` + `creator`.
+4. **FAQPage** (`schema.org/FAQPage`, public forecasts only, #1295) — one `Question`/`Answer` pair wrapping the claim in question form ("What are the chances that …?", past-tense "Did this come true: …?" once resolved), pure builders in `src/lib/forecast-seo-schema.ts`. `dateModified` is valid here because FAQPage subtypes CreativeWork. Google restricted FAQ rich results to authoritative government/health sites in Aug 2023, so this earns no Search carousel on daatan.com — it's aimed at AI-search/LLM extraction (ChatGPT, Perplexity, AI Overviews), not a Google rich result. (A visible on-page question/answer line mirroring it was removed in #1635; the JSON-LD is built server-side and unaffected.)
+
+**No `Event` markup (removed 2026-12-19).** Forecast pages used to emit an `Event` with a
+`VirtualLocation` and a free `Offer` added only to clear Google's validator warnings. A forecast is
+not an event, and Google's Event guidelines exclude non-events. URL Inspection on indexed
+forecast pages showed it was never treated as a rich result (only Breadcrumbs were detected),
+so it brought no gain and carried a structured-data manual-action risk. Don't add it back.
+ClaimReview stays: Google stopped showing its rich result in June 2025, but the markup is valid
+and other consumers read it.
 
 ### Source pages (`/sources/[name]`, daatan#2339)
 
