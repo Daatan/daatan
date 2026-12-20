@@ -12,9 +12,11 @@ import crypto from 'crypto'
  */
 export function hashUrl(url: string): string {
   if (!url) return ''
-  const normalizedUrl = url
+  let normalizedUrl = url
     .toLowerCase()
     .replace(/^https?:\/\//, '')
-    .replace(/\/+$/, '')
+  let end = normalizedUrl.length
+  while (end > 0 && normalizedUrl.charCodeAt(end - 1) === 47) end--
+  normalizedUrl = normalizedUrl.slice(0, end)
   return crypto.createHash('sha256').update(normalizedUrl).digest('hex')
 }
