@@ -50,9 +50,13 @@ export function withAuth(
       session = await auth()
 
       if (!session?.user?.id) {
-        const pathname = request.nextUrl.pathname
-        log.warn({ pathname }, 'Missing session in withAuth')
-        notifySecurityError(pathname, 401, 'Unauthorized access attempt')
+        // Logged, not pushed to Telegram: signed-out visitors and crawlers reach these routes all
+        // day, and one ping per path told nobody who was calling. Repeated refusals from one
+        // client are alerted on from the access logs, outside the app.
+        log.warn(
+          { pathname: request.nextUrl.pathname, method: request.method, ip: clientIp(request) },
+          'Missing session in withAuth',
+        )
         return apiError('Unauthorized', 401)
       }
 
@@ -60,11 +64,21 @@ export function withAuth(
 
       if (options?.roles && options.roles.length > 0) {
         if (!options.roles.includes(user.role)) {
+          // A signed-in account calling a route above its role: rare, so it still pings, now
+          // with the client IP.
           const pathname = request.nextUrl.pathname
-          notifySecurityError(pathname, 403, `Insufficient permissions (requires: ${options.roles.join(', ')})`, {
-            id: user.id,
-            email: user.email,
-          })
+          const ip = clientIp(request)
+          log.warn(
+            { pathname, method: request.method, userId: user.id, role: user.role, requires: options.roles, ip },
+            'Insufficient role in withAuth',
+          )
+          notifySecurityError(
+            pathname,
+            403,
+            `Insufficient permissions (requires: ${options.roles.join(', ')})`,
+            { id: user.id, email: user.email },
+            ip,
+          )
           return apiError('Forbidden: Insufficient permissions', 403)
         }
       }

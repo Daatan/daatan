@@ -47,7 +47,8 @@ describe('withAuth', () => {
     const body = await res.json()
     expect(body.error).toBe('Unauthorized')
     expect(handler).not.toHaveBeenCalled()
-    expect(mockNotifySecurityError).toHaveBeenCalledWith('/api/test', 401, 'Unauthorized access attempt')
+    // Logged only: anonymous refusals are alerted on from the access logs, not pinged per request.
+    expect(mockNotifySecurityError).not.toHaveBeenCalled()
   })
 
   it('rejects with 401 when session has no user id', async () => {
@@ -77,6 +78,26 @@ describe('withAuth', () => {
       403,
       expect.stringContaining('ADMIN'),
       { id: 'u1', email: 'u1@daatan.test' },
+      'unknown',
+    )
+  })
+
+  it('passes the client IP with the 403 notification', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'u1', email: 'u1@daatan.test', role: 'USER' } })
+    const wrapped = withAuth(vi.fn(), { roles: ['ADMIN'] })
+    const req = new NextRequest(new URL('https://daatan.com/api/admin/users'), {
+      headers: { 'x-real-ip': '203.0.113.7' },
+    })
+
+    const res = await wrapped(req, { params: Promise.resolve({}) })
+
+    expect(res.status).toBe(403)
+    expect(mockNotifySecurityError).toHaveBeenCalledWith(
+      '/api/admin/users',
+      403,
+      expect.any(String),
+      { id: 'u1', email: 'u1@daatan.test' },
+      '203.0.113.7',
     )
   })
 
