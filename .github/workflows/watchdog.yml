@@ -10,8 +10,8 @@ name: Health Watchdog
 #
 #   metric-alarm-watchdog job (CloudWatch alarms, backup and strip-archive freshness):
 #     Freshness comes from scripts/check-backup-freshness.sh: GCS alone while PROD_PLATFORM
-#     is `gce` (S3 is never asked: its bucket goes in Daatan/platform#76), S3 only while it is
-#     unset (the AWS era).
+#     is `gce`. Its S3 branch (PROD_PLATFORM unset) is dead: the S3 bucket was deleted on
+#     2026-12-22 (Daatan/platform#76), so PROD_PLATFORM must stay `gce`.
 #
 #   Disk, CPU and memory are not checked here: the production VM checks itself from systemd timers
 #     (infra/gcp/systemd/daatan-disk-check every 15 min, daatan-health-check every 5 min,
@@ -24,8 +24,8 @@ name: Health Watchdog
 # CADENCE: the cron below asks for every 5 minutes, but GitHub runs it a few times a
 # day: a median gap of 8.5 h and up to 26 h in 2026-11-29..12-06 (daatan#1956, #2468).
 # This is a backstop, not a pager. Fast prod paging is the GCP uptime check
-# `daatan-com-down` and, until AWS is retired, the Route 53 health check
-# `prod-daatan-com-down` (Daatan/docs monitoring.md).
+# `daatan-com-down` (Daatan/docs monitoring.md); the Route 53 health check
+# `prod-daatan-com-down` was deleted on 2026-12-22 (Daatan/platform#76).
 
 on:
   schedule:
