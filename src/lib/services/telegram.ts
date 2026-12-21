@@ -614,7 +614,8 @@ export function notifySecurityError(
   pathname: string,
   status: number,
   message: string,
-  user?: { id: string; email?: string | null }
+  user?: { id: string; email?: string | null },
+  ip?: string,
 ): void {
   if (isDevEnv()) return
   // Avoid flooding the channel with common security probes
@@ -627,6 +628,7 @@ export function notifySecurityError(
     `Route: <code>${escapeHtml(pathname)}</code>`,
     `Message: <code>${escapeHtml(message)}</code>`,
     user ? `User: <code>${escapeHtml(user.email || user.id)}</code>` : 'User: <i>Anonymous</i>',
+    ...(ip ? [`IP: <code>${escapeHtml(ip)}</code>`] : []),
   ].join('\n')
 
   sendChannelNotification(msg, 'clean')
