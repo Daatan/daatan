@@ -28,6 +28,53 @@
       ]
     }
   },
+  "claimCompoundSchema": {
+    "sha256": "eed1519bff13c3a1",
+    "schema": {
+      "description": "Whether the claim asks for two or more separate events to all happen, and versions of it with one event each",
+      "type": "object",
+      "properties": {
+        "partOutcome": {
+          "type": "string",
+          "description": "An outcome in which one of these events happens and another does not. Empty string when the answer is no."
+        },
+        "partChance": {
+          "type": "integer",
+          "description": "0-100: how likely it is that one of these events happens and another does not, in any combination. 0 when the answer is no."
+        },
+        "compound": {
+          "type": "boolean",
+          "description": "True when the claim asks for two or more separate events to all happen."
+        },
+        "parts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Each of these events, quoted word for word from the claim. Empty when compound is false."
+        },
+        "question": {
+          "type": "string",
+          "description": "One short question asking the author which one event they want to forecast. Empty when compound is false."
+        },
+        "options": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Two or three one-sentence versions of the claim, each keeping one of the events, each true whenever the claim is true. Empty when compound is false."
+        }
+      },
+      "required": [
+        "partOutcome",
+        "partChance",
+        "compound",
+        "parts",
+        "question",
+        "options"
+      ]
+    }
+  },
   "claimDefinednessSchema": {
     "sha256": "ced428afb74eff8d",
     "schema": {

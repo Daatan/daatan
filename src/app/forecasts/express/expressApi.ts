@@ -139,12 +139,12 @@ export async function recheckClaimDefinedness(
 
 /** #2166: records a publish over a claim the judge still calls unclear. The response is not read. */
 export async function logDefinednessOverride(
-  input: { userInput: string; claimText: string; resolutionRules: string; term: string },
+  input: { userInput: string; claimText: string; resolutionRules: string; term: string; fault?: string },
   signal?: AbortSignal,
 ): Promise<ApiResult<null>> {
   try {
     const res = await postJson('/api/forecasts/express/definedness', {
-      kind: 'override', userInput: input.userInput, claimText: input.claimText, resolutionRules: input.resolutionRules, term: input.term,
+      kind: 'override', userInput: input.userInput, claimText: input.claimText, resolutionRules: input.resolutionRules, term: input.term, fault: input.fault,
     }, signal)
     return res.ok ? { ok: true, data: null } : httpError(res)
   } catch (cause) {

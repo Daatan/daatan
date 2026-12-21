@@ -19,6 +19,7 @@ const bodySchema = z.object({
   // author published over a verdict that stayed unclear after its one re-check.
   kind: z.enum(['recheck', 'override']),
   term: z.string().max(200).optional(),
+  fault: z.string().max(40).optional(),
 })
 
 /**
@@ -31,7 +32,7 @@ export const POST = withAuth(async (request, user) => {
   const rl = checkRateLimit(`express-definedness:${user.id}`, 20, 60 * 60_000)
   if (!rl.allowed) return rateLimitResponse(rl.resetAt)
 
-  const { userInput, claimText, resolutionRules, kind, term } = bodySchema.parse(await request.json())
+  const { userInput, claimText, resolutionRules, kind, term, fault } = bodySchema.parse(await request.json())
   const definedness = kind === 'recheck'
     ? await checkClaimDefinedness(claimText, resolutionRules, userInput || claimText)
     : null
@@ -42,7 +43,7 @@ export const POST = withAuth(async (request, user) => {
         userId: user.id,
         userInput: userInput.slice(0, 1000),
         outcome: ForecastAttemptOutcome.DEFINEDNESS_CHECK,
-        details: { kind, claimText, ...(definedness ? { definedness } : { term: term ?? '' }) },
+        details: { kind, claimText, ...(definedness ? { definedness } : { term: term ?? '', fault: fault ?? '' }) },
       },
     })
     .catch((err) => log.warn({ err, kind }, 'Failed to persist definedness check'))

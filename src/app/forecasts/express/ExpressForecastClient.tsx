@@ -352,7 +352,7 @@ export default function ExpressForecastClient({
 
     if (definedness) {
       // Published over a claim the judge still calls unclear (#2166) — logged, never blocking.
-      void logDefinednessOverride({ userInput, claimText: finalData.claimText, resolutionRules: finalData.resolutionRules, term: definedness.term })
+      void logDefinednessOverride({ userInput, claimText: finalData.claimText, resolutionRules: finalData.resolutionRules, term: definedness.term, fault: definedness.fault })
     }
 
     try {
@@ -707,11 +707,11 @@ export default function ExpressForecastClient({
 
             {!isEditing && (definedness || isRechecking) && (
               <div ref={choiceRef}>
-                <WarningBanner icon={<AlertCircle className="w-4 h-4" />} title={isRechecking ? t('definednessRechecking') : t('definednessTitle')}>
+                <WarningBanner icon={<AlertCircle className="w-4 h-4" />} title={isRechecking ? t('definednessRechecking') : definedness?.fault === 'compound' ? t('compoundTitle') : t('definednessTitle')}>
                   {definedness && !isRechecking && (
                     <div className="space-y-2">
                       <p className="text-sm text-text-secondary" dir="auto">{definedness.question}</p>
-                      {!definednessRechecked && (
+                      {(!definednessRechecked || definedness.fault === 'compound') && (
                         <>
                           <div className="flex flex-col gap-2">
                             {definedness.options.map(option => (
@@ -736,7 +736,9 @@ export default function ExpressForecastClient({
                         </>
                       )}
                       <p className="text-xs text-gray-500">
-                        {definednessRechecked ? t('definednessStillUnclearHint') : definedness.enforced ? t('definednessBlockedHint') : t('definednessAdvisoryHint')}
+                        {definedness.fault === 'compound'
+                          ? t('compoundHint')
+                          : definednessRechecked ? t('definednessStillUnclearHint') : definedness.enforced ? t('definednessBlockedHint') : t('definednessAdvisoryHint')}
                       </p>
                     </div>
                   )}
@@ -1179,7 +1181,7 @@ export default function ExpressForecastClient({
                       ? t('publishingProgress')
                       : blockedBy
                         ? t(PUBLISH_BLOCK_LABEL_KEYS[blockedBy])
-                        : definedness && definednessRechecked ? t('definednessPublishAnyway') : t('confirmPublish')}
+                        : definedness && definednessRechecked && definedness.fault !== 'compound' ? t('definednessPublishAnyway') : t('confirmPublish')}
                   </Button>
                   <Button
                     onClick={handleTryAgain}

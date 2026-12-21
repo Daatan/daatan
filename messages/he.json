@@ -914,7 +914,9 @@
     "definednessChooseFirst": "קודם בחרו נוסח",
     "definednessAdvisoryHint": "בחרו את הנוסח שהתכוונתם אליו, או ערכו את הטענה. המצביעים צריכים שאלה אחת ברורה כדי להסכים איך היא תוכרע.",
     "definednessStillUnclearHint": "עדיין נראה שאפשר להבין את זה בשתי דרכים. אפשר לערוך שוב, או לפרסם בכל זאת.",
-    "definednessPublishAnyway": "לפרסם בכל זאת"
+    "definednessPublishAnyway": "לפרסם בכל זאת",
+    "compoundTitle": "בתחזית הזו יש יותר מתנאי אחד",
+    "compoundHint": "התחזית תתממש רק אם כל החלקים יקרו. בחרו תנאי אחד לתחזית, או השאירו אותה כמו שהיא."
   },
   "admin": {
     "panel": "לוח ניהול",

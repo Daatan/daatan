@@ -61,6 +61,8 @@ export interface GeneratedPrediction {
   definedness?: {
     verdict: 'ok' | 'unclear' | 'error'
     enforced: boolean
+    // daatan#2472: 'compound' = the claim can come true only in part; offered, never enforced.
+    fault?: string
     term: string
     question: string
     options: string[]
@@ -205,6 +207,12 @@ export function unclearDefinedness(generated: GeneratedPrediction | null) {
   return generated?.definedness?.verdict === 'unclear' ? generated.definedness : null
 }
 
+// daatan#2472: a claim that can come true only in part is offered one-condition versions and
+// never blocks, so it stays out of the one re-check, which is the way past a blocking verdict.
+function isCompound(generated: GeneratedPrediction | null): boolean {
+  return unclearDefinedness(generated)?.fault === 'compound'
+}
+
 // #1885: the rules-strength hint, or null when there is none. Inverted rules already carry
 // a stronger warning. `fixedRules` is empty when there is nothing to swap in.
 export function weakerRules(generated: GeneratedPrediction | null) {
@@ -299,7 +307,7 @@ export function editNeedsDefinednessRecheck(state: ExpressFlowState): boolean {
   if (state.phase.kind !== 'review' || !state.phase.editForm) return false
   const { generated, editForm } = state.phase
   return !!unclearDefinedness(generated)
-    && !state.definednessRechecked
+    && (!state.definednessRechecked || isCompound(generated))
     && (editForm.claimText !== generated.claimText || editForm.resolutionRules !== generated.resolutionRules)
 }
 
@@ -393,9 +401,9 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
     case 'definednessRecheckReset':
       return { ...state, definednessRechecked: false }
     // #2166: a picked reading is re-drafted through the whole pipeline. It uses up
-    // the author's one re-check.
+    // the author's one re-check; a picked one-condition version (#2472) is a fresh draft.
     case 'definednessOptionPicked':
-      return { ...state, definednessRechecked: true, marketSuggestion: null }
+      return { ...state, definednessRechecked: !isCompound(reviewDraft(state)), marketSuggestion: null }
     // #1885: the author takes the judge's stricter rules. Both rules verdicts read the old
     // rules, so they go, as on a hand edit.
     case 'stricterRulesApplied':
@@ -414,10 +422,10 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
       return onReviewDraft(state, () => ({ editForm: null }))
     case 'editSaved': {
       if (state.phase.kind !== 'review' || !state.phase.editForm) return state
-      const recheck = editNeedsDefinednessRecheck(state)
+      const usesRecheck = editNeedsDefinednessRecheck(state) && !isCompound(state.phase.generated)
       return {
         ...state,
-        definednessRechecked: state.definednessRechecked || recheck,
+        definednessRechecked: state.definednessRechecked || usesRecheck,
         phase: { ...state.phase, generated: applyEdit(state.phase.generated, state.phase.editForm), editForm: null },
       }
     }

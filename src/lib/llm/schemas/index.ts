@@ -260,6 +260,41 @@ export const claimDefinednessSchema: Schema = {
   required: ['splitOutcome', 'splitChance', 'readerShare', 'fault', 'term', 'question', 'options'],
 }
 
+/** daatan#2472: whether the claim asks for two or more separate events to all happen, and its one-event versions. */
+export const claimCompoundSchema: Schema = {
+  description: 'Whether the claim asks for two or more separate events to all happen, and versions of it with one event each',
+  type: SchemaType.OBJECT,
+  properties: {
+    partOutcome: {
+      type: SchemaType.STRING,
+      description: 'An outcome in which one of these events happens and another does not. Empty string when the answer is no.',
+    },
+    partChance: {
+      type: SchemaType.INTEGER,
+      description: '0-100: how likely it is that one of these events happens and another does not, in any combination. 0 when the answer is no.',
+    },
+    compound: {
+      type: SchemaType.BOOLEAN,
+      description: 'True when the claim asks for two or more separate events to all happen.',
+    },
+    parts: {
+      type: SchemaType.ARRAY,
+      items: { type: SchemaType.STRING },
+      description: 'Each of these events, quoted word for word from the claim. Empty when compound is false.',
+    },
+    question: {
+      type: SchemaType.STRING,
+      description: 'One short question asking the author which one event they want to forecast. Empty when compound is false.',
+    },
+    options: {
+      type: SchemaType.ARRAY,
+      items: { type: SchemaType.STRING },
+      description: 'Two or three one-sentence versions of the claim, each keeping one of the events, each true whenever the claim is true. Empty when compound is false.',
+    },
+  },
+  required: ['partOutcome', 'partChance', 'compound', 'parts', 'question', 'options'],
+}
+
 /** daatan#2217: whether a cluster of pool reports is one past event, and the forecast it settles. */
 export const retroEventJudgeSchema: Schema = {
   description: 'Whether grouped news reports describe one discrete past event, and the forecast question it settles',

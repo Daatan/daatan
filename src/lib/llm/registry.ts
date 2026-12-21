@@ -221,6 +221,7 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
   rules_direction: { params: { temperature: 0 }, eval: 'scripts/check-rules-direction.ts' },
   rules_strength: { params: { temperature: 0 } },
   claim_definedness: { params: { temperature: 0 } },
+  claim_compound: { params: { temperature: 0 } },
   retro_event_judge: { params: { temperature: 0 } },
   retro_event_check: {
     params: { temperature: 0 },
