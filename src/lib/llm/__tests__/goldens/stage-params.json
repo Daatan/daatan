@@ -36,6 +36,15 @@
     }
   },
   {
+    "stage": "claim_compound",
+    "file": "lib/llm/claimDefinedness.ts",
+    "model": null,
+    "params": {
+      "schema": "expr: claimCompoundSchema",
+      "temperature": 0
+    }
+  },
+  {
     "stage": "claim_definedness",
     "file": "lib/llm/claimDefinedness.ts",
     "model": null,

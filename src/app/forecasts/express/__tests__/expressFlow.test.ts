@@ -262,6 +262,26 @@ describe('expressFlowReducer', () => {
       expect(editNeedsDefinednessRecheck(again)).toBe(false)
     })
 
+    it('a picked one-condition version is a fresh draft: the re-check stays for a blocking verdict (#2472)', () => {
+      const compound = { ...unclear, enforced: false, fault: 'compound' }
+      const s = run({ ...inReview({ ...draft, definedness: compound }), definednessRechecked: true }, { type: 'definednessOptionPicked' })
+      expect(s.definednessRechecked).toBe(false)
+    })
+
+    it('an edit of a compound claim is re-checked without using up the re-check, even after it was used (#2472)', () => {
+      const compound = { ...unclear, enforced: false, fault: 'compound' }
+      const e = run(editing({ ...draft, definedness: compound }), { type: 'editChanged', patch: { claimText: 'One condition' } })
+      expect(editNeedsDefinednessRecheck(e)).toBe(true)
+      expect(run(e, { type: 'editSaved' }).definednessRechecked).toBe(false)
+      const used = { ...e, definednessRechecked: true }
+      expect(editNeedsDefinednessRecheck(used)).toBe(true)
+      expect(run(used, { type: 'editSaved' }).definednessRechecked).toBe(true)
+    })
+
+    it('a compound verdict never blocks publishing (#2472)', () => {
+      expect(publishBlock(inReview({ ...draft, definedness: { ...unclear, enforced: false, fault: 'compound' } }))).toBeNull()
+    })
+
     it('a clear draft is never re-checked', () => {
       const e = run(editing({ ...draft, definedness: { ...unclear, verdict: 'ok' } }), { type: 'editChanged', patch: { claimText: 'x' } })
       expect(editNeedsDefinednessRecheck(e)).toBe(false)

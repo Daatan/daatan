@@ -97,6 +97,57 @@
     ]
   },
   {
+    "stage": "claim_compound",
+    "file": "lib/llm/claimDefinedness.ts",
+    "legs": [
+      {
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent",
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": "sha256:eed1519bff13c3a1",
+            "temperature": 0
+          }
+        },
+        "timers": [
+          30000
+        ]
+      },
+      {
+        "leg": "openrouter",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "body": {
+          "model": "meta-llama/llama-3.3-70b-instruct",
+          "messages": [
+            {
+              "role": "system",
+              "content": "You must respond with valid JSON only. No markdown, no explanation — only the JSON object."
+            },
+            {
+              "role": "user",
+              "content": "<prompt>"
+            }
+          ],
+          "temperature": 0
+        },
+        "timers": [
+          30000
+        ]
+      }
+    ]
+  },
+  {
     "stage": "claim_definedness",
     "file": "lib/llm/claimDefinedness.ts",
     "legs": [

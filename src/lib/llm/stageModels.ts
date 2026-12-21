@@ -32,6 +32,7 @@ export const LLM_STAGES = [
   'rules_direction',
   'rules_strength',
   'claim_definedness',
+  'claim_compound',
   'retro_event_judge',
   'retro_event_check',
   'topic_suggest',

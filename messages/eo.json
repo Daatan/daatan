@@ -914,7 +914,9 @@
     "definednessChooseFirst": "Unue elektu version",
     "definednessAdvisoryHint": "Elektu la version, kiun vi celas, aŭ redaktu la aserton. Voĉdonantoj bezonas unu klaran demandon por konsenti, kiel ĝi solviĝos.",
     "definednessStillUnclearHint": "Ŝajnas, ke oni ankoraŭ povas kompreni ĝin dumaniere. Vi povas redakti denove aŭ tamen publikigi.",
-    "definednessPublishAnyway": "Tamen publikigi"
+    "definednessPublishAnyway": "Tamen publikigi",
+    "compoundTitle": "Ĉi tiu prognozo havas pli ol unu kondiĉon",
+    "compoundHint": "Ĝi plenumiĝos nur se ĉiu parto okazos. Elektu unu kondiĉon por prognozi, aŭ lasu ĝin kiel ĝi estas."
   },
   "admin": {
     "panel": "Administra Panelo",

@@ -49,6 +49,14 @@
       "schema_hash": "760c1ac2e80b7285",
       "schema_chars": 166
     },
+    "claim-compound": {
+      "version": "v1",
+      "hash": "78e896f0b083be73",
+      "chars": 1417,
+      "schema": "claimCompoundSchema",
+      "schema_hash": "eed1519bff13c3a1",
+      "schema_chars": 1206
+    },
     "claim-definedness": {
       "version": "v2",
       "hash": "9cc9021add327972",
