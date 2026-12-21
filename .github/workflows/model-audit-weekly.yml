@@ -15,6 +15,11 @@ name: Weekly Model Audit
 # caught the Cohere-embeddings pilot silently switching on (2026-08-08)
 # a week earlier than Cost Explorer did.
 #
+# Since the December 2026 move to Google Cloud almost every call is on Vertex
+# AI, so the report has the same inventory for Vertex, read from Cloud
+# Monitoring (Daatan/platform#75). Bedrock stays while the news-indexer still
+# calls it.
+#
 # OpenRouter spend is already covered by the existing weekly cost report
 # (negligible, ~$1/mo) — not duplicated here.
 #
@@ -219,8 +224,70 @@ jobs:
           print(f'reconcile_count={len(mismatches)}')
           " >> "$GITHUB_OUTPUT"
 
+      # Read-only account: roles/monitoring.viewer on the two projects below and
+      # nothing else (Daatan/platform gcp/reports.tf). The provider admits runs
+      # on main and v* tags only, so a dispatch from a branch fails here.
+      - name: Authenticate to Google Cloud
+        id: gcp_auth
+        continue-on-error: true
+        uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3.0.0
+        with:
+          workload_identity_provider: projects/654644841675/locations/global/workloadIdentityPools/github/providers/github-actions
+          service_account: gha-reports@daatan.iam.gserviceaccount.com
+          token_format: access_token
+          create_credentials_file: false
+
+      - name: Check out the usage script
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/vertex-model-usage.py
+          sparse-checkout-cone-mode: false
+
+      # A failure here must not cost the Bedrock half of the report: the message
+      # says that the Vertex part is missing, and the last step fails the run.
+      - name: Query Vertex AI model calls (this week vs last week)
+        id: vertex
+        if: steps.gcp_auth.outcome == 'success'
+        continue-on-error: true
+        env:
+          GCP_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+        run: |
+          NOW=$(date -u +%s)
+          iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
+
+          # fetch PROJECT START END FILE: calls per model, one sum for the window
+          fetch() {
+            curl -sS --max-time 60 -G -o "$4" \
+              -H "Authorization: Bearer ${GCP_TOKEN}" \
+              "https://monitoring.googleapis.com/v3/projects/$1/timeSeries" \
+              --data-urlencode 'filter=metric.type="aiplatform.googleapis.com/publisher/online_serving/model_invocation_count"' \
+              --data-urlencode "interval.startTime=$(iso "$2")" \
+              --data-urlencode "interval.endTime=$(iso "$3")" \
+              --data-urlencode 'aggregation.alignmentPeriod=604800s' \
+              --data-urlencode 'aggregation.perSeriesAligner=ALIGN_SUM' \
+              --data-urlencode 'aggregation.crossSeriesReducer=REDUCE_SUM' \
+              --data-urlencode 'aggregation.groupByFields=resource.label.model_user_id'
+          }
+
+          WEEK=604800
+          ARGS=()
+          while IFS='|' read -r PROJECT LABEL; do
+            fetch "$PROJECT" $((NOW - WEEK)) "$NOW" "/tmp/${PROJECT}_this.json"
+            fetch "$PROJECT" $((NOW - 2 * WEEK)) $((NOW - WEEK)) "/tmp/${PROJECT}_last.json"
+            ARGS+=("$LABEL" "/tmp/${PROJECT}_this.json" "/tmp/${PROJECT}_last.json")
+          done <<'PROJECTS'
+          daatan|Oracul and news-indexer
+          gen-lang-client-0671588962|daatan app
+          PROJECTS
+
+          python3 scripts/vertex-model-usage.py "${ARGS[@]}" >> "$GITHUB_OUTPUT"
+
       - name: Post to Telegram
         env:
+          VERTEX_OUTCOME: ${{ steps.vertex.outcome }}
+          VERTEX_LINES: ${{ steps.vertex.outputs.vertex_lines }}
+          VERTEX_FLAGS: ${{ steps.vertex.outputs.vertex_flags }}
+          VERTEX_FLAG_COUNT: ${{ steps.vertex.outputs.vertex_flag_count }}
           MODEL_LINES: ${{ steps.model_stats.outputs.model_lines }}
           FLAG_LINES: ${{ steps.model_stats.outputs.flag_lines }}
           FLAG_COUNT: ${{ steps.model_stats.outputs.flag_count }}
@@ -235,6 +302,16 @@ jobs:
           MODEL_LINES_ENC=$(echo "$MODEL_LINES" | sed 's/^/  /' | sed ':a;N;$!ba;s/\n/%0A/g')
           BEDROCK_LINES_ENC=$(echo "$BEDROCK_LINES" | sed 's/^/  /' | sed ':a;N;$!ba;s/\n/%0A/g')
 
+          if [ "$VERTEX_OUTCOME" = "success" ]; then
+            VERTEX_LINES_ENC=$(echo "$VERTEX_LINES" | sed 's/^/  /' | sed ':a;N;$!ba;s/\n/%0A/g')
+          else
+            VERTEX_LINES_ENC="  🚨 Could not be read this week. See the workflow run."
+          fi
+          if [ -n "$VERTEX_FLAGS" ] && [ "$VERTEX_FLAG_COUNT" != "0" ]; then
+            FLAG_LINES="${FLAG_LINES:+${FLAG_LINES}$'\n'}${VERTEX_FLAGS}"
+            FLAG_COUNT=$((FLAG_COUNT + VERTEX_FLAG_COUNT))
+          fi
+
           FLAG_BLOCK=""
           if [ "$FLAG_COUNT" != "0" ] && [ -n "$FLAG_LINES" ]; then
             FLAG_LINES_ENC=$(echo "$FLAG_LINES" | sed 's/^/  /' | sed ':a;N;$!ba;s/\n/%0A/g')
@@ -247,10 +324,16 @@ jobs:
             RECONCILE_BLOCK="%0A%0A🚨 <b>Cost with no matching inventory</b>%0A${RECONCILE_LINES_ENC}"
           fi
 
-          MSG="🔍 <b>Weekly model audit</b>%0A%0A<b>Live Bedrock models (invocations)</b>%0A${MODEL_LINES_ENC}%0A%0A<b>Bedrock cost lines</b>%0A${BEDROCK_LINES_ENC}${FLAG_BLOCK}${RECONCILE_BLOCK}%0A%0AWorth a manual check against current Bedrock/OpenRouter pricing if anything above looks pricier than it should."
+          MSG="🔍 <b>Weekly model audit</b>%0A%0A<b>Live Vertex AI models (calls in 7 days)</b>%0A${VERTEX_LINES_ENC}%0A%0A<b>Live Bedrock models (invocations)</b>%0A${MODEL_LINES_ENC}%0A%0A<b>Bedrock cost lines</b>%0A${BEDROCK_LINES_ENC}${FLAG_BLOCK}${RECONCILE_BLOCK}%0A%0AWorth a manual check against current Vertex/Bedrock/OpenRouter pricing if anything above looks pricier than it should."
 
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
+          curl -sS --fail-with-body -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
             -d "chat_id=${CHAT_ID}" \
             -d "text=${MSG}" \
             -d "parse_mode=HTML" \
             -d "disable_web_page_preview=true"
+
+      - name: Fail the run if Vertex was not read
+        if: steps.vertex.outcome != 'success'
+        run: |
+          echo "::error::The Vertex AI half of the report is missing. See the 'Authenticate to Google Cloud' and 'Query Vertex AI model calls' steps."
+          exit 1
