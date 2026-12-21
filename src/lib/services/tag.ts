@@ -29,6 +29,30 @@ export const listTags = async () => {
     .sort((a, b) => b.count - a.count)
 }
 
+/** A resolved forecast with a known outcome: the only kind a source is scored on. */
+const SCORED_STATUSES = ['RESOLVED_CORRECT', 'RESOLVED_WRONG'] as const
+
+/**
+ * Every tag, with its count of resolved forecasts an anonymous visitor may view, most first.
+ * The sources board offers a topic only where this reaches its floor (daatan#2615): a source is
+ * ranked on its resolved forecasts, so in a topic with fewer there is nobody to rank.
+ */
+export const listTagsByResolved = async () => {
+  const tags = await prisma.tag.findMany({
+    select: {
+      name: true,
+      slug: true,
+      _count: {
+        select: { predictions: { where: { AND: [publishedForecastWhere(), { status: { in: [...SCORED_STATUSES] } }] } } },
+      },
+    },
+    orderBy: { name: 'asc' },
+  })
+  return tags
+    .map(tag => ({ name: tag.name, slug: tag.slug, resolved: tag._count.predictions }))
+    .sort((a, b) => b.resolved - a.resolved)
+}
+
 /** The tag, with its count of forecasts an anonymous visitor may view. */
 export const getTagBySlug = async (slug: string) => {
   const tag = await prisma.tag.findUnique({

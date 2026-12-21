@@ -259,6 +259,26 @@ describe('board switcher (#2257)', () => {
     ])
   })
 
+  // #2615: the topics wrap onto more lines; a sideways-scrolling row hid that there were more.
+  it('wraps the sources topic chips instead of scrolling them sideways', () => {
+    nav.params = new URLSearchParams('view=outlets&tag=economy')
+    const html = renderToString(
+      <SourceLeaderboardClient
+        authorRows={[]}
+        outletRows={[]}
+        hidden={{ authors: 0, outlets: 0, min: 4 }}
+        tags={[{ name: 'Economy', slug: 'economy' }, { name: 'chess', slug: 'chess' }]}
+      />,
+    )
+    nav.params = new URLSearchParams()
+    const group = html.slice(html.indexOf('role="group"'), html.indexOf('</div>', html.indexOf('role="group"')))
+    expect(group).toContain('flex-wrap')
+    expect(group).not.toContain('overflow-x-auto')
+    expect(group).toContain('tag=economy')
+    expect(group).toContain('tag=chess')
+    expect(group).toMatch(/aria-current="true"[^>]*>economy</)
+  })
+
   it('marks the sources board current and drops the old back link', () => {
     nav.params = new URLSearchParams()
     const html = renderToString(
