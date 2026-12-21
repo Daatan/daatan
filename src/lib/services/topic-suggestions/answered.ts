@@ -53,7 +53,8 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
  *
  * The verdict is the resolver's own research (`runResolutionResearch`), with no fallback model.
  * A draft is removed only on a decisive verdict that cites an article the search returned;
- * anything else, a failed search or a model error included, leaves it in the queue. A question
+ * anything else, a failed search or a model error included, leaves it in the queue. (A failed
+ * search looks like an open question here; `oracleSearch` raises its own alert for it.) A question
  * that events have overtaken without answering it ("the Knesset will vote to…", when the
  * government acted instead) also stays, for the admin.
  *
@@ -67,6 +68,8 @@ export async function removeAnsweredTopicDrafts(opts: { apply: boolean; after?: 
     where: {
       source: TOPIC_DRAFT_SOURCE,
       status: 'PENDING_APPROVAL',
+      // A waiting draft has a note only if it was voided and an admin put it back: their call stands.
+      resolutionNote: null,
       ...(opts.after ? { id: { gt: opts.after } } : {}),
     },
     include: { options: true },

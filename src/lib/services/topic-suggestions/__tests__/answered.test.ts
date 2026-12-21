@@ -54,7 +54,7 @@ describe('removeAnsweredTopicDrafts (daatan#2620)', () => {
     const out = await removeAnsweredTopicDrafts({ apply: true })
 
     expect(prisma.prediction.findMany).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { source: 'topic_suggestion', status: 'PENDING_APPROVAL' }, orderBy: { id: 'asc' } }),
+      expect.objectContaining({ where: { source: 'topic_suggestion', status: 'PENDING_APPROVAL', resolutionNote: null }, orderBy: { id: 'asc' } }),
     )
     expect(runResolutionResearch).toHaveBeenCalledWith(expect.objectContaining({ id: 'p1' }), { userId: 'daatan', source: 'topic-draft-check' })
     expect(prisma.prediction.updateMany).toHaveBeenCalledWith({

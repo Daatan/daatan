@@ -306,7 +306,8 @@ drafts.ts`):
   no fallback model) and voids a draft whose event has happened or can no longer happen, with
   the note `Topic draft removed before approval: its answer was already known`, the articles and
   one line in the clean Telegram channel. The verdict must cite an article the search returned;
-  an open question, a failed search or a model error leaves the draft in the queue. Why: on
+  an open question, a failed search or a model error leaves the draft in the queue, and a draft
+  that an admin put back is not checked again. Why: on
   2026-12-21 seven of 23 waiting drafts were outdated, five of them had gone stale in the queue,
   and six were due months later, so the expiry above could not see them. In a hand test on ten
   drafts it found 5 of 5 that had happened and kept 4 of 4 open ones. It does not see a question
