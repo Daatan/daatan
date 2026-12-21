@@ -71,8 +71,6 @@
     "emptyDesc_PENDING": "Ĉiuj aktivaj prognozoj ankoraŭ estas en sia prognoza fazo. Revenu kiam iliaj limdatoj pasos!",
     "empty_RESOLVED": "Neniu solvita prognozo",
     "emptyDesc_RESOLVED": "Ankoraŭ neniu prognozo estis solvita. Rezultoj aperos ĉi tie post kiam ili estos finpretigitaj.",
-    "empty_NEEDS_REVIEW": "Neniu prognozo bezonas kontrolon",
-    "emptyDesc_NEEDS_REVIEW": "Bonege! Ĉio atendanta kontrolon estas kontrolita.",
     "empty_ALL": "Neniu prognozo trovita",
     "emptyDesc_ALL": "Ni ne povis trovi prognozojn kiuj respondas al viaj nunaj filtriloj.",
     "createFirst": "Krei la unuan prognozon",
@@ -83,7 +81,7 @@
       "awaitingResolution": "Montri prognozojn post sia limdato, atendantajn solvon",
       "resolved": "Montri jam solvitajn prognozojn",
       "all": "Montri ĉiujn prognozojn sendepende de stato",
-      "needsReview": "Montri prognozojn atendantajn aprobon de moderiganto"
+      "needsReview": "Malfermi la aprobvicon en la administra panelo"
     },
     "sortHints": {
       "newest": "Ordigi laŭ kreodato, plej novaj unue",

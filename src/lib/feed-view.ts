@@ -2,7 +2,7 @@
 // every URL that renders the feed: /, /he|ru|eo, /forecasts and /he|ru|eo/forecasts (daatan#2414).
 // Pure helpers: also used by the Edge proxy (first-visit.ts) and the server pages.
 
-export type FeedStatus = 'ACTIVE' | 'PENDING' | 'RESOLVED' | 'CLOSING_SOON' | 'NEEDS_REVIEW' | 'ALL'
+export type FeedStatus = 'ACTIVE' | 'PENDING' | 'RESOLVED' | 'CLOSING_SOON' | 'ALL'
 export type FeedSort = 'newest' | 'deadline' | 'cu' | 'updated'
 export type FeedSortOrder = 'asc' | 'desc'
 
@@ -13,7 +13,7 @@ export interface FeedView {
   q: string
 }
 
-const STATUSES: readonly string[] = ['ACTIVE', 'PENDING', 'RESOLVED', 'CLOSING_SOON', 'NEEDS_REVIEW', 'ALL']
+const STATUSES: readonly string[] = ['ACTIVE', 'PENDING', 'RESOLVED', 'CLOSING_SOON', 'ALL']
 const SORTS: readonly string[] = ['newest', 'deadline', 'cu', 'updated']
 
 const isStatus = (v: string | null): v is FeedStatus => v != null && STATUSES.includes(v)
@@ -66,7 +66,6 @@ export function feedApiUrl(view: FeedView, tags: string[]): string {
   if (view.status === 'ACTIVE') url += '&status=ACTIVE'
   else if (view.status === 'PENDING') url += '&status=PENDING'
   else if (view.status === 'RESOLVED') url += '&resolvedOnly=true'
-  else if (view.status === 'NEEDS_REVIEW') url += '&status=PENDING_APPROVAL'
   else if (view.status === 'CLOSING_SOON') url += '&status=ACTIVE&closingSoon=true'
 
   if (tags.length > 0) url += `&tags=${encodeURIComponent(tags.join(','))}`

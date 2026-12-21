@@ -1,8 +1,9 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
+import Link from 'next/link'
 import { usePathname, useRouter, useSearchParams } from 'next/navigation'
-import { Home, TrendingUp, Plus, Filter, ArrowDownUp, Search, X } from 'lucide-react'
+import { Home, TrendingUp, Plus, Filter, ArrowDownUp, ArrowUpRight, Search, X } from 'lucide-react'
 import { useSession } from 'next-auth/react'
 import { useTranslations } from 'next-intl'
 import { Button } from '@/components/ui/Button'
@@ -147,20 +148,12 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
     { status: 'ACTIVE', label: t('filters.open'), hint: t('filterHints.open') },
     { status: 'CLOSING_SOON', label: t('filters.closingSoon'), hint: t('filterHints.closingSoon') },
     { status: 'PENDING', label: t('filters.awaitingResolution'), hint: t('filterHints.awaitingResolution') },
-    ...(isAdminOrApprover && !selfHosted
-      ? [{ status: 'NEEDS_REVIEW' as const, label: t('filters.needsReview'), hint: t('filterHints.needsReview') }]
-      : []),
     { status: 'RESOLVED', label: t('filters.resolved'), hint: t('filterHints.resolved') },
     { status: 'ALL', label: t('filters.all'), hint: t('filterHints.all') },
   ]
 
   const pillClass = (status: FeedStatus) => {
     const selected = view.status === status
-    if (status === 'NEEDS_REVIEW') {
-      return selected
-        ? 'bg-purple-600 text-white shadow-xs'
-        : 'bg-purple-900/20 text-purple-300 hover:bg-purple-900/40 border border-purple-700/50'
-    }
     if (selected) return 'bg-blue-600 text-white shadow-xs'
     return status === 'ACTIVE'
       ? 'bg-cobalt/10 text-cobalt-light border border-cobalt/30 hover:bg-blue-100'
@@ -178,7 +171,6 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
     ACTIVE: tf('labelOpen'),
     CLOSING_SOON: tf('labelClosingSoon'),
     PENDING: tf('labelPending'),
-    NEEDS_REVIEW: t('filters.needsReview'),
     RESOLVED: tf('labelResolved'),
     ALL: tf('labelAll'),
   }
@@ -238,6 +230,19 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
               {label}
             </button>
           ))}
+
+          {/* A link, not a filter: drafts awaiting approval are private, so the public feed can never
+              list them (daatan#2610). The admin queue shows them all, with a count. */}
+          {isAdminOrApprover && !selfHosted && (
+            <Link
+              href="/admin/approvals"
+              title={t('filterHints.needsReview')}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-sm font-medium transition-all bg-purple-900/20 text-purple-300 hover:bg-purple-900/40 border border-purple-700/50"
+            >
+              {t('filters.needsReview')}
+              <ArrowUpRight className="w-3.5 h-3.5" aria-hidden />
+            </Link>
+          )}
 
           {/* Sort — hidden for Closing Soon (has its own implicit ordering) */}
           {view.status !== 'CLOSING_SOON' && (

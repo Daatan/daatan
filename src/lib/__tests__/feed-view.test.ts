@@ -11,6 +11,8 @@ describe('feed view in the URL (daatan#2414)', () => {
     expect(parse('')).toEqual(DEFAULT_FEED_VIEW)
     expect(parse('status=BOGUS&sortBy=trending&sortOrder=up')).toEqual(DEFAULT_FEED_VIEW)
     expect(isDefaultFeedView(parse('page=2&utm_source=x'))).toBe(true)
+    // A removed filter (daatan#2610): old links fall back to the open feed.
+    expect(parse('status=NEEDS_REVIEW')).toEqual(DEFAULT_FEED_VIEW)
   })
 
   it('defaults the order per sort: deadline ascending, the rest descending', () => {
@@ -37,7 +39,6 @@ describe('feed view in the URL (daatan#2414)', () => {
     expect(api('ACTIVE')).toBe('/api/forecasts?limit=50&status=ACTIVE&sortOrder=desc')
     expect(api('PENDING')).toContain('&status=PENDING&')
     expect(api('RESOLVED')).toContain('&resolvedOnly=true')
-    expect(api('NEEDS_REVIEW')).toContain('&status=PENDING_APPROVAL')
     expect(api('ALL')).toBe('/api/forecasts?limit=50&sortOrder=desc')
   })
 
