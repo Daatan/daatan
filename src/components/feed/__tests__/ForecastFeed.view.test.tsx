@@ -119,12 +119,13 @@ describe('ForecastFeed view (daatan#2414)', () => {
 
   it('offers Needs Review to admins only', () => {
     const { unmount } = render(feed())
-    expect(screen.queryByRole('button', { name: messages.feed.filters.needsReview })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: messages.feed.filters.needsReview })).not.toBeInTheDocument()
     unmount()
 
     vi.mocked(useSession).mockReturnValue({ data: { user: { id: 'a', role: 'ADMIN' } }, status: 'authenticated' } as never)
     render(feed())
-    fireEvent.click(pill(messages.feed.filters.needsReview))
-    expect(replace).toHaveBeenLastCalledWith('/?status=NEEDS_REVIEW', { scroll: false })
+    // A link to the admin queue, not a filter: pending drafts are private (daatan#2610).
+    expect(screen.getByRole('link', { name: messages.feed.filters.needsReview })).toHaveAttribute('href', '/admin/approvals')
+    expect(screen.queryByRole('button', { name: messages.feed.filters.needsReview })).not.toBeInTheDocument()
   })
 })
