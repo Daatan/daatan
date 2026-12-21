@@ -1010,6 +1010,8 @@ export default function ForecastDetailClient({
           <MarketDeadlineNote
             marketEndDate={prediction.externalMarket?.endDate}
             claimDeadline={prediction.claimDeadline}
+            marketResolved={prediction.externalMarket?.resolved ?? false}
+            nowMs={nowMs}
           />
         }
         panelSeries={aiPanelSeries}

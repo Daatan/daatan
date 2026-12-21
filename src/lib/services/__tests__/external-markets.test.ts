@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -890,6 +890,9 @@ describe('syncLinkedMarkets', () => {
     // daatan#2141 — gammaRow's market (YES 68) gets an explicit endDate below;
     // our claim deadline is set relative to it.
     const MARKET_END = '2026-12-31T00:00:00Z'
+    // The bound also depends on whether that date has passed (daatan#2522), so pin the clock.
+    beforeEach(() => vi.useFakeTimers({ now: new Date('2026-12-01T00:00:00Z'), toFake: ['Date'] }))
+    afterEach(() => vi.useRealTimers())
     const withEnd = (predictions: unknown[]) => {
       global.fetch = gammaFetchMock([], [gammaRow({ endDate: MARKET_END })])
       vi.mocked(prisma.externalMarket.findMany).mockResolvedValue([
@@ -952,6 +955,17 @@ describe('syncLinkedMarkets', () => {
       await syncLinkedMarkets()
 
       expect(notifyMarketDivergence).toHaveBeenCalledWith(expect.anything(), 68, 40, 28, 'lower')
+    })
+
+    it('daatan#2522: an end date long past on an open market alerts on either side', async () => {
+      // Election day as the end date, market still open six weeks later.
+      vi.setSystemTime(new Date('2027-02-15T00:00:00Z'))
+      withEnd([prediction({ confidence: 97, claimDirection: 'ARRIVAL', claimDeadline: new Date('2027-03-01T00:00:00Z') })])
+      vi.mocked(prisma.prediction.updateMany).mockResolvedValue({ count: 1 } as never)
+
+      await syncLinkedMarkets()
+
+      expect(notifyMarketDivergence).toHaveBeenCalledWith(expect.anything(), 68, 97, 29, 'two-sided')
     })
 
     it('SURVIVAL + later market: market is a lower bound — ours above it is fine', async () => {

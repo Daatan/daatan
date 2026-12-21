@@ -4,10 +4,19 @@ import { NextIntlClientProvider } from 'next-intl'
 import { MarketDeadlineNote } from '../MarketDeadlineNote'
 import enMessages from '../../../../../../messages/en.json'
 
-const wrap = (marketEndDate: string | null | undefined, claimDeadline: string | null | undefined) =>
+const wrap = (
+  marketEndDate: string | null | undefined,
+  claimDeadline: string | null | undefined,
+  { marketResolved = false, now = '2026-11-01T00:00:00Z' } = {},
+) =>
   render(
     <NextIntlClientProvider locale="en" messages={enMessages}>
-      <MarketDeadlineNote marketEndDate={marketEndDate} claimDeadline={claimDeadline} />
+      <MarketDeadlineNote
+        marketEndDate={marketEndDate}
+        claimDeadline={claimDeadline}
+        marketResolved={marketResolved}
+        nowMs={Date.parse(now)}
+      />
     </NextIntlClientProvider>,
   )
 
@@ -25,6 +34,17 @@ describe('MarketDeadlineNote (daatan#2141)', () => {
     expect(screen.getByTestId('market-deadline-note')).toHaveTextContent(
       "Market resolves Nov 20, 2026 — earlier than this forecast's deadline",
     )
+  })
+
+  it('renders nothing for an open market whose end date is long past (daatan#2522)', () => {
+    // Polymarket kept the election day as the end date of "next Prime Minister of Israel".
+    wrap('2026-10-28T00:00:00Z', '2026-12-31T00:00:00Z', { now: '2026-12-10T00:00:00Z' })
+    expect(screen.queryByTestId('market-deadline-note')).toBeNull()
+  })
+
+  it('keeps the note once that market has resolved', () => {
+    wrap('2026-10-28T00:00:00Z', '2026-12-31T00:00:00Z', { now: '2026-12-10T00:00:00Z', marketResolved: true })
+    expect(screen.getByTestId('market-deadline-note')).toHaveTextContent('Market resolves Oct 28, 2026')
   })
 
   it('renders nothing within the 3-day tolerance', () => {

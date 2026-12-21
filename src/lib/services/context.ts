@@ -146,17 +146,23 @@ interface AwaitingDismissal {
  * dismissal is forgotten as soon as the estimate moves more than
  * AWAITING_DISMISSAL_STICKY_PTS from what the human saw — in either direction —
  * because at that point they have not seen this number.
+ *
+ * `newlyLatched` forgets it too (daatan#2606): the human dismissed a forecast that was
+ * not settled, and this write settles it, often without moving the number (dismissed at
+ * 5, pinned at 3). Pass it only for the write that turns the latch on. Every later pin
+ * rewrites `settledAt`, so a dismissal made on a latched forecast must survive those.
  */
 export function applyAwaitingDismissal(
   computed: boolean,
   confidence: number,
   dismissal: AwaitingDismissal | null,
+  newlyLatched = false,
 ): { awaitingAiResolution: boolean; keepDismissal: boolean } {
   if (!dismissal?.awaitingDismissedAt || dismissal.awaitingDismissedConfidence === null) {
     return { awaitingAiResolution: computed, keepDismissal: false }
   }
   const moved = Math.abs(confidence - dismissal.awaitingDismissedConfidence) > AWAITING_DISMISSAL_STICKY_PTS
-  if (moved) return { awaitingAiResolution: computed, keepDismissal: false }
+  if (moved || newlyLatched) return { awaitingAiResolution: computed, keepDismissal: false }
   return { awaitingAiResolution: false, keepDismissal: true }
 }
 
@@ -626,7 +632,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
           // Only a write that would put the forecast INTO the queue can be overridden
           // by a standing dismissal, so that is the only time the extra read is paid.
           const dismissal = computed ? await readAwaitingDismissal(input.predictionId) : null
-          const applied = applyAwaitingDismissal(computed, number, dismissal)
+          const applied = applyAwaitingDismissal(computed, number, dismissal, latchWrite && prev?.settled !== true)
           return {
             confidence: number,
             awaitingAiResolution: applied.awaitingAiResolution,
@@ -829,6 +835,8 @@ export async function clearSettledLatch(predictionId: string, clearedBy: string,
       settledDriftAlertAt: null,
       unlatchedPinAlertAt: null,
       // Sticky (daatan#1659): a clear that the next requote silently re-flags is no clear.
+      // It holds against an unpinned write only; a pin that latches the forecast again puts
+      // it back in the queue (daatan#2606), and a dismissal made there does hold.
       awaitingDismissedAt: now,
       awaitingDismissedConfidence: current?.confidence ?? null,
     },

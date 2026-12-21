@@ -154,7 +154,10 @@ The central table (`Prediction`). Field groups:
   alerts skip dismissed forecasts. Resolution clears both columns. On a **latched**
   forecast the number is held at its pin (daatan#2558), so it never makes that larger
   move: a dismissal there stands until the forecast is resolved, the latch is cleared,
-  or a backed pin lands on the other side.
+  or a backed pin lands on the other side. A dismissal made **before** the latch does not
+  survive it (daatan#2606): the write that turns the latch on forgets the dismissal, even
+  when the number stays put. That includes the dismissal an admin clear leaves behind, so
+  a cleared forecast that settles again returns to the queue; dismiss it there to keep it out.
 - **Temporal-model metadata** (glide; retro `TEMPORAL_MODEL_PLAN.md`):
   `claimDeadline` (parsed from claim *text* — deliberately distinct from
   `resolveByDatetime`; the two diverging triggers the divergence rule),

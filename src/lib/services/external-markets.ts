@@ -985,7 +985,9 @@ type DivergenceCandidate = {
  *
  * daatan#2141: when the market resolves more than a few days off our deadline it
  * is only a one-sided bound on our claim (see marketDivergenceBound), so only a
- * gap on the contradicting side counts — for both the alert and the re-arm.
+ * gap on the contradicting side counts — for both the alert and the re-arm. An end
+ * date days in the past on a market still open is no deadline at all, so both sides
+ * count again (daatan#2522); the caller passes open markets only.
  */
 async function checkMarketDivergence(
   predictions: DivergenceCandidate[],
