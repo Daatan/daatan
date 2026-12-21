@@ -22,9 +22,11 @@ const log = createLogger('evidence-pool')
  * outbound push (daatan#1382). See the schema's `supersededAt` doc comment.
  * Not used by `getPoolThroughput` (deliberately counts every extraction
  * attempt, superseded or not) or the admin evidence-pool listing (deliberately
- * shows the full correction history, daatan#1383). The repair/backfill/retry
- * paths (`pool-retry`, `degraded-fetch-backfill`, the degraded-fetch sweep)
- * likewise need to see superseded rows — don't "fix" those by adding it.
+ * shows the full correction history, daatan#1383). The repair and backfill
+ * paths (`degraded-fetch-backfill`, the degraded-fetch sweep) likewise need to
+ * see superseded rows — don't "fix" those by adding it. `pool-retry` does use it:
+ * the claim gate only ever acts on the current row, so re-driving a replaced one
+ * was at best a no-op and at worst put its old text back on top (daatan#2572).
  *
  * Exported because two consumers outside this module aggregate the pool and
  * were silently double-counting without it (daatan#1699): the elections grid
@@ -342,6 +344,17 @@ export function publishedDaysBeforeClaim(publishedAt: string | null, claimCreate
 export function hasUsablePublishedDate(publishedAt: string | null): boolean {
   if (!publishedAt) return false
   return !Number.isNaN(new Date(publishedAt).getTime())
+}
+
+/** The terminal reason the publish-date gate refuses an article with, or null when it admits it.
+ *  For a caller that has to know before claiming (the retry sweep, daatan#2572). */
+export function publishDateRefusal(
+  publishedAt: string | null,
+  claimCreatedAt: Date | null | undefined,
+): typeof UNDATED_PUBLISHED_REASON | typeof STALE_PUBLISHED_REASON | null {
+  if (!hasUsablePublishedDate(publishedAt)) return UNDATED_PUBLISHED_REASON
+  const daysBefore = publishedDaysBeforeClaim(publishedAt, claimCreatedAt)
+  return daysBefore !== null && daysBefore > STALE_PUBLISHED_REJECT_DAYS ? STALE_PUBLISHED_REASON : null
 }
 
 export interface ClaimOptions {
