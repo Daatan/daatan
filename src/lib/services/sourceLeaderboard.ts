@@ -59,6 +59,9 @@ export interface SourceLeaderboardResult {
   minPredictions: number
   hiddenAuthors: number
   hiddenOutlets: number
+  /** False when the Oracul gave no answer: the rows are empty because we don't know, not because
+   *  nobody is scored (daatan#2615). */
+  available: boolean
 }
 
 const round3 = (n: number) => Math.round(n * 1000) / 1000
@@ -441,6 +444,7 @@ export async function getSourceLeaderboard(
     minPredictions,
     hiddenAuthors: allAuthors.length - authorRows.length,
     hiddenOutlets: allOutlets.length - outletRows.length,
+    available: data !== null,
   }
 }
 

@@ -33,6 +33,7 @@ function mockScoredAuthors(pairs: Array<{ author: string; outletName: string }>)
     minPredictions: 0,
     hiddenAuthors: 0,
     hiddenOutlets: 0,
+    available: true,
     authorRows: pairs.map((p, i) => ({
       id: `row-${i}`, author: p.author, outletName: p.outletName,
       skillConservative: 0.1, brierScore: 0.2, predictions: 3, articles: 5,

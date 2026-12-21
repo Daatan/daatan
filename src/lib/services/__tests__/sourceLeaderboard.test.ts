@@ -421,6 +421,13 @@ describe('rows hidden by the sample-size floor (#2179)', () => {
     })
     expect(await getSourceLeaderboard('authors')).toMatchObject({ hiddenAuthors: 0, hiddenOutlets: 0 })
   })
+
+  it('tells an empty board from an Oracul that gave no answer (#2615)', async () => {
+    mockGetAuthorShadowLeaderboard.mockResolvedValue({ count: 0, authors: [] })
+    expect(await getSourceLeaderboard('outlets')).toMatchObject({ outletRows: [], available: true })
+    mockGetAuthorShadowLeaderboard.mockResolvedValue(null)
+    expect(await getSourceLeaderboard('outlets')).toMatchObject({ outletRows: [], available: false })
+  })
 })
 
 describe('desk bylines: newsroom, agency or the outlet itself (#1904 item 3)', () => {
