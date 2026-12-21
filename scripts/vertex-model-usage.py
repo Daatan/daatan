@@ -5,17 +5,20 @@ usage: vertex-model-usage.py LABEL THIS_WEEK_JSON LAST_WEEK_JSON [LABEL THIS LAS
 
 Each JSON file is a Cloud Monitoring `timeSeries.list` response for the metric
 aiplatform.googleapis.com/publisher/online_serving/model_invocation_count, summed per
-`resource.label.model_user_id`. One LABEL per Google Cloud project.
+`resource.label.model_user_id` with an alignment period of a day or less: over a longer period the
+API also counts calls from before the window. One LABEL per Google Cloud project.
 
 Prints GITHUB_OUTPUT lines: `vertex_lines` (one line per model, grouped by LABEL),
 `vertex_flags` (models that are new, gone, or moved more than 50%) and `vertex_flag_count`.
 
-Exits 1 when a response is unreadable, carries an API error, is only one page of several, or
-when a project shows no call at all this week. An empty inventory must not look like a quiet week.
+Exits 1 when a response is unreadable, carries an API error, is only one page of several, has a
+point longer than a day, or when a project shows no call at all this week. An empty inventory must
+not look like a quiet week.
 """
 
 import json
 import sys
+from datetime import datetime, timedelta
 
 SWING_PCT = 50
 # Below this in both weeks a swing is a few manual calls, not a workload.
@@ -24,6 +27,11 @@ MIN_CALLS = 20
 
 class BadResponse(Exception):
     pass
+
+
+def longer_than_a_day(point):
+    start, end = (datetime.fromisoformat(point['interval'][k].replace('Z', '+00:00')) for k in ('startTime', 'endTime'))
+    return end - start > timedelta(days=1)
 
 
 def read_counts(path):
@@ -44,6 +52,8 @@ def read_counts(path):
     for series in body.get('timeSeries', []):
         model = series['resource']['labels'].get('model_user_id') or 'unknown'
         for point in series['points']:
+            if longer_than_a_day(point):
+                raise BadResponse('points longer than a day, which overcount')
             value = point['value']
             calls = value.get('int64Value', value.get('doubleValue', 0))
             counts[model] = counts.get(model, 0) + int(float(calls))

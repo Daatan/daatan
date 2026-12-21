@@ -19,10 +19,13 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 
-const response = (calls: Record<string, Array<number>>) => ({
+const DAY = { startTime: '2026-12-20T17:57:26Z', endTime: '2026-12-21T17:57:26Z' }
+const WEEK = { startTime: '2026-12-14T17:57:26Z', endTime: '2026-12-21T17:57:26Z' }
+
+const response = (calls: Record<string, Array<number>>, interval = DAY) => ({
   timeSeries: Object.entries(calls).map(([model, points]) => ({
     resource: { type: 'aiplatform.googleapis.com/PublisherModel', labels: { model_user_id: model } },
-    points: points.map((v) => ({ value: { int64Value: String(v) } })),
+    points: points.map((v) => ({ interval, value: { int64Value: String(v) } })),
   })),
 })
 
@@ -108,6 +111,7 @@ describe('vertex-model-usage.py', () => {
     ['a body that is not JSON', '<html>', ok, 'Oracul: unreadable response (JSONDecodeError)'],
     ['one page of several', { ...ok, nextPageToken: 'x' }, ok, 'Oracul: more than one page of series'],
     ['a week with no call at all', {}, ok, 'Oracul: no Vertex call in the last 7 days'],
+    ['one sum for the whole week', response({ 'gemini-a': [100] }, WEEK), ok, 'Oracul: points longer than a day, which overcount'],
   ])('exits 1 and prints no report on %s', (_name, now, before, message) => {
     const r = run(['Oracul', now, before])
     expect(r.status).toBe(1)
