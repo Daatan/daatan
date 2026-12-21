@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { z } from 'zod'
 import { env } from '@/env'
+import { secretsMatch } from '@/lib/cron-auth'
 import { prisma } from '@/lib/prisma'
 import { apiError, handleRouteError } from '@/lib/api-error'
 import { getOraculForecast, isTransportNullReason, type ArticleInput } from '@/lib/services/oracle'
@@ -159,7 +160,7 @@ const bodySchema = z
 
 export async function POST(request: NextRequest) {
   const secret = request.headers.get('x-news-indexer-secret')
-  if (!env.NEWS_INDEXER_SECRET || !secret || secret !== env.NEWS_INDEXER_SECRET) {
+  if (!env.NEWS_INDEXER_SECRET || !secret || !secretsMatch(secret, env.NEWS_INDEXER_SECRET)) {
     return apiError('Unauthorized', 401)
   }
 
