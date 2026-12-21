@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { env } from '@/env'
+import { secretsMatch } from '@/lib/cron-auth'
 import { prisma } from '@/lib/prisma'
 import { apiError } from '@/lib/api-error'
 import { evidenceEligibleWhere } from '@/lib/services/evidence-eligibility'
@@ -7,7 +8,7 @@ import { evidenceEligibleWhere } from '@/lib/services/evidence-eligibility'
 
 export async function GET(request: NextRequest) {
   const secret = request.headers.get('x-news-indexer-secret')
-  if (!env.NEWS_INDEXER_SECRET || !secret || secret !== env.NEWS_INDEXER_SECRET) {
+  if (!env.NEWS_INDEXER_SECRET || !secret || !secretsMatch(secret, env.NEWS_INDEXER_SECRET)) {
     return apiError('Unauthorized', 401)
   }
 

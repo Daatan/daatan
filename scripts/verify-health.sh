@@ -97,9 +97,17 @@ else
     exit 1
 fi
 
+# /api/health/auth gives its diagnostics and the live Google check only with the cron secret.
+# blue-green-deploy.sh exports .env, so BOT_RUNNER_SECRET is set there; elsewhere the first check
+# still passes on the plain answer and the Google check reports WARN (it never blocks a deploy).
+CRON_HEADER=()
+if [ -n "${BOT_RUNNER_SECRET:-}" ]; then
+    CRON_HEADER=(-H "x-cron-secret: ${BOT_RUNNER_SECRET}")
+fi
+
 # Check OAuth config validation endpoint
 echo -n "Checking OAuth Config... "
-AUTH_HEALTH_RESPONSE=$(curl -s -w "\n%{http_code}" "$URL/api/health/auth?cb=$CACHE_BUSTER")
+AUTH_HEALTH_RESPONSE=$(curl -s -w "\n%{http_code}" "${CRON_HEADER[@]}" "$URL/api/health/auth?cb=$CACHE_BUSTER")
 AUTH_HEALTH_BODY=$(echo "$AUTH_HEALTH_RESPONSE" | head -n -1)
 AUTH_HEALTH_CODE=$(echo "$AUTH_HEALTH_RESPONSE" | tail -1)
 
@@ -119,7 +127,7 @@ fi
 
 # Verify OAuth credentials against Google (live validation — warning only, does not block deploy)
 echo -n "Verifying Google OAuth credentials... "
-VERIFY_RESPONSE=$(curl -s -w "\n%{http_code}" "$URL/api/health/auth?verify=true&cb=$CACHE_BUSTER")
+VERIFY_RESPONSE=$(curl -s -w "\n%{http_code}" "${CRON_HEADER[@]}" "$URL/api/health/auth?verify=true&cb=$CACHE_BUSTER")
 VERIFY_BODY=$(echo "$VERIFY_RESPONSE" | head -n -1)
 VERIFY_CODE=$(echo "$VERIFY_RESPONSE" | tail -1)
 

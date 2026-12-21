@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { env } from '@/env'
+import { secretsMatch } from '@/lib/cron-auth'
 
 
 /**
@@ -15,10 +16,21 @@ import { env } from '@/env'
  * Returns "invalid_client" when credentials are rejected by Google.
  *
  * Used by CI/CD post-deployment verification.
+ *
+ * Without the cron secret (`x-cron-secret`, BOT_RUNNER_SECRET) it only answers that the service
+ * is up: the diagnostics name config values, and `?verify=true` sends the real client secret to
+ * Google on every call, so both are for the deploy check, not for anyone on the internet.
  */
 export async function GET(request: Request) {
   const url = new URL(request.url)
   const shouldVerify = url.searchParams.get('verify') === 'true'
+
+  const provided = request.headers.get('x-cron-secret')
+  const expected = env.BOT_RUNNER_SECRET
+  if (!provided || !expected || !secretsMatch(provided, expected)) {
+    if (shouldVerify) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+    return NextResponse.json({ status: 'ok' })
+  }
 
   // Google is optional (only the SaaS edition configures it). When it isn't
   // configured, report ok without claiming a broken OAuth setup.

@@ -1,4 +1,6 @@
 import { NextResponse, connection } from 'next/server'
+import { env } from '@/env'
+import { secretsMatch } from '@/lib/cron-auth'
 import { notifySearchHealthDigest, type SearchHealthIssue } from '@/lib/services/telegram'
 import { SEARCH_LOW_CREDITS_THRESHOLD } from '@/lib/services/oracleSearch'
 
@@ -47,8 +49,18 @@ async function checkSerpApi(): Promise<ProviderStatus> {
   }
 }
 
-export async function GET() {
+/**
+ * GET /api/health/search: asks Serper and SerpAPI for their balances and posts the Telegram digest.
+ * Needs the cron secret (`x-cron-secret`, BOT_RUNNER_SECRET): each call spends upstream requests
+ * and can send an alert. The scheduled monitor is /api/cron/search-health.
+ */
+export async function GET(request: Request) {
   await connection()
+  const provided = request.headers.get('x-cron-secret')
+  const expected = env.BOT_RUNNER_SECRET
+  if (!provided || !expected || !secretsMatch(provided, expected)) {
+    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
+  }
   const [serper, serpapi] = await Promise.all([checkSerper(), checkSerpApi()])
 
   const allConfiguredProvidersFailed =
