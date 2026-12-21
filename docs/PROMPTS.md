@@ -127,8 +127,8 @@ returns a phrase. Those still lock their prose.
 | `relation-typer` | `relationTyperSchema` | `services/relation-typer.ts` — `/api/cron/relation-typer` |
 | `retro-event-judge` | `retroEventJudgeSchema` | `services/retro-generator/judge.ts` — `POST /api/admin/retro/candidates` (docs/RETRO_SIMULATIONS.md) |
 | `retro-event-check` | `retroEventCheckSchema` | `services/retro-generator/check.ts` — `POST /api/admin/retro/simulate` (docs/RETRO_SIMULATIONS.md) |
-| `research-query-generation` | `queryGenerationSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts` |
-| `resolution-research` | `researchSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts` |
+| `research-query-generation` | `queryGenerationSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts`, `services/topic-suggestions/answered.ts` |
+| `resolution-research` | `researchSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts`, `services/topic-suggestions/answered.ts` |
 | `search-query` | — | `llm/searchQuery.ts` — claim → 3–8-word search query for the express sources |
 | `suggest-tags` | `suggestTagsSchema` | `llm/gemini.ts` — `/api/ai/suggest-tags` |
 | `temporal-classifier` | `temporalClassifierSchema` | `services/temporal-classifier.ts` |

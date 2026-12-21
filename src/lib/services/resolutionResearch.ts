@@ -190,6 +190,8 @@ export interface ResolutionResearchResult {
   correctOptionId?: string
   reasoning: string
   evidenceLinks: string[]
+  /** daatan#2620: the evidenceLinks that are articles this run really retrieved, not recalled by the model. */
+  retrievedLinks: string[]
   /** daatan#2076: deadline not passed and the claim is neither confirmed nor impossible yet. */
   premature?: boolean
   /** daatan#2180: each condition the rules require, with its status as the model judged it. */
@@ -383,17 +385,21 @@ export async function runResolutionResearch(
     schema: researchSchema,
     ...forStage('research_verdict'),
     // #2096: a resolver can retry, and acts on this verdict at once. The born-true check
-    // only asks a human to look, so a fallback verdict still beats no alert there.
-    primaryOnly: source === 'research',
+    // only asks a human to look, so a fallback verdict still beats no alert there. The check of
+    // waiting topic drafts removes them on this verdict (daatan#2620) and runs again tomorrow.
+    primaryOnly: source === 'research' || source === 'topic-draft-check',
   })
 
   const llmMs = Date.now() - llmStart
-  const parsed: Omit<ResolutionResearchResult, 'timings'> = verdictSchema.parse(JSON.parse(response.text))
+  const parsed: Omit<ResolutionResearchResult, 'timings' | 'retrievedLinks'> = verdictSchema.parse(JSON.parse(response.text))
   if (response.fallbackProvider) parsed.fallbackProvider = response.fallbackProvider
   // A premature verdict must never carry a decisive outcome: the form would
   // prefill it, and bornTrueCheck would alert on it.
   if (parsed.premature) parsed.outcome = 'unresolvable'
   const findings = guardVerdict(parsed, prediction.outcomeType)
   if (settlementConflict) findings.settlementConflict = true
-  return { ...findings, timings: { searchMs, llmMs, totalMs: Date.now() - routeStart } }
+  const linkKey = (url: string) => url.trim().replace(/\/+$/, '')
+  const retrieved = new Set([...results, ...poolRows].map((r) => linkKey(r.url)))
+  const retrievedLinks = findings.evidenceLinks.filter((url) => retrieved.has(linkKey(url)))
+  return { ...findings, retrievedLinks, timings: { searchMs, llmMs, totalMs: Date.now() - routeStart } }
 }

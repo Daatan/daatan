@@ -102,7 +102,8 @@ Per-stage notes worth keeping in mind:
   512 budget and adds no search, so it is not that configuration.
 - **`research_verdict` (#2096).** `gemini-2.5-pro`, 75 s on the Google legs instead of 30 s. A
   resolver's manual research uses the first leg only (`primaryOnly`), so a failure is an error
-  to retry, not a verdict from another vendor's model. The born-true check may still fall
+  to retry, not a verdict from another vendor's model. So does the daily check of waiting
+  topic drafts, which removes a draft on the verdict (#2620). The born-true check may still fall
   back, and its Telegram alert then names the fallback model.
 - **`retro_event_check` (daatan#2229).** The opposite: 25 s on the Google legs, so that the
   fallback leg has 10 s left of the check's 35 s.

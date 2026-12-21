@@ -50,7 +50,7 @@ jobs:
   suggest:
     name: ${{ github.event_name == 'schedule' && 'daily apply on production' || format('{0} on {1}', inputs.mode, inputs.target) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     # A scheduled run has no inputs; the schedule's parameters are the right-hand values below.
     env:
       TARGET: ${{ github.event_name == 'schedule' && 'production' || inputs.target }}
@@ -164,6 +164,40 @@ jobs:
           curl -sf -o /dev/null -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendMessage" \
             --data-urlencode "chat_id=$CHAT_ID" --data-urlencode "text=$MSG" \
             -d "disable_web_page_preview=true"
+
+      # daatan#2620: most drafts go stale while they wait. The app voids the ones whose answer is
+      # already known and posts one line for each; a call checks about nine drafts and returns `next`.
+      - name: Remove waiting drafts whose answer is already known
+        if: env.TARGET == 'production' && env.MODE == 'apply'
+        env:
+          BOT_RUNNER_SECRET: ${{ secrets.BOT_RUNNER_SECRET }}
+        run: |
+          set -euo pipefail
+          AFTER=""; CHECKED=0; FAILED=0; NEXT=""
+          echo "## Waiting drafts whose answer is already known" >> "$GITHUB_STEP_SUMMARY"
+          for _ in 1 2 3 4 5; do
+            BODY=$(jq -nc --arg after "$AFTER" '{mode:"apply"} + (if $after == "" then {} else {after:$after} end)')
+            HTTP=$(curl -s -o check.json -w '%{http_code}' --max-time 118 -X POST \
+              -H "x-cron-secret: $BOT_RUNNER_SECRET" -H 'Content-Type: application/json' \
+              -d "$BODY" "https://daatan.com/api/admin/topic-suggestions/check")
+            if [ "$HTTP" = "404" ]; then
+              echo "::notice::production predates the waiting-draft check; nothing was checked"; exit 0
+            fi
+            [ "$HTTP" = "200" ] || { echo "::error::topic-suggestions/check HTTP $HTTP"; head -c 500 check.json; exit 1; }
+            CHECKED=$((CHECKED + $(jq '.checked' check.json)))
+            FAILED=$((FAILED + $(jq '.failed | length' check.json)))
+            {
+              jq -r '.answered[] | "- removed (\(if .outcome == "correct" then "yes" else "no" end)): \(.claimText) — \(.links[0:2] | join(" · "))"' check.json
+              jq -r '.unsupported[] | "- kept, verdict \(.outcome) without a retrieved article: \(.claimText)"' check.json
+              jq -r '.failed[] | "- ⚠️ not checked: \(.claimText) (\(.error))"' check.json
+            } >> "$GITHUB_STEP_SUMMARY"
+            NEXT=$(jq -r '.next // ""' check.json)
+            [ -n "$NEXT" ] || break
+            AFTER="$NEXT"
+          done
+          echo "Checked $CHECKED waiting draft(s), $FAILED failed." >> "$GITHUB_STEP_SUMMARY"
+          if [ -n "$NEXT" ]; then echo "::warning::more waiting drafts than five calls can check; the rest were not reached"; fi
+          if [ "$CHECKED" -gt 0 ] && [ "$FAILED" -eq "$CHECKED" ]; then echo "::error::every check failed"; exit 1; fi
 
       - name: Ping Telegram if the daily run failed
         if: failure() && github.event_name == 'schedule'

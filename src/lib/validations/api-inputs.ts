@@ -94,6 +94,12 @@ export const retroCandidatesBodySchema = z.object({
  */
 export const topicSuggestionsBodySchema = retroCandidatesBodySchema.extend({ mode: runMode.optional() })
 
+/** `POST /api/admin/topic-suggestions/check` (daatan#2620). Absent mode = dry run; `after` = the last call's `next`. */
+export const topicDraftCheckBodySchema = z.object({
+  mode: runMode.optional(),
+  after: z.string().min(1).max(64).optional(),
+})
+
 const retroPoolReportSchema = z.object({
   url: z.string().min(1).max(2000),
   source: z.string().max(200).nullable(),

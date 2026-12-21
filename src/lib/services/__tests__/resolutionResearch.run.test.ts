@@ -84,7 +84,7 @@ describe('runResolutionResearch — legs run concurrently (#1856)', () => {
   })
 
   describe('verdict call (#2096)', () => {
-    const run = (source?: 'research' | 'born-true-check') => {
+    const run = (source?: 'research' | 'born-true-check' | 'topic-draft-check') => {
       generate.mockReset()
       generate
         .mockResolvedValueOnce({ text: JSON.stringify({ queries: [] }) } as never)
@@ -101,6 +101,21 @@ describe('runResolutionResearch — legs run concurrently (#1856)', () => {
     it('the born-true check may still fall back', async () => {
       await run('born-true-check')
       expect(verdictRequest()).toMatchObject({ primaryOnly: false, googleTimeoutMs: 75_000 })
+    })
+
+    it('the check of waiting topic drafts acts on the verdict, so it does not fall back (#2620)', async () => {
+      await run('topic-draft-check')
+      expect(verdictRequest()).toMatchObject({ primaryOnly: true })
+    })
+
+    it('tells the retrieved articles from links the model made up (#2620)', async () => {
+      oracle.mockResolvedValue([hit('https://a/1/'), hit('https://a/2'), hit('https://a/3')] as never)
+      generate.mockReset()
+      generate
+        .mockResolvedValueOnce({ text: JSON.stringify({ queries: [] }) } as never)
+        .mockResolvedValueOnce({ text: JSON.stringify({ outcome: 'correct', reasoning: 'r', evidenceLinks: ['https://a/1', 'https://made.up/x'] }) } as never)
+      const res = await runResolutionResearch(prediction as never, { userId: 'u' })
+      expect(res.retrievedLinks).toEqual(['https://a/1'])
     })
 
     it('a verdict without evidenceLinks gets an empty list, and its leg is reported', async () => {

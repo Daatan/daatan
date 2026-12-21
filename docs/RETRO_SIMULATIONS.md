@@ -300,6 +300,18 @@ drafts.ts`):
   was announced; at 3 it stays for about five runs. Expired drafts stay private, keep their
   place in the run's memory, and carry the note `Topic draft expired before approval`, which
   tells them from a rejection. A draft whose deadline an admin moved out is kept.
+- **Answer already known** (daatan#2620). After the drafts are saved, the same workflow calls
+  `POST /api/admin/topic-suggestions/check` until every waiting draft is checked
+  (`removeAnsweredTopicDrafts`). It runs the resolver's own research (`runResolutionResearch`,
+  no fallback model) and voids a draft whose event has happened or can no longer happen, with
+  the note `Topic draft removed before approval: its answer was already known`, the articles and
+  one line in the clean Telegram channel. The verdict must cite an article the search returned;
+  an open question, a failed search or a model error leaves the draft in the queue. Why: on
+  2026-12-21 seven of 23 waiting drafts were outdated, five of them had gone stale in the queue,
+  and six were due months later, so the expiry above could not see them. In a hand test on ten
+  drafts it found 5 of 5 that had happened and kept 4 of 4 open ones. It does not see a question
+  that events overtook without answering it ("the Knesset will vote to establish a commission",
+  when the government established one): that is still the admin's to reject.
 - **Memory.** Each run shows the model its own drafts of the last 30 days (up to 60, any status,
   rejected ones included) next to the open forecasts, so `coveredBy` skips a question already
   drafted. Without them a pending or rejected draft is invisible to the next run: the open
