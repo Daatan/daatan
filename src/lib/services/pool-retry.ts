@@ -1,7 +1,7 @@
 import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { DEFAULT_MAX_ARTICLES, ORACLE_NULL_REASONS, ATTRIBUTABLE_NULL_REASONS } from '@/lib/services/oracle'
-import { TERMINAL_POOL_REASONS } from '@/lib/services/evidence-pool'
+import { CURRENT_VERSION_ONLY, publishDateRefusal, TERMINAL_POOL_REASONS } from '@/lib/services/evidence-pool'
 import { refreshOracleSnapshot, type SuppliedArticle } from '@/lib/services/oracle-backfill'
 import { hasUnfinishedArticles } from '@/lib/services/oracle-outcomes'
 import { createLogger } from '@/lib/logger'
@@ -28,9 +28,14 @@ const RETRY_MIN_AGE_MS = 24 * 60 * 60 * 1000
  * The terminal list is shared with the organic claim gate (evidence-pool.ts) rather
  * than repeated here: the two used to disagree, so "terminal" was true of the sweep
  * and false of every re-push arriving from news-indexer (daatan#1232).
+ *
+ * Current versions only (daatan#2572). The claim gate acts on the current row, so a replaced
+ * one was never written to: it kept its old `updatedAt`, stayed first in line, and one
+ * forecast with 25 of them held a slot in every round of the weekly run.
  */
 function retryableWhere(cutoff: Date): Prisma.EvidencePoolArticleWhereInput {
   return {
+    ...CURRENT_VERSION_ONLY,
     excluded: false,
     title: { not: null },
     updatedAt: { lt: cutoff },
@@ -55,6 +60,8 @@ export interface RetrySweepResult {
   /** Rows stamped oracle_null_final this call — two consecutive ATTRIBUTABLE nulls
    *  (the Oracul ran and declined, both times), out of the sweep. */
   finalized: number
+  /** Rows the publish-date gate refuses, stamped with its terminal reason this call. */
+  refused: number
   /** Retryable rows still waiting on ACTIVE forecasts — the workflow's convergence gauge. */
   remaining: number
 }
@@ -95,16 +102,30 @@ export async function retryPoolExtractions(limit: number): Promise<RetrySweepRes
     insufficient: 0,
     failed: 0,
     finalized: 0,
+    refused: 0,
     remaining: 0,
   }
 
   for (const p of candidates) {
-    const rows = await prisma.evidencePoolArticle.findMany({
+    const batch = await prisma.evidencePoolArticle.findMany({
       where: { ...retryable, predictionId: p.id },
       orderBy: { updatedAt: 'asc' },
       take: DEFAULT_MAX_ARTICLES,
-      select: { url: true, title: true, snippet: true, source: true, publishedDate: true, statusReason: true },
+      select: { id: true, url: true, title: true, snippet: true, source: true, publishedDate: true, statusReason: true },
     })
+    // A row from before the publish-date gate (daatan#1651, daatan#1679) is refused at the claim
+    // without being written to, so it would come back first every round (daatan#2572). Stamp the
+    // gate's own reason here. `excluded` is left alone: that switch belongs to the admin.
+    const rows: typeof batch = []
+    const refused: typeof batch = []
+    for (const r of batch) (publishDateRefusal(r.publishedDate, p.createdAt) ? refused : rows).push(r)
+    for (const r of refused) {
+      await prisma.evidencePoolArticle.update({
+        where: { id: r.id },
+        data: { status: 'FAILED', statusReason: publishDateRefusal(r.publishedDate, p.createdAt) },
+      })
+    }
+    results.refused += refused.length
     // Second-strike rule: a batch where the Oracul rejects EVERY article comes back as a
     // null forecast, so its rows land on a retryable null-family reason. Rows that were
     // ALREADY null-family before this claim (captured here, since claiming resets

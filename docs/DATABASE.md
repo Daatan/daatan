@@ -683,7 +683,10 @@ daatan#1231). Historical rows carrying it remain retryable. The retry sweep (`sr
 exposed at `POST /api/admin/evidence-pool/retry`, driven by the weekly
 `Retry Pool Extractions` workflow) re-pushes retryable rows through
 `refreshOracleSnapshot`, biggest ACTIVE-forecast backlogs first, one attempt
-per row per 24 h. Terminal rows are still revivable organically: a re-push with
+per row per 24 h. It takes current versions only: a replaced row is one the claim gate never
+writes to, so it kept its place at the front and stalled the run (daatan#2572). A row the
+publish-date gate refuses is stamped with that gate's terminal reason (`refused` in the
+response) instead of being re-driven. Terminal rows are still revivable organically: a re-push with
 changed content re-claims the row. A second, manual-only re-drive writing
 `origin: 'retry'` is the degraded-fetch sweep (`POST
 /api/admin/evidence-pool/degraded-fetch-sweep`, `degraded-fetch-backfill.ts`,

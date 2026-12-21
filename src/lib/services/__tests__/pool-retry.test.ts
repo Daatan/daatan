@@ -4,7 +4,7 @@ const { mockRefresh } = vi.hoisted(() => ({ mockRefresh: vi.fn() }))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
-    evidencePoolArticle: { groupBy: vi.fn(), findMany: vi.fn(), count: vi.fn(), updateMany: vi.fn() },
+    evidencePoolArticle: { groupBy: vi.fn(), findMany: vi.fn(), count: vi.fn(), update: vi.fn(), updateMany: vi.fn() },
     prediction: { findMany: vi.fn() },
   },
 }))
@@ -17,16 +17,18 @@ vi.mock('@/lib/logger', () => ({
 
 import { prisma } from '@/lib/prisma'
 import { retryPoolExtractions } from '../pool-retry'
-import { TERMINAL_POOL_REASONS } from '../evidence-pool'
+import { STALE_PUBLISHED_REASON, TERMINAL_POOL_REASONS, UNDATED_PUBLISHED_REASON } from '../evidence-pool'
 
 const mockGroupBy = vi.mocked(prisma.evidencePoolArticle.groupBy)
 const mockRows = vi.mocked(prisma.evidencePoolArticle.findMany)
 const mockCount = vi.mocked(prisma.evidencePoolArticle.count)
 const mockUpdateMany = vi.mocked(prisma.evidencePoolArticle.updateMany)
+const mockUpdate = vi.mocked(prisma.evidencePoolArticle.update)
 const mockPredictions = vi.mocked(prisma.prediction.findMany)
 
 function row(over: Record<string, unknown> = {}) {
   return {
+    id: 'row-1',
     url: 'https://a.com/1',
     title: 'Stuck headline',
     snippet: null,
@@ -144,6 +146,43 @@ describe('retryPoolExtractions', () => {
       { status: 'FAILED', statusReason: { notIn: TERMINAL_POOL_REASONS } },
       { status: 'PENDING' },
     ])
+  })
+
+  it('selects and counts current versions only: a replaced row is never written to, so it would hold a slot forever (daatan#2572)', async () => {
+    mockGroupBy.mockResolvedValue([{ predictionId: 'p1', _count: { _all: 1 } }] as never)
+    mockPredictions.mockResolvedValue([{ id: 'p1', claimText: 'a', claimDirection: null, claimDeadline: null }] as never)
+
+    await retryPoolExtractions(3)
+
+    for (const call of [mockGroupBy.mock.calls[0][0], mockRows.mock.calls[0][0], mockCount.mock.calls[0][0]]) {
+      expect((call as { where: object }).where).toMatchObject({ supersededAt: null })
+    }
+  })
+
+  it('retires rows the publish-date gate refuses instead of re-driving them, and leaves `excluded` alone (daatan#2572)', async () => {
+    mockGroupBy.mockResolvedValue([{ predictionId: 'p1', _count: { _all: 3 } }] as never)
+    mockPredictions.mockResolvedValue([
+      { id: 'p1', claimText: 'a', claimDirection: null, claimDeadline: null, createdAt: new Date('2026-07-01T00:00:00Z') },
+    ] as never)
+    const undated = row({ id: 'undated', url: 'https://a.com/u', publishedDate: null })
+    const old = row({ id: 'old', url: 'https://a.com/o', publishedDate: '2021-06-13' })
+    mockRows.mockResolvedValueOnce([undated, old, row({ id: 'good' })] as never)
+
+    const r = await retryPoolExtractions(3)
+
+    expect(mockUpdate.mock.calls.map((c) => c[0])).toEqual([
+      { where: { id: 'undated' }, data: { status: 'FAILED', statusReason: UNDATED_PUBLISHED_REASON } },
+      { where: { id: 'old' }, data: { status: 'FAILED', statusReason: STALE_PUBLISHED_REASON } },
+    ])
+    expect(TERMINAL_POOL_REASONS).toEqual(expect.arrayContaining([UNDATED_PUBLISHED_REASON, STALE_PUBLISHED_REASON]))
+    expect((mockRefresh.mock.calls[0][1] as { articles: { url: string }[] }).articles.map((a) => a.url)).toEqual(['https://a.com/1'])
+    expect(r).toMatchObject({ refused: 2, processed: 1, rowsRetried: 1 })
+
+    // A batch of refused rows only makes no Oracul call, and the next round no longer finds them.
+    mockRefresh.mockClear()
+    mockRows.mockResolvedValueOnce([undated, old] as never)
+    expect(await retryPoolExtractions(3)).toMatchObject({ refused: 2, processed: 0, unchanged: 0 })
+    expect(mockRefresh).not.toHaveBeenCalled()
   })
 
   describe('second-strike rule (attempt cap)', () => {
