@@ -6,6 +6,7 @@ import { aiFeaturesEnabled } from '@/lib/capabilities'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 import { parseJsonBody } from '@/lib/api-body'
 import { suggestTagsBodySchema } from '@/lib/validations/api-inputs'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 
 export const POST = withAuth(async (req, user) => {
@@ -17,6 +18,8 @@ export const POST = withAuth(async (req, user) => {
     if (!rl.allowed) return rateLimitResponse(rl.resetAt)
 
     const { claim, details } = await parseJsonBody(req, suggestTagsBodySchema)
+    const budget = takeLlmBudget('forecast-draft', budgetCallerForUser(user))
+    if (!budget.allowed) return budget.response
 
     try {
         const tags = await suggestTags(claim, details)

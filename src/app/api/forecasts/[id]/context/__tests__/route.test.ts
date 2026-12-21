@@ -89,6 +89,7 @@ import { getOraculForecast, INTERACTIVE_FORECAST_TIMEOUT_MS } from '@/lib/servic
 import { guessChances } from '@/lib/llm/expressPrediction'
 import { addArticlesToPool, claimArticlesForExtraction, failClaimedArticles } from '@/lib/services/evidence-pool'
 import { resolvePooledEstimate } from '@/lib/services/pooled-estimate'
+import { resetRateLimitStore } from '@/lib/rate-limit'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -146,6 +147,7 @@ async function collectDoneEvent(response: Response) {
 
 describe('POST /api/forecasts/[id]/context', () => {
   beforeEach(() => {
+    resetRateLimitStore()
     vi.clearAllMocks()
     vi.mocked(getForecastForContextUpdate).mockResolvedValue(BASE_PREDICTION as never)
     vi.mocked(countUserContextUpdates).mockResolvedValue(0)
@@ -548,7 +550,10 @@ describe('POST /api/forecasts/[id]/context', () => {
 // daatan#2152: the timeline used to ship every heavy row's full Oracul payload (claimsDetail,
 // provenance, sourcesSummary mirror) — 7.4 MB on the Knesset Speaker forecast.
 describe('POST /api/forecasts/[id]/context — visibility rule', () => {
-  beforeEach(() => vi.clearAllMocks())
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetRateLimitStore()
+  })
 
   it('is a 404 for a signed-in non-owner on an unlisted forecast, the same as an unknown id', async () => {
     const request = () => new NextRequest('http://localhost/api/forecasts/pred-1/context', { method: 'POST' })
@@ -596,6 +601,7 @@ describe('context timeline payload trim (daatan#2152)', () => {
   }
 
   beforeEach(() => {
+    resetRateLimitStore()
     vi.clearAllMocks()
     vi.mocked(getForecastForContextUpdate).mockResolvedValue(BASE_PREDICTION as never)
     vi.mocked(countUserContextUpdates).mockResolvedValue(0)

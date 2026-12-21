@@ -7,6 +7,7 @@ import { aiFeaturesEnabled } from '@/lib/capabilities'
 import { createLogger } from '@/lib/logger'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 import { NextResponse } from 'next/server'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('express-guess')
 
@@ -34,6 +35,8 @@ export const POST = withAuth(async (request, user) => {
   try {
     const body = await request.json()
     const { claimText, detailsText, articles, marketProbability } = guessSchema.parse(body)
+    const budget = takeLlmBudget('forecast-draft', budgetCallerForUser(user))
+    if (!budget.allowed) return budget.response
 
     const t0 = Date.now()
     // Interactive: a user is waiting on this while drafting a claim, and the LLM

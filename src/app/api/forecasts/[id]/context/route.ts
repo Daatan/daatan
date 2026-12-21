@@ -29,6 +29,7 @@ import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
 import { forStage } from '@/lib/llm/stageModels'
 import { slimTimelineRows } from '@/lib/slim-context-snapshots'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('forecast-context')
 
@@ -129,6 +130,9 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
         if (dailyUserCount >= 10) {
             return apiError('Daily context update limit reached (10 per day). Please try again tomorrow.', 429)
         }
+
+        const budget = takeLlmBudget('context', budgetCallerForUser(user))
+        if (!budget.allowed) return budget.response
 
         // 1. Search for recent articles.
         // Use the forecast's own claim as the search basis; the newsAnchor is the article

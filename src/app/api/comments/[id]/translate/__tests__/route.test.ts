@@ -1,15 +1,16 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const { findUnique, authMock, translateComment } = vi.hoisted(() => ({
+const { findUnique, authMock, translateComment, getCachedCommentTranslation } = vi.hoisted(() => ({
   findUnique: vi.fn(),
   authMock: vi.fn(),
   translateComment: vi.fn(),
+  getCachedCommentTranslation: vi.fn(),
 }))
 
 vi.mock('@/auth', () => ({ auth: authMock }))
 vi.mock('@/lib/prisma', () => ({ prisma: { comment: { findUnique } } }))
-vi.mock('@/lib/services/translation', () => ({ translateComment }))
+vi.mock('@/lib/services/translation', () => ({ translateComment, getCachedCommentTranslation }))
 
 import { POST } from '../route'
 import { resetRateLimitStore } from '@/lib/rate-limit'
@@ -38,6 +39,7 @@ describe('POST /api/comments/[id]/translate — visibility rule', () => {
     vi.clearAllMocks()
     resetRateLimitStore()
     translateComment.mockResolvedValue('תגובה')
+    getCachedCommentTranslation.mockResolvedValue(null)
   })
 
   it("reads only the comment's deletion time and its forecast's visibility fields", async () => {
@@ -115,5 +117,35 @@ describe('POST /api/comments/[id]/translate — visibility rule', () => {
       expect(res.status).toBe(200)
       expect(await res.json()).toEqual({ translatedText: 'תגובה' })
     })
+  })
+})
+
+describe('POST /api/comments/[id]/translate — stored translations', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetRateLimitStore()
+    authMock.mockResolvedValue(null)
+    findUnique.mockResolvedValue({ deletedAt: null, prediction: forecast })
+  })
+
+  it('answers from the stored translation without calling the LLM or counting against the limits', async () => {
+    getCachedCommentTranslation.mockResolvedValue('תגובה שמורה')
+
+    for (let i = 0; i < 40; i++) {
+      const res = await call()
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual({ translatedText: 'תגובה שמורה' })
+    }
+    expect(getCachedCommentTranslation).toHaveBeenCalledWith('c1', 'he')
+    expect(translateComment).not.toHaveBeenCalled()
+  })
+
+  it('translates on a miss, and refuses the 31st miss in an hour from one address', async () => {
+    getCachedCommentTranslation.mockResolvedValue(null)
+    translateComment.mockResolvedValue('תגובה')
+
+    for (let i = 0; i < 30; i++) expect((await call()).status).toBe(200)
+    expect((await call()).status).toBe(429)
+    expect(translateComment).toHaveBeenCalledTimes(30)
   })
 })

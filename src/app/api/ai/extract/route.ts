@@ -6,6 +6,7 @@ import { apiError } from '@/lib/api-error'
 import { withAuth } from '@/lib/api-middleware'
 import { aiFeaturesEnabled } from '@/lib/capabilities'
 import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 
 const extractSchema = z.object({
@@ -13,7 +14,7 @@ const extractSchema = z.object({
   text: z.string().max(50_000).optional(),
 })
 
-export const POST = withAuth(async (req) => {
+export const POST = withAuth(async (req, user) => {
   if (!aiFeaturesEnabled()) {
     return apiError('AI features are not enabled on this instance', 404)
   }
@@ -26,6 +27,8 @@ export const POST = withAuth(async (req) => {
     return apiError('Invalid request: url must be a valid URL and text under 50k chars', 400)
   }
   const { url, text } = parsed.data
+  const budget = takeLlmBudget('forecast-draft', budgetCallerForUser(user))
+  if (!budget.allowed) return budget.response
 
   let contentToProcess = text
 

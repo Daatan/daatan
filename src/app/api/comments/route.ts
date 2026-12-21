@@ -16,6 +16,7 @@ import {
 import { getPredictionBasicInfo } from '@/lib/services/forecast'
 import { getForecastVisitor } from '@/lib/forecast-visitor'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 
 // GET /api/comments - List comments (public)
@@ -69,6 +70,9 @@ export const POST = withAuth(async (request, user) => {
       return apiError('Parent comment not found', 404)
     }
   }
+
+  const budget = takeLlmBudget('comment', budgetCallerForUser(user))
+  if (!budget.allowed) return budget.response
 
   const moderationResult = await checkContent(data.text, 'comment')
   if (moderationResult.isOffensive) {

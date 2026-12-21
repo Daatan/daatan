@@ -6,15 +6,21 @@ interface Entry {
   windowMs: number
 }
 
-const store = new Map<string, Entry>()
+// One store per server process, kept on globalThis: route handlers are bundled separately,
+// and a key two routes share (the daily budgets in llm-budget.ts) must see one count, not
+// one per bundle that happened to load this module.
+const shared = globalThis as typeof globalThis & {
+  __daatanRateLimit?: { store: Map<string, Entry>; lastEvict: number }
+}
+const state = (shared.__daatanRateLimit ??= { store: new Map<string, Entry>(), lastEvict: Date.now() })
+const store = state.store
 
 // Every 10 minutes, evict entries older than twice their own window to prevent
-// unbounded growth (callers use windows from one minute to one hour).
-let lastEvict = Date.now()
+// unbounded growth (callers use windows from one minute to one day).
 function maybeEvict() {
   const now = Date.now()
-  if (now - lastEvict < 10 * 60_000) return
-  lastEvict = now
+  if (now - state.lastEvict < 10 * 60_000) return
+  state.lastEvict = now
   for (const [key, entry] of store.entries()) {
     if (now - entry.windowStart > entry.windowMs * 2) store.delete(key)
   }

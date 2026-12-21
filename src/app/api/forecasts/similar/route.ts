@@ -6,6 +6,8 @@ import { aiFeaturesEnabled } from '@/lib/capabilities'
 import { locales } from '@/i18n/config'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { getForecastVisitor } from '@/lib/forecast-visitor'
+import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
+import { takeLlmBudget, budgetCallerForIp } from '@/lib/llm-budget'
 
 
 // GET /api/forecasts/similar?id=<id>&limit=3&language=ru
@@ -19,6 +21,11 @@ export async function GET(request: NextRequest) {
     if (!aiFeaturesEnabled()) {
       return NextResponse.json({ similar: [] })
     }
+
+    // Public, and each lookup embeds a text. Real use is a few calls a day per visitor (a
+    // forecast page, the create form's debounced check); both callers treat a 429 as no list.
+    const rl = checkRateLimit(`similar:${clientIp(request)}`, 120, 60 * 60_000)
+    if (!rl.allowed) return rateLimitResponse(rl.resetAt)
 
     const { searchParams } = new URL(request.url)
     const id = searchParams.get('id') || undefined
@@ -49,6 +56,9 @@ export async function GET(request: NextRequest) {
     if (!claimText || claimText.length < 5) {
       return NextResponse.json({ similar: [] })
     }
+
+    const budget = takeLlmBudget('similar', budgetCallerForIp(request))
+    if (!budget.allowed) return budget.response
 
     const similar = await findSimilarForecasts({
       claimText,
