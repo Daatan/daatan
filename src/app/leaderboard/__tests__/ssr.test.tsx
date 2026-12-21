@@ -42,6 +42,7 @@ describe('leaderboard server render', () => {
         outletRows={[{ id: 'o1', outletName: 'Haaretz', authorCount: 3, skillConservative: 0.1, brierScore: 0.2, predictions: 9, articles: 12 }]}
         hidden={{ authors: 0, outlets: 0, min: 4 }}
         tags={[]}
+        tagViews={[]}
       />,
     )
     expect(html).toContain('href="/sources/Haaretz"')
@@ -57,7 +58,7 @@ describe('leaderboard server render', () => {
     const render = (query: string) => {
       nav.params = new URLSearchParams(query)
       return renderToString(
-        <SourceLeaderboardClient authorRows={rows} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} />,
+        <SourceLeaderboardClient authorRows={rows} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} />,
       )
     }
     const order = (html: string) => ['Sider Big', 'Sider', 'Hedger', 'Unknown'].sort((a, b) => html.indexOf(`>${a}<`) - html.indexOf(`>${b}<`))
@@ -88,7 +89,7 @@ describe('source leaderboard bits column', () => {
     nav.params = new URLSearchParams(query)
     try {
       return renderToString(
-        <SourceLeaderboardClient authorRows={rows} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} />,
+        <SourceLeaderboardClient authorRows={rows} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} />,
       )
     } finally {
       nav.params = new URLSearchParams()
@@ -123,7 +124,7 @@ describe('source leaderboard bits column', () => {
     try {
       const unscored = rows.map(r => ({ ...r, bits: null }))
       const html = renderToString(
-        <SourceLeaderboardClient authorRows={unscored} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} />,
+        <SourceLeaderboardClient authorRows={unscored} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} />,
       )
       expect(html).not.toContain('legend.bitsDesc')
       expect(html).not.toContain('footnoteBits')
@@ -145,6 +146,7 @@ describe('source leaderboard bits column', () => {
           outletRows={[{ id: 'o1', outletName: 'Haaretz', authorCount: 3, skillConservative: 0.1, brierScore: 0.2, bits: 1.4, predictions: 9, articles: 12 }]}
           hidden={{ authors: 0, outlets: 0, min: 4 }}
           tags={[]}
+          tagViews={[]}
         />,
       )
       expect(html).toContain('<span dir="ltr">+1.40</span>')
@@ -164,7 +166,7 @@ describe('source leaderboard rank and hints', () => {
     nav.params = new URLSearchParams(query)
     try {
       return renderToString(
-        <SourceLeaderboardClient authorRows={[]} outletRows={rows} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} />,
+        <SourceLeaderboardClient authorRows={[]} outletRows={rows} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} />,
       )
     } finally {
       nav.params = new URLSearchParams()
@@ -192,7 +194,7 @@ describe('source leaderboard rank and hints', () => {
     nav.params = new URLSearchParams('view=outlets&sort=brier&dir=desc')
     try {
       const html = renderToString(
-        <SourceLeaderboardClient authorRows={[]} outletRows={tied} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} />,
+        <SourceLeaderboardClient authorRows={[]} outletRows={tied} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} />,
       )
       // Ranks 4 and 5 are the tied D/E pair; worst-first prints 5 before 4.
       const numbers = [...html.matchAll(/w-6 text-center">(\d+)</g)].map(m => Number(m[1]))
@@ -228,6 +230,7 @@ describe('signed numbers keep their sign in front in RTL', () => {
         outletRows={[{ id: 'o1', outletName: 'x.com', authorCount: 1, skillConservative: -1.97, brierScore: 0.4, predictions: 9, articles: 9 }]}
         hidden={{ authors: 0, outlets: 0, min: 4 }}
         tags={[]}
+        tagViews={[]}
       />,
     )
     expect(html).toContain('<span dir="ltr">-1.970</span>')
@@ -268,6 +271,7 @@ describe('board switcher (#2257)', () => {
         outletRows={[]}
         hidden={{ authors: 0, outlets: 0, min: 4 }}
         tags={[{ name: 'Economy', slug: 'economy' }, { name: 'chess', slug: 'chess' }]}
+        tagViews={['outlets']}
       />,
     )
     nav.params = new URLSearchParams()
@@ -279,10 +283,31 @@ describe('board switcher (#2257)', () => {
     expect(group).toMatch(/aria-current="true"[^>]*>economy</)
   })
 
+  // #2615: "By author" on a topic that ranks only outlets used to open an empty board.
+  it.each([
+    [['outlets'], false],
+    [['outlets', 'authors'], true],
+  ] as const)('switching view keeps the topic only where it ranks somebody (%j)', (tagViews, keeps) => {
+    nav.params = new URLSearchParams('view=outlets&tag=economy')
+    try {
+      const html = renderToString(
+        <SourceLeaderboardClient
+          authorRows={[]} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }}
+          tags={[{ name: 'Economy', slug: 'economy' }]} tagViews={[...tagViews]}
+        />,
+      )
+      const tab = (view: string) => html.match(new RegExp(`href="([^"]*view=${view}[^"]*)"`))![1]
+      expect(tab('authors').includes('tag=economy')).toBe(keeps)
+      expect(tab('outlets')).toContain('tag=economy')
+    } finally {
+      nav.params = new URLSearchParams()
+    }
+  })
+
   it('marks the sources board current and drops the old back link', () => {
     nav.params = new URLSearchParams()
     const html = renderToString(
-      <SourceLeaderboardClient authorRows={[]} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} />,
+      <SourceLeaderboardClient authorRows={[]} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} />,
     )
     expect(tabs(html).slice(0, 4)).toEqual([
       ['/leaderboard', false], ['/leaderboard/ai', false], ['/leaderboard/sources', true], ['/leaderboard/versus', false],

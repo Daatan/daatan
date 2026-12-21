@@ -18,9 +18,8 @@ import {
 } from '@/components/leaderboard/LeaderboardParts'
 import { compareSideRate } from '@/lib/utils/side-rate'
 import { compareBits, formatBits } from '@/lib/utils/bits'
-import { parseView } from './view'
+import { parseView, VIEWS } from './view'
 
-const VIEWS: SourceLeaderboardView[] = ['outlets', 'authors']
 const VIEW_ICON = { outlets: Newspaper, authors: PenLine }
 
 type SortKey = 'name' | 'secondary' | 'skill' | 'brier' | 'side' | 'bits' | 'predictions'
@@ -43,11 +42,13 @@ function boardHref(view: SourceLeaderboardView, sort: SortKey, dir: SortDir, tag
 
 /** Rows for the URL's view and tag, rendered on the server (#2212); a view or tag change is a
  *  Link navigation, so the server page re-renders with fresh props. */
-export default function SourceLeaderboardClient({ authorRows, outletRows, hidden, tags }: {
+export default function SourceLeaderboardClient({ authorRows, outletRows, hidden, tags, tagViews }: {
   authorRows: AuthorLeaderboardRow[]
   outletRows: OutletLeaderboardRow[]
   hidden: { authors: number; outlets: number; min: number }
   tags: { slug: string; name: string }[]
+  /** The views in which the open topic ranks somebody; switching to another view drops the topic. */
+  tagViews: SourceLeaderboardView[]
 }) {
   const t = useTranslations('sourceLeaderboard')
   const tl = useTranslations('leaderboard')
@@ -178,7 +179,7 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
             <Link
               key={v}
               rel="nofollow"
-              href={boardHref(v, sort, dir, tag)}
+              href={boardHref(v, sort, dir, v === view || tagViews.includes(v) ? tag : null)}
               aria-current={v === view ? 'page' : undefined}
               className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
                 v === view ? 'bg-blue-600 text-white shadow-xs' : 'bg-navy-700 text-text-secondary hover:bg-navy-600'

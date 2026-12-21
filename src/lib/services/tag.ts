@@ -34,7 +34,7 @@ const SCORED_STATUSES = ['RESOLVED_CORRECT', 'RESOLVED_WRONG'] as const
 
 /**
  * Every tag, with its count of resolved forecasts an anonymous visitor may view, most first.
- * The sources board offers a topic only where this reaches its floor (daatan#2615): a source is
+ * The sources board only considers topics where this reaches its floor (daatan#2615): a source is
  * ranked on its resolved forecasts, so in a topic with fewer there is nobody to rank.
  */
 export const listTagsByResolved = async () => {
