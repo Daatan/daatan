@@ -496,7 +496,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `retry-pool-extractions.yml` | Mon 06:30 | `/api/admin/evidence-pool/retry` — drain stuck pool rows |
 | `cost-report-weekly.yml` | Mon 12:00 | Weekly cost report; OpenRouter over the last ~7 days, span stated |
 | `llm-waste-report.yml` | Mon 12:30 | Weekly LLM waste report |
-| `model-audit-weekly.yml` | Mon 13:07 | Weekly LLM model audit |
+| `model-audit-weekly.yml` | Mon 13:07 | Weekly LLM model audit: calls per model on Vertex AI and Bedrock, this week vs last |
 | `evidence-second-opinion.yml` | Mon/Thu 09:00 | `/api/cron/evidence-second-opinion` |
 | `cost-report-monthly.yml` | 1st of month 12:00 | Monthly cost report; OpenRouter over the last ~30 days, span stated |
 

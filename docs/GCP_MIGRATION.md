@@ -410,7 +410,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
 | `oracle-jev-watchdog.yml` | Deleted (Daatan/platform#76). The checks run from retro's `oracle-watchdog.yml` against the GCE VM |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
-| `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer |
+| `model-audit-weekly.yml` | CloudWatch Bedrock metrics; Cost Explorer. The Vertex AI half reads Cloud Monitoring (Daatan/platform#75) |
 
 **Account-level resources in `terraform/`:**
 
