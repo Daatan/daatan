@@ -728,6 +728,23 @@ export function notifyLlmError(
   sendChannelNotification(msg)
 }
 
+/**
+ * A site-wide daily AI budget ran out (llm-budget.ts): until it resets, every caller of that
+ * route family gets 429. Either someone is spending it on purpose or the limit is too low for
+ * real traffic; both need a person. llm-budget.ts sends this once per family per window.
+ */
+export function notifyLlmBudgetExhausted(family: string, limit: number, resetAt: number): void {
+  if (isDevEnv()) return
+  const msg = [
+    `💸 <b>Daily AI budget used up</b>`,
+    `Family: <b>${escapeHtml(family)}</b> · Limit: ${limit} per 24 h`,
+    `Requests get 429 until ${new Date(resetAt).toISOString().slice(0, 16).replace('T', ' ')} UTC.`,
+    `Check who is calling it, or raise the limit in <code>src/lib/llm-budget.ts</code>.`,
+  ].join('\n')
+
+  sendChannelNotification(msg, 'clean')
+}
+
 export function notifyTranslationFailed(
   predictionId: string,
   language: string,

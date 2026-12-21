@@ -7,6 +7,7 @@ import { createLogger } from '@/lib/logger'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 import { prisma } from '@/lib/prisma'
 import { ForecastAttemptOutcome, Prisma } from '@prisma/client'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('express-generate')
 
@@ -51,6 +52,8 @@ export const POST = withAuth(async (request, user) => {
 
   const body = await request.json()
   const { userInput, skipSources } = generateSchema.parse(body)
+  const budget = takeLlmBudget('forecast-draft', budgetCallerForUser(user))
+  if (!budget.allowed) return budget.response
   // Records whether the input carried a source link (anywhere, not only as a bare
   // URL) — matches how generateExpressPrediction now anchors on a pasted link.
   const isUrl = extractFirstUrl(userInput) !== null

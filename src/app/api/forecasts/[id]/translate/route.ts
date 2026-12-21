@@ -6,6 +6,7 @@ import { translateBodySchema } from '@/lib/validations/api-inputs'
 import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
 import { prisma } from '@/lib/prisma'
 import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
+import { takeLlmBudget, budgetCallerForIp } from '@/lib/llm-budget'
 
 
 const TRANSLATE_LIMIT = 20
@@ -44,6 +45,8 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     // Cache incomplete — gate on rate limit before calling Gemini
     const rl = checkRateLimit(`translate:${clientIp(request)}`, TRANSLATE_LIMIT, TRANSLATE_WINDOW)
     if (!rl.allowed) return rateLimitResponse(rl.resetAt)
+    const budget = takeLlmBudget('translate', budgetCallerForIp(request))
+    if (!budget.allowed) return budget.response
 
     const translations = await translatePrediction(id, language)
     return NextResponse.json(translations)

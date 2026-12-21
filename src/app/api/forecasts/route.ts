@@ -18,6 +18,7 @@ import { formatDisplayDate } from '@/lib/utils/date'
 import { tagSlug } from '@/lib/utils/tag-slug'
 import { getOrCreateDaatanUser } from '@/lib/services/daatan-author'
 import { isPrivilegedVisitor, visibleForecastWhere } from '@/lib/forecast-visibility'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('api-forecasts')
 
@@ -241,6 +242,9 @@ export const POST = withAuth(async (request, user) => {
       400,
     )
   }
+
+  const budget = takeLlmBudget('forecast-create', budgetCallerForUser(user))
+  if (!budget.allowed) return budget.response
 
   // daatan#2195: moderation and English normalization are independent LLM calls
   // (~4 s and ~7 s on a Hebrew claim). Run them together instead of back to back;

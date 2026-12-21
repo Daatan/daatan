@@ -17,6 +17,31 @@ All endpoints are prefixed with `/api`. Unless noted, protected endpoints requir
 
 ---
 
+## Site-wide daily AI budgets
+
+Each route that lets a visitor or any signed-up user start AI work (an LLM call, an embedding, Oracul, web search) also takes one unit from a daily budget (`src/lib/llm-budget.ts`). The hourly limits below slow one caller; the budget stops many accounts or addresses spending together. A family has two counts per 24 hours:
+
+- **Site:** one count for everyone. When it is used up, the family's routes answer `429` with `Retry-After` until the window ends, and one Telegram alert goes to the clean channel.
+- **Per caller:** what one account (or one IP address, on public routes) may take of it, checked first. It takes 10 or more callers at their full share to use up the site count, so one caller can't switch a feature off for everyone.
+
+| Family | Site | Per caller | Routes |
+|---|---|---|---|
+| `forecast-draft` | 1000 | 100 per account | `POST /api/forecasts/express/generate`, `…/express/guess`, `…/express/definedness` (`kind: recheck` only), `/api/forecasts/suggest-market`, `/api/ai/extract`, `/api/ai/suggest-tags` |
+| `forecast-create` | 300 | 20 per account | `POST /api/forecasts` |
+| `comment` | 1000 | 50 per account | `POST /api/comments` |
+| `context` | 100 | 10 per account | `POST /api/forecasts/[id]/context` |
+| `translate` | 5000 | 200 per IP | `POST /api/forecasts/[id]/translate`, `POST /api/comments/[id]/translate` (cache misses only) |
+| `similar` | 10000 | 300 per IP | `GET /api/forecasts/similar` (only when a text is embedded) |
+
+- **Staff** (`ADMIN`, `APPROVER`, `RESOLVER`) count towards the site total but are never refused.
+- **Order:** a unit is taken after the route's own limit and input checks, so a refused or invalid request costs nothing.
+- **Where the counts live:** in the app process. Production runs one; a deploy or restart starts the counts again, and a second process would double every limit.
+- **Not budgeted:**
+  - cron, webhook, admin and resolver-only routes (`/api/forecasts/[id]/research`);
+  - the one-off AI estimate a new commitment can start, when its forecast has no estimate yet.
+
+---
+
 ## Forecasts
 
 ### `GET /api/forecasts`
@@ -316,7 +341,7 @@ AI-assisted resolution research for resolvers. Searches for recent articles abou
 ---
 
 ### `GET /api/forecasts/similar`
-Find forecasts similar to a given forecast (by ID) or query text, using pgvector cosine similarity on Gemini `gemini-embedding-2` embeddings. Public — no auth required. Returns results from `ACTIVE` and `PENDING_APPROVAL` forecasts only, filtered to cosine similarity ≥ 0.85 (`RELATED_MIN_SCORE`; ≥ 0.87 with `purpose=duplicate`). Results follow the same visibility rule as `GET /api/forecasts/[id]`, so a private or `PENDING_APPROVAL` forecast appears only for its author, an admin or an approver; with `id`, a forecast the caller may not view returns `{ similar: [] }`.
+Find forecasts similar to a given forecast (by ID) or query text, using pgvector cosine similarity on Gemini `gemini-embedding-2` embeddings. Public — no auth required. Rate-limited to 120 requests/hour per IP, plus the `similar` daily budget (see "Site-wide daily AI budgets"); both callers show no list on a `429`. Returns results from `ACTIVE` and `PENDING_APPROVAL` forecasts only, filtered to cosine similarity ≥ 0.85 (`RELATED_MIN_SCORE`; ≥ 0.87 with `purpose=duplicate`). Results follow the same visibility rule as `GET /api/forecasts/[id]`, so a private or `PENDING_APPROVAL` forecast appears only for its author, an admin or an approver; with `id`, a forecast the caller may not view returns `{ similar: [] }`.
 
 **Query params**
 
@@ -446,7 +471,7 @@ Add or update the current user's reaction (emoji) on a comment. An unknown or de
 Remove the current user's reaction.
 
 ### `POST /api/comments/[id]/translate`
-LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed). An unknown or deleted comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
+LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed); a stored translation is returned first and doesn't count against the quota. An unknown or deleted comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
 
 ---
 

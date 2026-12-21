@@ -692,6 +692,15 @@ export async function getCachedClaimTranslations(
 /**
  * Returns translated text for a comment, fetching from cache or translating on demand.
  */
+/** The stored translation of a comment, or null when it hasn't been translated yet. */
+export async function getCachedCommentTranslation(commentId: string, language: string): Promise<string | null> {
+  const cached = await prisma.commentTranslation.findUnique({
+    where: { commentId_language: { commentId, language } },
+    select: { translatedText: true },
+  })
+  return cached?.translatedText ?? null
+}
+
 export async function translateComment(commentId: string, language: string): Promise<string> {
   const comment = await prisma.comment.findUnique({
     where: { id: commentId },
@@ -702,13 +711,9 @@ export async function translateComment(commentId: string, language: string): Pro
     throw new Error(`Comment ${commentId} not found`)
   }
 
-  const cached = await prisma.commentTranslation.findUnique({
-    where: { commentId_language: { commentId, language } },
-    select: { translatedText: true },
-  })
-
-  if (cached) {
-    return cached.translatedText
+  const cached = await getCachedCommentTranslation(commentId, language)
+  if (cached !== null) {
+    return cached
   }
 
   try {

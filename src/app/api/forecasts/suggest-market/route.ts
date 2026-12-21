@@ -5,6 +5,7 @@ import { suggestMarketMatch } from '@/lib/services/external-markets'
 import { externalMarketsEnabled } from '@/lib/capabilities'
 import { createLogger } from '@/lib/logger'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('forecasts-suggest-market')
 
@@ -37,6 +38,8 @@ export const POST = withAuth(async (request, user) => {
   if (!rl.allowed) return rateLimitResponse(rl.resetAt)
 
   const { claimText, deadline } = suggestSchema.parse(await request.json())
+  const budget = takeLlmBudget('forecast-draft', budgetCallerForUser(user))
+  if (!budget.allowed) return budget.response
 
   const match = await suggestMarketMatch(claimText, deadline ? new Date(deadline) : null)
   if (match) {

@@ -19,7 +19,15 @@ vi.mock('@/lib/services/translation', () => ({
   getCachedClaimTranslations: vi.fn(),
 }))
 
+vi.mock('@/lib/services/telegram', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/services/telegram')>()),
+  notifyLlmBudgetExhausted: vi.fn(),
+}))
+
 import { GET } from '../route'
+import { checkRateLimit, resetRateLimitStore } from '@/lib/rate-limit'
+import { LLM_DAILY_BUDGET, LLM_BUDGET_WINDOW_MS, resetLlmBudgetAlerts } from '@/lib/llm-budget'
+import { notifyLlmBudgetExhausted } from '@/lib/services/telegram'
 import { getPredictionWithTags, findSimilarForecasts } from '@/lib/services/forecast'
 import { getCachedClaimTranslations } from '@/lib/services/translation'
 
@@ -212,5 +220,50 @@ describe('GET /api/forecasts/similar — visibility', () => {
       await GET(makeRequest({ id: 'fc-1' }))
       expect(vi.mocked(findSimilarForecasts)).toHaveBeenCalledTimes(1)
     })
+  })
+})
+
+describe('GET /api/forecasts/similar — limits', () => {
+  const fromIp = (ip: string, params: Record<string, string>) => {
+    const url = new URL('http://localhost/api/forecasts/similar')
+    Object.entries(params).forEach(([k, v]) => url.searchParams.set(k, v))
+    return new NextRequest(url.toString(), { headers: { 'x-real-ip': ip } })
+  }
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetRateLimitStore()
+    resetLlmBudgetAlerts()
+    mockAuth.mockResolvedValue(null)
+    vi.mocked(findSimilarForecasts).mockResolvedValue([])
+  })
+
+  it('refuses one address after 120 lookups an hour, and not another', async () => {
+    for (let i = 0; i < 120; i++) {
+      expect((await GET(fromIp('203.0.113.7', { q: 'Will the Fed cut rates?' }))).status).toBe(200)
+    }
+    expect((await GET(fromIp('203.0.113.7', { q: 'Will the Fed cut rates?' }))).status).toBe(429)
+    expect((await GET(fromIp('203.0.113.8', { q: 'Will the Fed cut rates?' }))).status).toBe(200)
+  })
+
+  it('answers 429 without embedding once the site-wide daily budget is used up', async () => {
+    const { site } = LLM_DAILY_BUDGET.similar
+    for (let i = 0; i < site; i++) checkRateLimit('llm-budget:similar', site, LLM_BUDGET_WINDOW_MS)
+
+    const res = await GET(fromIp('203.0.113.9', { q: 'Will the Fed cut rates?' }))
+
+    expect(res.status).toBe(429)
+    expect(vi.mocked(findSimilarForecasts)).not.toHaveBeenCalled()
+    expect(vi.mocked(notifyLlmBudgetExhausted)).toHaveBeenCalledWith('similar', site, expect.any(Number))
+  })
+
+  it('takes no budget for a query too short to embed', async () => {
+    const { site } = LLM_DAILY_BUDGET.similar
+    for (let i = 0; i < site; i++) checkRateLimit('llm-budget:similar', site, LLM_BUDGET_WINDOW_MS)
+
+    const res = await GET(fromIp('203.0.113.10', { q: 'abc' }))
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ similar: [] })
   })
 })

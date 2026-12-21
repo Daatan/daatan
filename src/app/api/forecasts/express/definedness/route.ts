@@ -8,6 +8,7 @@ import { checkClaimDefinedness } from '@/lib/llm/claimDefinedness'
 import { createLogger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
+import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('express-definedness')
 
@@ -33,6 +34,10 @@ export const POST = withAuth(async (request, user) => {
   if (!rl.allowed) return rateLimitResponse(rl.resetAt)
 
   const { userInput, claimText, resolutionRules, kind, term, fault } = bodySchema.parse(await request.json())
+  if (kind === 'recheck') {
+    const budget = takeLlmBudget('forecast-draft', budgetCallerForUser(user))
+    if (!budget.allowed) return budget.response
+  }
   const definedness = kind === 'recheck'
     ? await checkClaimDefinedness(claimText, resolutionRules, userInput || claimText)
     : null
