@@ -7,7 +7,7 @@ import { searchNewsBefore, type NewsBeforeArticle } from '@/lib/services/news-in
 import { getOraculForecast, type ArticleInput, type OracleForecastResponse } from '@/lib/services/oracle'
 import { slugify, generateUniqueSlug } from '@/lib/utils/slugify'
 import { SAME_EVENT_MIN_SCORE } from './cluster'
-import { checkRetroEvent, findNearForecasts, NEAR_FORECAST_MIN_SCORE, type ArticleVerdict, type NearForecast } from './check'
+import { checkEventTruth, checkRetroEvent, findNearForecasts, NEAR_FORECAST_MIN_SCORE, type ArticleVerdict, type NearForecast } from './check'
 import { parsePublished, retroTimeline, fillDeadline, type RetroTimeline } from './timeline'
 import type { PoolReport } from './types'
 
@@ -273,7 +273,12 @@ export async function simulateRetroEvent(input: SimulateInput): Promise<Simulate
 
   // daatan#2229: the search measures topic, not this event. One call reads what it found and
   // the nearest forecasts; the Oracul and the "Who foresaw X?" page then share the kept set.
-  const checked = await checkRetroEvent({ eventSummary: input.event.summary, claimText, asOf: timeline.asOf, articles: evidence, near })
+  // daatan#2619: beside it, a second call asks whether the event makes the question true. Its
+  // verdict is applied last, so an event the first check drops keeps its old skip reason.
+  const [checked, truth] = await Promise.all([
+    checkRetroEvent({ eventSummary: input.event.summary, claimText, asOf: timeline.asOf, articles: evidence, near }),
+    checkEventTruth({ eventSummary: input.event.summary, statement: evidenceQuery(input.claimTemplate), reports: input.reports }),
+  ])
   if (!checked.ok) return { status: 'skipped', reason: checked.reason, claimText, detail: checked.detail }
   const verdict = new Map<string, ArticleVerdict>(checked.verdicts.map((v) => [v.url, v]))
   const brief = (a: NewsBeforeArticle) => ({ url: a.url, title: a.title, source: a.source, publishedAt: a.published_at })
@@ -304,6 +309,10 @@ export async function simulateRetroEvent(input: SimulateInput): Promise<Simulate
       claimText,
       detail: { found: evidence.length, onTopic: kept.length, offTopic: check.offTopic.map((a) => a.title), why: checked.reason, search },
     }
+  }
+  if (!truth.ok) return { status: 'skipped', reason: truth.reason, claimText, detail: truth.detail }
+  if (truth.answer !== 'true') {
+    return { status: 'skipped', reason: 'question_not_true', claimText, detail: { answer: truth.answer, event: input.event.summary, why: truth.reason } }
   }
   const sent = kept.map(toSent)
 

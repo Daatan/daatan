@@ -137,7 +137,7 @@ describe('retro generator SQL against Postgres (daatan#2217)', () => {
         detail: { id: near.id, claimText: near.claimText, status: 'RESOLVED_CORRECT', retro: false, why: 'settled' },
       })
       expect((r as { detail: { score: number } }).detail.score).toBeCloseTo(0.899, 2)
-      const prompt = vi.mocked(llmService.generateContent).mock.calls[0][0].prompt
+      const prompt = vi.mocked(llmService.generateContent).mock.calls.find(([r]) => r.stage === 'retro_event_check')![0].prompt
       expect(prompt).toContain(`[1] asked ${near.createdAt.toISOString().slice(0, 10)}: ${near.claimText}`)
       expect(prompt).not.toContain(far.claimText)
       expect(getOraculForecast).not.toHaveBeenCalled()
@@ -146,7 +146,7 @@ describe('retro generator SQL against Postgres (daatan#2217)', () => {
     it('saves the draft, its frozen evidence and its vector on apply, then refuses the same event again', async () => {
       await makePrediction() // a forecast with no vector is not a duplicate
       vi.mocked(searchNewsBefore).mockResolvedValue([article('https://x.com/1', -20), article('https://y.com/2', -18), article('https://z.com/3', -16)])
-      vi.mocked(llmService.generateContent).mockResolvedValue({ text: JSON.stringify({ articles: verdicts(3), sameEventAs: 0, reason: 'all on topic' }) })
+      vi.mocked(llmService.generateContent).mockResolvedValue({ text: JSON.stringify({ articles: verdicts(3), sameEventAs: 0, reason: 'all on topic', answer: 'true' }) })
       vi.mocked(getOraculForecast).mockResolvedValue({
         logId: 'log-1',
         forecast: {

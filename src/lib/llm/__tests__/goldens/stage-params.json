@@ -175,6 +175,16 @@
     }
   },
   {
+    "stage": "retro_event_truth",
+    "file": "lib/services/retro-generator/check.ts",
+    "model": null,
+    "params": {
+      "googleTimeoutMs": 15000,
+      "schema": "expr: retroEventTruthSchema",
+      "temperature": 0
+    }
+  },
+  {
     "stage": "rules_direction",
     "file": "lib/llm/rulesDirection.ts",
     "model": null,

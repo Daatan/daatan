@@ -12,6 +12,7 @@ import {
     claimCompoundSchema,
     retroEventJudgeSchema,
     retroEventCheckSchema,
+    retroEventTruthSchema,
     topicSuggestSchema,
     groundedDateReleaseSchema,
     translationCheckSchema,
@@ -71,6 +72,7 @@ export const PROMPT_SCHEMAS: Record<PromptName, Schema | null> = {
     'claim-compound': claimCompoundSchema,
     'retro-event-judge': retroEventJudgeSchema,
     'retro-event-check': retroEventCheckSchema,
+    'retro-event-truth': retroEventTruthSchema,
     'topic-suggest': topicSuggestSchema,
     'grounded-date-release': groundedDateReleaseSchema,
     // #2602. Only the meaning check has a schema; the detect and date-lookup prompts ask for
@@ -121,6 +123,7 @@ export const PROMPT_SCHEMA_NAMES: Partial<Record<PromptName, string>> = {
     'claim-compound': 'claimCompoundSchema',
     'retro-event-judge': 'retroEventJudgeSchema',
     'retro-event-check': 'retroEventCheckSchema',
+    'retro-event-truth': 'retroEventTruthSchema',
     'topic-suggest': 'topicSuggestSchema',
     'grounded-date-release': 'groundedDateReleaseSchema',
     'translation-check': 'translationCheckSchema',

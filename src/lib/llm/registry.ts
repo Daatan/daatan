@@ -229,6 +229,12 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     note:
       "The Google leg's own limit, below its 30 s default, so the fallback (which also stops at CHECK_TIMEOUT_MS, 35 s) keeps about twice the 5 s it took (daatan#2229).",
   },
+  retro_event_truth: {
+    params: { temperature: 0 },
+    timeoutMs: 15_000,
+    note:
+      'Runs beside retro_event_check and must not outlast it: 15 s for the Google leg, 25 s with the fallback (TRUTH_TIMEOUT_MS). Measured 2026-12-21 on 305 Vertex calls: p50 1.6 s, p95 3.1 s, max 4.7 s (daatan#2619).',
+  },
   topic_suggest: {
     params: { temperature: 0 },
     timeoutMs: 60_000,

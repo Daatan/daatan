@@ -15,13 +15,13 @@ vi.mock('@/lib/services/embedding', () => ({ embedText: vi.fn(), storeForecastEm
 vi.mock('@/lib/services/news-indexer', () => ({ searchNewsBefore: vi.fn() }))
 vi.mock('@/lib/services/oracle', () => ({ getOraculForecast: vi.fn() }))
 vi.mock('@/lib/llm', () => ({ llmService: { generateContent: vi.fn() } }))
-vi.mock('../check', async (importOriginal) => ({ ...(await importOriginal<typeof import('../check')>()), checkRetroEvent: vi.fn() }))
+vi.mock('../check', async (importOriginal) => ({ ...(await importOriginal<typeof import('../check')>()), checkRetroEvent: vi.fn(), checkEventTruth: vi.fn() }))
 
 import { prisma } from '@/lib/prisma'
 import { embedText, storeForecastEmbedding } from '@/lib/services/embedding'
 import { searchNewsBefore, type NewsBeforeArticle } from '@/lib/services/news-indexer'
 import { getOraculForecast, type OracleForecastResponse } from '@/lib/services/oracle'
-import { checkRetroEvent, type EventCheckInput } from '../check'
+import { checkEventTruth, checkRetroEvent, type EventCheckInput } from '../check'
 import { evidenceQuery, simulateRetroEvent, type SimulateInput } from '../simulate'
 
 const now = new Date('2026-11-17T12:00:00Z')
@@ -64,6 +64,7 @@ describe('simulateRetroEvent', () => {
   beforeEach(() => {
     vi.clearAllMocks()
     checkSays({})
+    vi.mocked(checkEventTruth).mockResolvedValue({ ok: true, answer: 'true', reason: 'It is what happened.' })
     vi.mocked(embedText).mockResolvedValue([0.1, 0.2])
     vi.mocked(prisma.retroSimulation.findFirst).mockResolvedValue(null)
     vi.mocked(prisma.$queryRaw).mockResolvedValue([])
@@ -175,6 +176,36 @@ describe('simulateRetroEvent', () => {
     vi.mocked(checkRetroEvent).mockResolvedValue({ ok: false, reason: 'event_check_incomplete', detail: '2/3 articles judged' })
     expect(await simulateRetroEvent(input)).toMatchObject({ status: 'skipped', reason: 'event_check_incomplete', detail: '2/3 articles judged' })
     expect(getOraculForecast).not.toHaveBeenCalled()
+  })
+
+  // daatan#2619: every draft is stored as `correct`, so the question must be one the event makes true.
+  it('skips a question the event does not make true, before asking Oracul, and writes nothing', async () => {
+    const reversed = { ...input, dryRun: false, claimTemplate: "Israel's President will not task Gadi Eisenkot with forming the next government by {DEADLINE}." }
+    for (const answer of ['false', 'neither'] as const) {
+      vi.mocked(checkEventTruth).mockResolvedValue({ ok: true, answer, reason: 'He was tasked.' })
+      expect(await simulateRetroEvent(reversed)).toMatchObject({
+        status: 'skipped', reason: 'question_not_true', detail: { answer, event: input.event.summary, why: 'He was tasked.' },
+      })
+    }
+    expect(vi.mocked(checkEventTruth).mock.calls[0][0]).toEqual({
+      eventSummary: input.event.summary,
+      statement: "Israel's President will not task Gadi Eisenkot with forming the next government.",
+      reports: input.reports,
+    })
+    expect(getOraculForecast).not.toHaveBeenCalled()
+    expect(prisma.$transaction).not.toHaveBeenCalled()
+  })
+
+  it('names a failed truth check apart from a question that is not true', async () => {
+    vi.mocked(checkEventTruth).mockResolvedValue({ ok: false, reason: 'truth_check_failed', detail: 'timeout after 25 s' })
+    expect(await simulateRetroEvent(input)).toMatchObject({ status: 'skipped', reason: 'truth_check_failed', detail: 'timeout after 25 s' })
+    expect(getOraculForecast).not.toHaveBeenCalled()
+  })
+
+  it('keeps the reason of the event check when both calls object', async () => {
+    checkSays({ 'https://y.com/2': { reportsEvent: true } })
+    vi.mocked(checkEventTruth).mockResolvedValue({ ok: true, answer: 'false', reason: 'no' })
+    expect(await simulateRetroEvent(input)).toMatchObject({ status: 'skipped', reason: 'event_before_t0' })
   })
 
   it('skips an event already behind a retro row with the same event URL', async () => {

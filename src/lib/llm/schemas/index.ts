@@ -364,6 +364,17 @@ export const retroEventCheckSchema: Schema = {
   required: ['articles', 'sameEventAs', 'reason'],
 }
 
+/** daatan#2619: whether the event a retro question was written from makes the question's statement true. */
+export const retroEventTruthSchema: Schema = {
+  description: "Whether an event that already happened makes a forecast question's statement true",
+  type: SchemaType.OBJECT,
+  properties: {
+    reason: { type: SchemaType.STRING, description: 'One short sentence.' },
+    answer: { type: SchemaType.STRING, format: 'enum', enum: ['true', 'false', 'neither'], description: 'true, false, or neither.' },
+  },
+  required: ['reason', 'answer'],
+}
+
 /**
  * Forward questions on this week's stories (daatan#2308): the topic run's clusters folded
  * into stories, each with 0–3 open questions or a pointer to the forecast that already asks one.

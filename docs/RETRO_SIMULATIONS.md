@@ -23,7 +23,7 @@ way it calls two admin routes with the `x-cron-secret` header:
 
 1. `POST /api/admin/retro/candidates` (`findRetroCandidates`). Writes nothing.
 2. `POST /api/admin/retro/simulate` (`simulateRetroEvent`), once per candidate, largest first,
-   up to `max_events`. Each call is one event check and one Oracul analysis. The check stops at
+   up to `max_events`. Each call is two short event checks side by side and one Oracul analysis. The check stops at
    35 s, a fallback model included: Vertex gets 25 s, so the Oracul `/llm` fallback keeps 10 s
    (24 prod Vertex calls on 2026-11-18: 12.3 s median, 23.5 s max, one timeout that the
    fallback answered in 5 s). The Oracul analysis stops at 75 s (the 33 prod retro calls up to
@@ -145,6 +145,22 @@ or more than 30 days before the first report (background, not this week's news).
    were `already_forecast`; the 6 on-topic events kept 6–15 articles each. One more,
    "Herzog tasks Eisenkot", was `already_forecast` against "Netanyahu will be the first leader
    tasked…" (asked 2026-10-26), which the event settles NO. That is the rule as written.
+
+   **Does the event make the question true?** (daatan#2619) Every draft is stored as `correct`,
+   because the judge is told to write a question its event makes true. On 2026-12-14 it wrote the
+   opposite one: talks collapsed, and the question said they "will reach an agreement". So a
+   second call, `retro-event-truth` (stage `retro_event_truth`, temperature 0), runs beside the
+   event check and stops at 25 s, inside the event check's 35 s. It gets the event summary, the
+   reports the event came from and the question without its deadline, and answers `true`, `false`
+   or `neither`. Its verdict is applied after the four above, before the Oracul call:
+   - `false` or `neither` → `question_not_true` (the answer, the event and why in `detail`);
+   - an error or an unusable answer → `truth_check_failed`. No draft either way.
+
+   The deadline is left out because the timeline already puts the event before it, and with it in
+   the model asked for the deadline inside the event. **Replay** (2026-12-21, all 51 drafts so
+   far, 5 runs each, gemini-2.5-flash): the reversed draft was caught 5 of 5 times and the other
+   31 pending ones passed 5 of 5. One draft already voided came out `neither` in 3 of 5: it asked
+   for the "largest" strike of the month, which its reports don't say.
 5. **Oracul** answers the claim `as_of` T0 from exactly the on-topic articles. Each article always
    carries a body: the archived text, or title + snippet. Without a body the Oracul would fetch
    today's page, which may hold updates written after T0. If it uses fewer than 3 articles, the

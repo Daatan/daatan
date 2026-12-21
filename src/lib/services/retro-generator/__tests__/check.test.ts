@@ -5,10 +5,13 @@ vi.mock('@/lib/logger', () => ({ createLogger: () => ({ info: vi.fn(), warn: vi.
 vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: vi.fn() } }))
 
 import { llmService } from '@/lib/llm'
-import { retroEventCheckSchema } from '@/lib/llm/schemas'
+import { retroEventCheckSchema, retroEventTruthSchema } from '@/lib/llm/schemas'
 import type { NewsBeforeArticle } from '@/lib/services/news-indexer'
 import { STAGES } from '@/lib/llm/registry'
-import { buildEventCheckPrompt, checkRetroEvent, CHECK_TIMEOUT_MS, validateEventCheck, type EventCheckInput, type NearForecast } from '../check'
+import {
+  buildEventCheckPrompt, buildEventTruthPrompt, checkEventTruth, checkRetroEvent, CHECK_TIMEOUT_MS, TRUTH_TIMEOUT_MS, validateEventCheck,
+  type EventCheckInput, type EventTruthInput, type NearForecast,
+} from '../check'
 
 const article = (url: string, title: string, snippet: string | null = 'snip', text: string | null = 'body'): NewsBeforeArticle => ({
   title, url, snippet, source: 'x.com', language: 'en', published_date: '2026-11-01',
@@ -139,6 +142,59 @@ describe('checkRetroEvent', () => {
       vi.mocked(llmService.generateContent).mockRejectedValueOnce(new Error('LLM call aborted by caller'))
       expect(await checkRetroEvent(input)).toEqual({ ok: false, reason: 'event_check_failed', detail: 'timeout after 35 s' })
       expect(timeout).toHaveBeenCalledWith(CHECK_TIMEOUT_MS)
+    } finally {
+      timeout.mockRestore()
+    }
+  })
+})
+
+describe('checkEventTruth', () => {
+  // The draft of daatan#2619: a question that is the opposite of its event.
+  const reversed: EventTruthInput = {
+    eventSummary: "Unity government talks between Netanyahu's Likud party and Eisenkot's Yashar party collapsed without an agreement.",
+    statement: 'Likud and Yashar will reach an agreement to form a unity government.',
+    reports: [
+      { url: 'https://a.com/1', source: 'al-monitor.com', publishedDate: '2026-11-29T18:00:00Z', claim: 'Talks with Likud ended without agreement', quote: null },
+      { url: 'https://b.com/2', source: null, publishedDate: null, claim: 'x'.repeat(500), quote: null },
+    ],
+  }
+  const says = (o: unknown) => vi.mocked(llmService.generateContent).mockResolvedValueOnce({ text: JSON.stringify(o) })
+  beforeEach(() => vi.clearAllMocks())
+
+  it('shows the event, its reports and the statement', async () => {
+    const p = await buildEventTruthPrompt(reversed)
+    expect(p).toContain(`<event>\n${reversed.eventSummary}\n</event>`)
+    expect(p).toContain('[1] 2026-11-29 · al-monitor.com — Talks with Likud ended without agreement\n[2]  · unknown outlet — ' + 'x'.repeat(400) + '\n</reports>')
+    expect(p).toContain(`<statement>\n${reversed.statement}\n</statement>`)
+    expect(p).not.toContain('{{')
+  })
+
+  it('asks its own stage at temperature 0, and never outlasts the event check beside it', async () => {
+    says({ reason: 'The talks collapsed.', answer: 'false' })
+    expect(await checkEventTruth(reversed)).toEqual({ ok: true, answer: 'false', reason: 'The talks collapsed.' })
+    expect(vi.mocked(llmService.generateContent).mock.calls[0][0]).toMatchObject({
+      stage: 'retro_event_truth', temperature: 0, schema: retroEventTruthSchema, googleTimeoutMs: STAGES.retro_event_truth.timeoutMs,
+    })
+    expect(TRUTH_TIMEOUT_MS).toBeLessThan(CHECK_TIMEOUT_MS)
+    expect(TRUTH_TIMEOUT_MS - STAGES.retro_event_truth.timeoutMs!).toBeGreaterThanOrEqual(10_000)
+  })
+
+  it('reads a JSON boolean from a fallback model', async () => {
+    says({ reason: 'r', answer: true })
+    expect(await checkEventTruth(reversed)).toMatchObject({ ok: true, answer: 'true' })
+  })
+
+  it('reports an unusable answer, an error and a timeout as a failed check, not as a verdict', async () => {
+    for (const o of [{ reason: 'r', answer: 'maybe' }, { reason: 'r' }, null]) {
+      says(o)
+      expect(await checkEventTruth(reversed)).toMatchObject({ ok: false, reason: 'truth_check_failed', detail: expect.stringContaining('unusable answer') })
+    }
+    vi.mocked(llmService.generateContent).mockRejectedValueOnce(new Error('quota'))
+    expect(await checkEventTruth(reversed)).toEqual({ ok: false, reason: 'truth_check_failed', detail: 'quota' })
+    const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValueOnce(AbortSignal.abort())
+    try {
+      vi.mocked(llmService.generateContent).mockRejectedValueOnce(new Error('LLM call aborted by caller'))
+      expect(await checkEventTruth(reversed)).toEqual({ ok: false, reason: 'truth_check_failed', detail: 'timeout after 25 s' })
     } finally {
       timeout.mockRestore()
     }
