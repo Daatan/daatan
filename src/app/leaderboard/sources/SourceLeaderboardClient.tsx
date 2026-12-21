@@ -10,6 +10,7 @@ import type {
   SourceLeaderboardView,
 } from '@/lib/services/sourceLeaderboard'
 import EmptyState from '@/components/ui/EmptyState'
+import { useTopicLabel } from '@/components/feed/useTopicLabel'
 import DeskBadge from '@/components/sources/DeskBadge'
 import {
   BODY, BoardTabs, ColumnHint, HEAD_CELL, HEAD_ROW, LEGEND_GRID, LegendCard, LowerIsBetter, RankBadge, TABLE_CARD,
@@ -50,6 +51,7 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
 }) {
   const t = useTranslations('sourceLeaderboard')
   const tl = useTranslations('leaderboard')
+  const topicLabel = useTopicLabel()
   const searchParams = useSearchParams()
   const view = parseView(searchParams.get('view'))
   // `sortBy=brierScore` is the pre-sortable-columns URL; keep old links working.
@@ -189,19 +191,27 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
         })}
       </div>
 
+      {/* Wrapped, not a sideways-scrolling row: hidden chips past the edge read as "no more
+          topics" (#2615). The page offers only topics with something to rank, so it stays short. */}
       {tags.length > 0 && (
-        <div className="flex items-center gap-2 mb-6 overflow-x-auto pb-1 scrollbar-hide">
-          <span className="text-xs text-gray-500 whitespace-nowrap shrink-0">{tl('filterByTopic')}:</span>
-          {[{ slug: null, name: tl('allTopics') }, ...tags].map(tg => (
-            <Link
-              key={tg.slug ?? 'all'}
-              rel="nofollow"
-              href={boardHref(view, sort, dir, tg.slug)}
-              className={`px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap shrink-0 ${pillClass((tag ?? null) === tg.slug)}`}
-            >
-              {tg.name}
-            </Link>
-          ))}
+        <div className="mb-6">
+          <p className="text-xs text-gray-500 mb-2">{tl('filterByTopic')}:</p>
+          <div role="group" aria-label={tl('filterByTopic')} className="flex flex-wrap gap-2">
+            {[{ slug: null, name: tl('allTopics') }, ...tags].map(tg => {
+              const active = (tag ?? null) === tg.slug
+              return (
+                <Link
+                  key={tg.slug ?? 'all'}
+                  rel="nofollow"
+                  href={boardHref(view, sort, dir, tg.slug)}
+                  aria-current={active ? 'true' : undefined}
+                  className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap ${pillClass(active)}`}
+                >
+                  {tg.slug ? topicLabel(tg.name) : tg.name}
+                </Link>
+              )
+            })}
+          </div>
         </div>
       )}
 
