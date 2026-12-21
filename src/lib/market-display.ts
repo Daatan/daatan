@@ -92,6 +92,17 @@ export function marketDeadlineDeltaDays(marketEndDate: DateLike, claimDeadline: 
   return (end - deadline) / MS_PER_DAY
 }
 
+/**
+ * For a market that is still OPEN: true when its end date is more than the tolerance
+ * behind us, so the date is a placeholder (an election day, say) and not when the market
+ * resolves (daatan#2522). The tolerance leaves room for a provider that settles a day or
+ * two after a real deadline; until then the price does answer the question by that date.
+ */
+export function isStaleMarketEndDate(marketEndDate: DateLike, nowMs: number = Date.now()): boolean {
+  const end = toMs(marketEndDate)
+  return end !== null && nowMs - end > MARKET_DEADLINE_TOLERANCE_DAYS * MS_PER_DAY
+}
+
 /** 'later' / 'earlier' when the market resolves more than the tolerance away from our deadline, else null. */
 export function marketDeadlineMismatch(marketEndDate: DateLike, claimDeadline: DateLike): 'later' | 'earlier' | null {
   const delta = marketDeadlineDeltaDays(marketEndDate, claimDeadline)
@@ -110,6 +121,8 @@ export function marketDeadlineMismatch(marketEndDate: DateLike, claimDeadline: D
  *   An earlier one is an UPPER bound.
  * - Same deadline (|delta| ≤ tolerance), unknown direction (NONE/null) or a
  *   missing date → 'two-sided' (the plain apples-to-apples comparison).
+ * - A stale end date (see isStaleMarketEndDate) → 'two-sided': it bounds nothing. Callers
+ *   pass open markets only.
  *
  * Inversion (externalMarketInverted) is applied to the probability before this,
  * which puts the market in the claim's own frame — no extra flip needed here.
@@ -118,7 +131,9 @@ export function marketDivergenceBound(
   claimDirection: string | null | undefined,
   claimDeadline: DateLike,
   marketEndDate: DateLike,
+  nowMs: number = Date.now(),
 ): 'upper' | 'lower' | 'two-sided' {
+  if (isStaleMarketEndDate(marketEndDate, nowMs)) return 'two-sided'
   const mismatch = marketDeadlineMismatch(marketEndDate, claimDeadline)
   if (mismatch === null) return 'two-sided'
   if (claimDirection === 'ARRIVAL') return mismatch === 'later' ? 'upper' : 'lower'

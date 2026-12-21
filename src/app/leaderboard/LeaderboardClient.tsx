@@ -251,12 +251,11 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
                     </td>
                   </tr>
                 )}
+                {/* A mouse shortcut only: the name is the link for keyboards and screen readers. A row
+                    that is itself a button may not contain one, and it stops being a table row. */}
                 <tr
                   onClick={() => router.push(profileHref(user))}
-                  onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); router.push(profileHref(user)) } }}
-                  role="button"
-                  tabIndex={0}
-                  className={`cursor-pointer hover:bg-white/5 focus:bg-white/5 focus:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 transition-colors ${index !== undefined && index < 3 && sortDir === 'best' ? 'bg-amber-400/5' : ''} ${lowSample ? 'opacity-70' : ''}`}
+                  className={`cursor-pointer hover:bg-white/5 focus-within:bg-white/5 transition-colors ${index !== undefined && index < 3 && sortDir === 'best' ? 'bg-amber-400/5' : ''}`}
                 >
                   <td className="px-1 sm:px-4 py-3 sm:py-4">
                     <div className="flex justify-center">

@@ -585,7 +585,7 @@ The forecast page's admin control "Close staking" / "Reopen staking" (daatan#253
 Delete a forecast (any status). `404` if not found.
 
 ### `DELETE /api/admin/forecasts/[id]/awaiting`
-Dismiss a forecast from the Awaiting Resolution queue (daatan#1659); sticky until the AI estimate actually moves (`dismissAwaitingResolution` in `src/lib/services/context.ts`). `409` if the forecast is not `ACTIVE` or not currently awaiting resolution.
+Dismiss a forecast from the Awaiting Resolution queue (daatan#1659); sticky until the AI estimate actually moves or the forecast settles (`dismissAwaitingResolution` in `src/lib/services/context.ts`). `409` if the forecast is not `ACTIVE` or not currently awaiting resolution.
 
 ### `DELETE /api/admin/forecasts/[id]/settled`
 Clear a false-positive settlement latch (`Prediction.settled`, which `recordEstimate` can only ever set true — see `docs/DATABASE.md` "Settlement latch"). `409` if the forecast is not settled. This is also the only way to release the published number, which a latched forecast holds at its pin (daatan#2558): the number stays where it is until the next evidence write or a re-publish.

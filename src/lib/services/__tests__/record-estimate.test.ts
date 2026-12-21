@@ -297,6 +297,39 @@ describe('Awaiting Resolution dismissal (daatan#1659)', () => {
       .toEqual({ awaitingAiResolution: true, keepDismissal: false })
   })
 
+  // daatan#2606: a backed pin that turns the latch on is news, even at the same number.
+  const pinAt3 = (over: Record<string, unknown>) => {
+    findUnique.mockResolvedValue({ confidence: 3, claimText: 'Claim', slug: 'claim', settled: false, ...over } as never)
+    return recordEstimate({
+      predictionId: 'pred-1', origin: 'news-indexer', probability: 3, settled: true,
+      oracleSnapshot: settledPool(3, 3) as never, meanEvidenceAgeDays: null,
+    })
+  }
+
+  it('a dismissal at 5 does not hide a forecast that settles at 3', async () => {
+    await pinAt3({
+      confidence: 5,
+      awaitingDismissedAt: new Date('2026-09-02T13:21:56.281Z'), awaitingDismissedConfidence: 5,
+    })
+    expect(updateData()).toMatchObject({
+      settled: true, awaitingAiResolution: true, awaitingDismissedAt: null, awaitingDismissedConfidence: null,
+    })
+  })
+
+  it('a cleared latch that comes back at the same number returns to the queue', async () => {
+    const cleared = new Date('2026-12-17T13:50:23.480Z')
+    await pinAt3({ settledClearedAt: cleared, awaitingDismissedAt: cleared, awaitingDismissedConfidence: 3 })
+    expect(updateData()).toMatchObject({
+      settled: true, awaitingAiResolution: true, awaitingDismissedAt: null, awaitingDismissedConfidence: null,
+    })
+  })
+
+  it('a dismissal made on a latched forecast survives the next pin', async () => {
+    await pinAt3({ settled: true, awaitingDismissedAt: new Date('2026-12-18T09:00:00Z'), awaitingDismissedConfidence: 3 })
+    expect(updateData()).toMatchObject({ settled: true, awaitingAiResolution: false })
+    expect(updateData()).not.toHaveProperty('awaitingDismissedAt')
+  })
+
   it('recordEstimate keeps a dismissed forecast out of the queue on a same-number requote', async () => {
     findUnique.mockResolvedValue({
       confidence: 95, claimText: 'Claim', slug: 'claim',

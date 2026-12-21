@@ -106,24 +106,35 @@ describe('marketDivergenceBound', () => {
   const deadline = '2026-12-09T00:00:00Z'
   const later = '2026-12-31T00:00:00Z'
   const earlier = '2026-11-20T00:00:00Z'
+  const now = Date.parse('2026-11-01T00:00:00Z')
 
   it('ARRIVAL: later market is an upper bound, earlier a lower bound', () => {
-    expect(marketDivergenceBound('ARRIVAL', deadline, later)).toBe('upper')
-    expect(marketDivergenceBound('ARRIVAL', deadline, earlier)).toBe('lower')
+    expect(marketDivergenceBound('ARRIVAL', deadline, later, now)).toBe('upper')
+    expect(marketDivergenceBound('ARRIVAL', deadline, earlier, now)).toBe('lower')
   })
 
   it('SURVIVAL mirrors it: later market is a lower bound, earlier an upper bound', () => {
-    expect(marketDivergenceBound('SURVIVAL', deadline, later)).toBe('lower')
-    expect(marketDivergenceBound('SURVIVAL', deadline, earlier)).toBe('upper')
+    expect(marketDivergenceBound('SURVIVAL', deadline, later, now)).toBe('lower')
+    expect(marketDivergenceBound('SURVIVAL', deadline, earlier, now)).toBe('upper')
   })
 
   it('falls back to two-sided for same deadline, unknown direction or missing dates', () => {
-    expect(marketDivergenceBound('ARRIVAL', deadline, '2026-12-11T00:00:00Z')).toBe('two-sided')
-    expect(marketDivergenceBound('NONE', deadline, later)).toBe('two-sided')
-    expect(marketDivergenceBound(null, deadline, later)).toBe('two-sided')
-    expect(marketDivergenceBound(undefined, deadline, later)).toBe('two-sided')
-    expect(marketDivergenceBound('ARRIVAL', null, later)).toBe('two-sided')
-    expect(marketDivergenceBound('ARRIVAL', deadline, null)).toBe('two-sided')
+    expect(marketDivergenceBound('ARRIVAL', deadline, '2026-12-11T00:00:00Z', now)).toBe('two-sided')
+    expect(marketDivergenceBound('NONE', deadline, later, now)).toBe('two-sided')
+    expect(marketDivergenceBound(null, deadline, later, now)).toBe('two-sided')
+    expect(marketDivergenceBound(undefined, deadline, later, now)).toBe('two-sided')
+    expect(marketDivergenceBound('ARRIVAL', null, later, now)).toBe('two-sided')
+    expect(marketDivergenceBound('ARRIVAL', deadline, null, now)).toBe('two-sided')
+  })
+
+  it('daatan#2522: a long-past end date on an open market bounds nothing', () => {
+    const claim = '2026-12-31T00:00:00Z'
+    const electionDay = '2026-10-28T00:00:00Z'
+    const at = (iso: string) => marketDivergenceBound('ARRIVAL', claim, electionDay, Date.parse(iso))
+    expect(at('2026-10-27T00:00:00Z')).toBe('lower')
+    // Within the tolerance the provider may still be settling a real deadline.
+    expect(at('2026-10-30T00:00:00Z')).toBe('lower')
+    expect(at('2026-12-10T00:00:00Z')).toBe('two-sided')
   })
 })
 
