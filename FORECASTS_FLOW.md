@@ -206,7 +206,7 @@ Prediction {
 
 ### Feed Filtering
 The feed (`src/components/feed/ForecastFeed.tsx`, one component on `/`, `/forecasts` and their locale paths, #2418) supports status filters, tag filters and sorting, all persisted in URL query params:
-1. **Status** — Open, Closing Soon, Awaiting Resolution, Resolved, All, plus Needs Review (bot-forecast approval queue; admins/approvers only, not on self-host)
+1. **Status** — Open, Closing Soon, Awaiting Resolution, Resolved, All. Beside them, admins and approvers (not on self-host) see "Needs Review", a link to `/admin/approvals` rather than a filter: drafts awaiting approval are private, so the public feed can't list them (#2610)
 2. **Tags** — multi-select topic chips (e.g. `?tags=AI,Crypto`), always visible on both feeds, `/` and `/forecasts`, through the shared `TopicFilter` (`src/components/feed/`, #2330)
    - Tags filter uses OR logic: predictions matching *any* selected tag are shown
    - Order (`orderTopics` in `src/lib/topics.ts`): the picked topics first, then the rest by open forecasts, most first; a topic with no open forecasts is hidden unless picked
