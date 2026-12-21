@@ -14,7 +14,7 @@ name: Retro Simulations
 # Daily on production in apply mode (Mark, 2026-11-22, daatan#2217). A manual dispatch is still
 # dry-run by default. Draft creation notifies no one, so an apply run on production posts one
 # line to the quiet Telegram channel when it creates drafts, a simulate call errors, or a
-# dependency skip (embed_failed, search_failed, event_check_failed/incomplete) says something
+# dependency skip (embed_failed, search_failed, event_check_failed/incomplete, truth_check_failed) says something
 # upstream is down. A failed scheduled run posts too. Nothing is remembered between runs: an event skipped today is judged
 # again tomorrow, and drafted events (rejected ones too) are skipped as `duplicate_retro` /
 # `already_forecast`. Auth is the x-cron-secret (BOT_RUNNER_SECRET) header.
@@ -128,8 +128,8 @@ jobs:
               >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || echo "| $((i + 1)) | error | | | | unparseable response |" >> "$GITHUB_STEP_SUMMARY"
             STATUS=$(echo "$OUT" | jq -r '.status // "error"' 2>/dev/null) || STATUS=error
             REASON=$(echo "$OUT" | jq -r '.reason // ""' 2>/dev/null) || REASON=""
-            if [ "$STATUS" = "skipped" ] && [[ "$REASON" =~ ^(embed_failed|search_failed|event_check_failed|event_check_incomplete)$ ]]; then
-              # A broken dependency (embeddings, /search/before, the event check) skips rather
+            if [ "$STATUS" = "skipped" ] && [[ "$REASON" =~ ^(embed_failed|search_failed|event_check_failed|event_check_incomplete|truth_check_failed)$ ]]; then
+              # A broken dependency (embeddings, /search/before, the event checks) skips rather
               # than errors; under a cron nobody reads the table, so these go to the ping too.
               INFRA+="${INFRA:+, }$REASON"
             fi

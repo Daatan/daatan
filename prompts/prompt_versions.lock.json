@@ -217,6 +217,14 @@
       "schema_hash": "fefcc8bf78590089",
       "schema_chars": 1201
     },
+    "retro-event-truth": {
+      "version": "v1",
+      "hash": "4632901fb78203eb",
+      "chars": 681,
+      "schema": "retroEventTruthSchema",
+      "schema_hash": "660d6b98348d61bc",
+      "schema_chars": 342
+    },
     "rules-direction": {
       "version": "v1",
       "hash": "94d8dc376619addb",

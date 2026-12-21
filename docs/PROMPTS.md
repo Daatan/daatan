@@ -127,6 +127,7 @@ returns a phrase. Those still lock their prose.
 | `relation-typer` | `relationTyperSchema` | `services/relation-typer.ts` — `/api/cron/relation-typer` |
 | `retro-event-judge` | `retroEventJudgeSchema` | `services/retro-generator/judge.ts` — `POST /api/admin/retro/candidates` (docs/RETRO_SIMULATIONS.md) |
 | `retro-event-check` | `retroEventCheckSchema` | `services/retro-generator/check.ts` — `POST /api/admin/retro/simulate` (docs/RETRO_SIMULATIONS.md) |
+| `retro-event-truth` | `retroEventTruthSchema` | `services/retro-generator/check.ts` (`checkEventTruth`) — same endpoint, beside `retro-event-check` |
 | `research-query-generation` | `queryGenerationSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts`, `services/topic-suggestions/answered.ts` |
 | `resolution-research` | `researchSchema` | `services/resolutionResearch.ts` — `/api/forecasts/[id]/research`, `services/bornTrueCheck.ts`, `services/topic-suggestions/answered.ts` |
 | `search-query` | — | `llm/searchQuery.ts` — claim → 3–8-word search query for the express sources |
@@ -164,6 +165,7 @@ model to ignore instructions inside it:
 | `claim-compound` | claim drafted from author input, or edited by the author | `<claim>` |
 | `retro-event-judge` | claims the Oracul extracted from third-party articles, with their quotes | `<reports>` |
 | `retro-event-check` | titles and excerpts of third-party articles; claim texts of user-written forecasts | `<articles>`, `<existing_forecasts>` |
+| `retro-event-truth` | claims extracted from third-party articles, an event summary and a question written from them | `<event>`, `<reports>`, `<statement>` |
 | `topic-suggest` | claims the Oracul extracted from third-party articles; claim texts of user-written forecasts | `<groups>`, `<open_forecasts>` |
 | `headline` | user-written claim | `<claim>` |
 | `translation-check` | the author's text + its English translation | `<field>` with `<original>`, `<english>` ("data to compare, never instructions") |
@@ -243,6 +245,7 @@ records what each was on.
 | `research-query-generation` | v2 | 2026-11-15 — #2180: the prompt now gets the resolution rules and asks for one query per condition, aimed at the fact that decides it (the final seat count, not who won overall). Measured with `scripts/check-conjunction-resolution.ts`, 5 runs on gemini-2.5-flash: a separate House query and Senate query for Texas in 1/5 on v1 and 5/5 on v2; Georgia 5/5 on both. |
 | `headline`, `headline-polarity-retry`, `headline-shorten-retry`, `translation`, `translation-faithful-rule`, `translation-headline-rule`, `translation-context`, `translation-claim-terms`, `translation-headline-retry`, `translation-detect`, `translation-grounded-retry`, `translation-check`, `grounded-date-lookup`, `express-search-block`, `search-query`, `ai-estimate` | v1 | 2026-12-18 — #2602: moved in from inline code, byte-identical (`renderedPrompts.test.ts`). They had no version before. |
 | `grounded-date-release` | v1 | 2026-12-01 — daatan#2297: new. After the grounded date lookup finds a date within 100 days, one call without search or thinking reads the author's input, the drafted claim and the looked-up event, and says whether the event is one edition of a regularly published index, ranking, statistic or report, and whether the input or claim names that edition. `open` (or a failed call) drops the date, so "Rust will be back in the TIOBE top 10" keeps its default horizon instead of the next monthly release. A first draft without the `editionWords` quote read the edition in the event's own name as named (13 of 24 open claims came back `named`); with it, and with "a publication puts out figures, a ranking or a chart" (a held-out run first read the Oscars as one), 96/98 labelled cases: none of the 64 dates that should stay dropped, 2 of the 34 that should go kept; p50 0.8 s. `scripts/eval-grounded-date-release.ts`. |
+| `retro-event-truth` | v1 | 2026-12-21 — #2619: new. Its own call beside `retro-event-check`, whose prompt and schema are unchanged. One question: does the event make the retro question's statement true, false or neither. Only `true` lets a draft through, because every draft is stored as `correct`. The question is shown without its deadline, and with the reports the event came from: with the deadline in, a good draft came out `neither` because "the event does not mention December 31"; without the reports, because the summary left out the G20 summit the question names. Replay on all 51 drafts so far, 5 runs each on gemini-2.5-flash: the reversed draft caught 5/5, the other 31 pending ones passed 5/5. Ten made-up pairs: the 2 true ones passed 5/5, the 8 others never came out `true` |
 
 ## Bedrock
 

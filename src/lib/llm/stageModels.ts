@@ -35,6 +35,7 @@ export const LLM_STAGES = [
   'claim_compound',
   'retro_event_judge',
   'retro_event_check',
+  'retro_event_truth',
   'topic_suggest',
 ] as const
 

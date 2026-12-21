@@ -592,6 +592,33 @@
       ]
     }
   },
+  "retroEventTruthSchema": {
+    "sha256": "660d6b98348d61bc",
+    "schema": {
+      "description": "Whether an event that already happened makes a forecast question's statement true",
+      "type": "object",
+      "properties": {
+        "reason": {
+          "type": "string",
+          "description": "One short sentence."
+        },
+        "answer": {
+          "type": "string",
+          "format": "enum",
+          "enum": [
+            "true",
+            "false",
+            "neither"
+          ],
+          "description": "true, false, or neither."
+        }
+      },
+      "required": [
+        "reason",
+        "answer"
+      ]
+    }
+  },
   "rulesDirectionSchema": {
     "sha256": "69f218a19e93fc3a",
     "schema": {

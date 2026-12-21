@@ -2,10 +2,11 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { getPromptTemplate, fillPrompt } from '@/lib/llm/bedrock-prompts'
 import { llmService } from '@/lib/llm'
-import { retroEventCheckSchema } from '@/lib/llm/schemas'
+import { retroEventCheckSchema, retroEventTruthSchema } from '@/lib/llm/schemas'
 import { forStage } from '@/lib/llm/stageModels'
 import { createLogger } from '@/lib/logger'
 import type { NewsBeforeArticle } from '@/lib/services/news-indexer'
+import type { PoolReport } from './types'
 
 const log = createLogger('retro-event-check')
 
@@ -140,5 +141,59 @@ export async function checkRetroEvent(input: EventCheckInput): Promise<EventChec
     log.warn({ err }, 'retro event check failed')
     const detail = signal.aborted ? `timeout after ${CHECK_TIMEOUT_MS / 1000} s` : String((err as Error)?.message ?? err).slice(0, 200)
     return { ok: false, reason: 'event_check_failed', detail }
+  }
+}
+
+/** Below {@link CHECK_TIMEOUT_MS}, so running beside the event check adds no time to the call. */
+export const TRUTH_TIMEOUT_MS = 25_000
+
+export interface EventTruthInput {
+  eventSummary: string
+  /** The question without its deadline: the timeline puts every event before it. */
+  statement: string
+  /** What the judge wrote the question from. The summary alone can miss a detail the question names. */
+  reports: PoolReport[]
+}
+
+export type EventTruth =
+  | { ok: true; answer: 'true' | 'false' | 'neither'; reason: string }
+  | { ok: false; reason: 'truth_check_failed'; detail: string }
+
+export async function buildEventTruthPrompt(input: EventTruthInput): Promise<string> {
+  return fillPrompt(await getPromptTemplate('retro-event-truth'), {
+    eventSummary: input.eventSummary,
+    reports: input.reports
+      .map((r, i) => `[${i + 1}] ${(r.publishedDate ?? '').slice(0, 10)} · ${r.source ?? 'unknown outlet'} — ${r.claim.slice(0, MAX_EXCERPT_CHARS)}`)
+      .join('\n'),
+    claim: input.statement,
+  })
+}
+
+/**
+ * Does the event make the question true (daatan#2619)? A retro draft is stored as `correct`
+ * because the judge is told to write a question the event makes true, and now and then it writes
+ * the opposite one ("talks collapsed" → "will reach an agreement"). Only an explicit "true"
+ * lets a draft through; an unusable answer is a failure of the check, not a verdict.
+ */
+export async function checkEventTruth(input: EventTruthInput): Promise<EventTruth> {
+  const signal = AbortSignal.timeout(TRUTH_TIMEOUT_MS)
+  try {
+    const result = await llmService.generateContent({
+      ...forStage('retro_event_truth'),
+      prompt: await buildEventTruthPrompt(input),
+      schema: retroEventTruthSchema,
+      signal,
+    })
+    const raw = JSON.parse(result.text) as { answer?: unknown; reason?: unknown } | null
+    // A fallback model without schema mode may answer with a JSON boolean.
+    const answer = String(raw?.answer).toLowerCase()
+    if (answer !== 'true' && answer !== 'false' && answer !== 'neither') {
+      return { ok: false, reason: 'truth_check_failed', detail: `unusable answer: ${result.text.slice(0, 200)}` }
+    }
+    return { ok: true, answer, reason: String(raw?.reason ?? '').trim() }
+  } catch (err) {
+    log.warn({ err }, 'retro event truth check failed')
+    const detail = signal.aborted ? `timeout after ${TRUTH_TIMEOUT_MS / 1000} s` : String((err as Error)?.message ?? err).slice(0, 200)
+    return { ok: false, reason: 'truth_check_failed', detail }
   }
 }
