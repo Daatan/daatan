@@ -89,6 +89,7 @@ const poolResult = (o: {
   settled?: boolean
   insufficientData?: boolean
   suppression?: string | null
+  usableArticles?: { settled: boolean | null; addedAt: Date }[]
 }): PoolRecompute => ({
   mean: o.p / 50 - 1,
   std: 0.2,
@@ -102,7 +103,7 @@ const poolResult = (o: {
   usableSize: 12,
   excludedCount: 0,
   incompleteCount: 0,
-  usableArticles: [],
+  usableArticles: (o.usableArticles ?? []) as never,
   evidenceMass: 3,
   nEff: 8,
   ageAdjustedMass: 5,
@@ -147,6 +148,7 @@ const row = (overrides: Partial<Record<string, unknown>> = {}) => ({
   deadlinePassedAlertAt: null,
   teffProvisionalAlertAt: null,
   divergenceAlertAt: null,
+  agedPinAlertAt: null,
   ...overrides,
 })
 
@@ -381,6 +383,47 @@ describe('runRequote', () => {
 
     expect(summary.examined).toBe(1)
     expect(summary.settlementConflicts).toEqual([])
+  })
+
+  describe('settled votes too old or too weak to pin (daatan#2596)', () => {
+    const LISTED = new Date('2026-05-20T06:00:00.000Z')
+    const before = new Date('2026-05-10T00:00:00.000Z')
+    const after = new Date('2026-05-25T00:00:00.000Z')
+    const run = async (agedPinAlertAt: Date | null, votes: { settled: boolean | null; addedAt: Date }[], dryRun = false) => {
+      if (!dryRun) findMany.mockResolvedValueOnce([]) // self-heal pass
+      findMany.mockResolvedValueOnce([row({ agedPinAlertAt })] as never)
+      // Same number as published, so nothing moves: the list alone must arm the summary.
+      recompute.mockResolvedValue(
+        poolResult({ p: 65, ageDays: 0, ciLow: 55, ciHigh: 75, suppression: 'settlement_quality_floor', usableArticles: votes }),
+      )
+      return runRequote({ archetypes: ['diffuse'], now: NOW, dryRun })
+    }
+    const listed = [{ id: 'pred-1', slug: 'pred-1-slug', claimText: 'X will happen by end of June' }]
+    const stamp = { where: { id: { in: ['pred-1'] } }, data: { agedPinAlertAt: NOW } }
+
+    it('lists the forecast in the summary and remembers it', async () => {
+      expect((await run(null, [{ settled: true, addedAt: before }])).agedPins).toEqual(listed)
+      expect(summaryAlert).toHaveBeenCalledWith(expect.objectContaining({ agedPins: listed }))
+      expect(updateMany).toHaveBeenCalledWith(stamp)
+    })
+
+    it('stays quiet on the same votes, and on a new article that settles nothing', async () => {
+      const summary = await run(LISTED, [{ settled: true, addedAt: before }, { settled: null, addedAt: after }])
+      expect(summary.agedPins).toEqual([])
+      expect(summaryAlert).not.toHaveBeenCalled()
+      expect(updateMany).not.toHaveBeenCalledWith(stamp)
+    })
+
+    it('lists it again when a settled vote was added since', async () => {
+      expect((await run(LISTED, [{ settled: true, addedAt: before }, { settled: true, addedAt: after }])).agedPins).toEqual(listed)
+      expect(updateMany).toHaveBeenCalledWith(stamp)
+    })
+
+    it('a dry run reports it and remembers nothing', async () => {
+      expect((await run(null, [{ settled: true, addedAt: before }], true)).agedPins).toEqual(listed)
+      expect(summaryAlert).not.toHaveBeenCalled()
+      expect(updateMany).not.toHaveBeenCalled()
+    })
   })
 
   it('dryRun computes but writes nothing and sends no alerts', async () => {

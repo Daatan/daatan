@@ -191,7 +191,8 @@ The central table (`Prediction`). Field groups:
   `unlatchedPinAlertAt` (daatan#1498: the latest evidence snapshot asserts
   settlement while `settled` is false) use the `marketDivergenceAlertAt` idiom
   instead: set when the condition first holds, cleared once it stops, so a
-  recurrence pages again.
+  recurrence pages again. `agedPinAlertAt` (daatan#2596: settled votes too old or
+  too weak to pin) is never cleared: a settled vote added after it re-arms it.
 - **External market link**: `externalMarketId` (+ `LinkedAt`, `LinkMethod`
   'manual' | 'ai-confirmed' | 'imported', and `externalMarketInverted` when the
   market asks the opposite question — UI plots `100 − price`).

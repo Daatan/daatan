@@ -7,7 +7,7 @@ import {
   getLatestPoolNumber,
   latestEvidenceAssertsSettlement,
 } from '@/lib/services/context'
-import { recomputeFromPool } from '@/lib/services/evidence-pool'
+import { recomputeFromPool, type PoolRecompute } from '@/lib/services/evidence-pool'
 import {
   GLIDE_ENGINE_VERSION,
   glideMeta,
@@ -130,6 +130,10 @@ export interface RequoteSummary {
    *  (retro#1223). One wrong vote is enough, and nothing clears it without a person: the
    *  daily summary lists them so someone looks at the minority vote. */
   settlementConflicts: { id: string; slug: string | null; claimText: string }[]
+  /** Candidates with settled votes that are too old or too weak to pin (daatan#2596), so the
+   *  clock keeps moving the number. Each is listed once, and again when a new settled vote
+   *  arrives. */
+  agedPins: { id: string; slug: string | null; claimText: string }[]
   deltas: number[]
   /** Dry run only: what each candidate would publish, beside what it shows now. */
   preview: { id: string; slug: string | null; from: number | null; to: number; pool: number; c: number }[]
@@ -159,6 +163,7 @@ function emptySummary(): RequoteSummary {
     latchedRequeued: 0,
     errors: 0,
     settlementConflicts: [],
+    agedPins: [],
     deltas: [],
     preview: [],
   }
@@ -182,6 +187,7 @@ interface RequoteCandidate {
   deadlinePassedAlertAt: Date | null
   teffProvisionalAlertAt: Date | null
   divergenceAlertAt: Date | null
+  agedPinAlertAt: Date | null
 }
 
 /** claimArchetype is added per-call from the allowlist (see runRequote) — v1
@@ -219,10 +225,20 @@ function dueForAlert(alertAt: Date | null, deadline: Date): boolean {
   return alertAt === null || alertAt.getTime() < deadline.getTime()
 }
 
-/** Why a candidate's published number was left alone this run. */
 /** retro's suppression reason for a pin blocked by valid settled votes in both directions. */
 const SETTLEMENT_CONFLICT_REASON = 'settlement_conflict'
+/** retro's suppression reason for settled votes whose combined weight, recency included, is
+ *  below what a pin needs. */
+const SETTLEMENT_FLOOR_REASON = 'settlement_quality_floor'
 
+/** Never listed, or a settled vote was added since. A daily repeat of the same votes would
+ *  only teach people to skip the line. */
+function agedPinIsNews(c: RequoteCandidate, pool: PoolRecompute): boolean {
+  const last = c.agedPinAlertAt
+  return last === null || pool.usableArticles.some((a) => a.settled === true && a.addedAt.getTime() > last.getTime())
+}
+
+/** Why a candidate's published number was left alone this run. */
 type RequoteSkip = 'no-pool' | 'pool-unavailable' | 'no-evidence-age' | 'past-horizon' | 'unlatched-pin'
 
 interface RequoteQuote {
@@ -246,7 +262,7 @@ interface RequoteQuote {
 async function quoteCandidate(
   c: RequoteCandidate,
   now: Date,
-  conflicts: RequoteSummary['settlementConflicts'],
+  summary: Pick<RequoteSummary, 'settlementConflicts' | 'agedPins'>,
 ): Promise<RequoteQuote | RequoteSkip> {
   const direction = c.claimDirection as 'ARRIVAL' | 'SURVIVAL'
   const pool = await recomputeFromPool(
@@ -263,7 +279,10 @@ async function quoteCandidate(
   if (pool.insufficientData) return 'no-pool'
   // Noted before any skip below: a blocked pin matters whether or not today's number moves.
   if (pool.settlementSuppressionReason === SETTLEMENT_CONFLICT_REASON) {
-    conflicts.push({ id: c.id, slug: c.slug, claimText: c.claimText })
+    summary.settlementConflicts.push({ id: c.id, slug: c.slug, claimText: c.claimText })
+  }
+  if (pool.settlementSuppressionReason === SETTLEMENT_FLOOR_REASON && agedPinIsNews(c, pool)) {
+    summary.agedPins.push({ id: c.id, slug: c.slug, claimText: c.claimText })
   }
   if (pool.settled) {
     log.warn(
@@ -321,7 +340,7 @@ async function processCandidate(c: RequoteCandidate, now: Date, summary: Requote
     summary.deadlineAlerts++
   }
 
-  const quote = await quoteCandidate(c, now, summary.settlementConflicts)
+  const quote = await quoteCandidate(c, now, summary)
   if (typeof quote === 'string') {
     countSkip(quote, summary)
     return
@@ -725,6 +744,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       deadlinePassedAlertAt: true,
       teffProvisionalAlertAt: true,
       divergenceAlertAt: true,
+      agedPinAlertAt: true,
     },
   })
 
@@ -748,7 +768,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       try {
         if (opts.dryRun) {
           // Preview only: run the math, skip every write/alert side effect.
-          const quote = await quoteCandidate(c, now, summary.settlementConflicts)
+          const quote = await quoteCandidate(c, now, summary)
           if (typeof quote === 'string') {
             countSkip(quote, summary)
             continue
@@ -801,6 +821,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       latchedRequeued: summary.latchedRequeued,
       errors: summary.errors,
       settlementConflicts: summary.settlementConflicts.length,
+      agedPins: summary.agedPins.length,
       deltaP50: median(summary.deltas),
       deltaMax: summary.deltas.length ? Math.max(...summary.deltas) : 0,
     },
@@ -813,7 +834,8 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
   // run could not price: their numbers stand, and a quiet day must not hide that.
   const notPriced = summary.skippedPoolUnavailable + summary.deferred + summary.errors
   const conflicts = summary.settlementConflicts.length
-  if (!opts.dryRun && (moved > 0 || summary.skippedUnlatchedPin > 0 || notPriced > 0 || conflicts > 0)) {
+  const agedPins = summary.agedPins.length
+  if (!opts.dryRun && (moved > 0 || summary.skippedUnlatchedPin > 0 || notPriced > 0 || conflicts > 0 || agedPins > 0)) {
     notifyRequoteSummary({
       glided: summary.glided,
       pinned: summary.pinned,
@@ -824,7 +846,14 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       deferred: summary.deferred,
       errors: summary.errors,
       settlementConflicts: summary.settlementConflicts,
+      agedPins: summary.agedPins,
     })
+    if (agedPins > 0) {
+      await prisma.prediction.updateMany({
+        where: { id: { in: summary.agedPins.map((p) => p.id) } },
+        data: { agedPinAlertAt: now },
+      })
+    }
   }
 
   return summary
