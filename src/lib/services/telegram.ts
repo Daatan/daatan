@@ -125,17 +125,57 @@ async function sendChannelNotification(
 
 const errorCooldowns = new Map<string, number>()
 const ERROR_COOLDOWN_MS = 5 * 60 * 1000 // 5 minutes — avoid flooding the channel
+// The map only ever needs the keys alerted on in the last window; this bounds it anyway.
+const MAX_COOLDOWN_KEYS = 1000
+// Alerts an anonymous caller can trigger (a 404, a refused request) are capped per kind, whatever
+// the path: anyone can make up new paths faster than a per-path cooldown runs out.
+const ALERTS_PER_KIND_PER_WINDOW = 5
+const recentAlertsByKind = new Map<string, number[]>()
 
-function canNotify(key: string): boolean {
+/** `/api/forecasts/cmx94vwl502a001jz5v9p633x?x=1` → `/api/forecasts/:id`: segments that carry a
+ *  digit or are 20+ characters long (ids, tokens) collapse, and the query string is dropped.
+ *  Used for cooldown keys only; the alert itself still shows the real path. */
+export function alertRouteKey(pathname: string): string {
+  return pathname
+    .split('?')[0]
+    .split('/')
+    .map((segment) => (/\d/.test(segment) || segment.length >= 20 ? ':id' : segment))
+    .join('/')
+}
+
+function canNotify(key: string, kind?: string): boolean {
+  const now = Date.now()
   const last = errorCooldowns.get(key)
-  if (last && Date.now() - last < ERROR_COOLDOWN_MS) return false
-  errorCooldowns.set(key, Date.now())
+  if (last && now - last < ERROR_COOLDOWN_MS) return false
+
+  if (kind) {
+    const recent = (recentAlertsByKind.get(kind) ?? []).filter((t) => now - t < ERROR_COOLDOWN_MS)
+    if (recent.length >= ALERTS_PER_KIND_PER_WINDOW) {
+      recentAlertsByKind.set(kind, recent)
+      return false
+    }
+    recent.push(now)
+    recentAlertsByKind.set(kind, recent)
+  }
+
+  if (errorCooldowns.size >= MAX_COOLDOWN_KEYS) {
+    for (const [k, t] of errorCooldowns) {
+      if (now - t >= ERROR_COOLDOWN_MS) errorCooldowns.delete(k)
+    }
+    // Still full of live keys: drop the oldest. Insertion order is the Map's iteration order.
+    for (const k of errorCooldowns.keys()) {
+      if (errorCooldowns.size < MAX_COOLDOWN_KEYS) break
+      errorCooldowns.delete(k)
+    }
+  }
+  errorCooldowns.delete(key) // re-insert, so the iteration order stays oldest first
+  errorCooldowns.set(key, now)
   return true
 }
 
 export function notifyServerError(route: string, error: Error): void {
   if (isDevEnv()) return
-  const key = `server-error:${route}:${error.constructor.name}`
+  const key = `server-error:${alertRouteKey(route)}:${error.constructor.name}`
   if (!canNotify(key)) return
 
   const msg = [
@@ -619,8 +659,8 @@ export function notifySecurityError(
 ): void {
   if (isDevEnv()) return
   // Avoid flooding the channel with common security probes
-  const key = `security-error:${pathname}:${status}`
-  if (!canNotify(key)) return
+  const key = `security-error:${alertRouteKey(pathname)}:${status}`
+  if (!canNotify(key, 'security-error')) return
 
   const msg = [
     `🛡️ <b>Security Event</b>`,
@@ -657,8 +697,8 @@ export function notifyStuckUser(info: {
 
 export function notifyResourceNotFound(pathname: string, details?: string): void {
   if (isDevEnv()) return
-  const key = `404:${pathname}`
-  if (!canNotify(key)) return
+  const key = `404:${alertRouteKey(pathname)}`
+  if (!canNotify(key, '404')) return
 
   const msg = [
     `🔗 <b>Dead Link / Not Found</b>`,

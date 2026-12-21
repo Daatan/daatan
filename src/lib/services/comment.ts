@@ -63,7 +63,7 @@ export interface CreateCommentInput {
 export async function findCommentParent(parentId: string) {
   return prisma.comment.findUnique({
     where: { id: parentId },
-    select: { id: true, authorId: true, deletedAt: true },
+    select: { id: true, authorId: true, deletedAt: true, predictionId: true },
   })
 }
 

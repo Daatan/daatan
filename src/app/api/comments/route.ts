@@ -60,10 +60,14 @@ export const POST = withAuth(async (request, user) => {
     return apiError('Prediction not found', 404)
   }
 
-  let parentComment: { id: string; authorId: string; deletedAt: Date | null } | null = null
+  let parentComment: { id: string; authorId: string; deletedAt: Date | null; predictionId: string | null } | null = null
   if (data.parentId) {
     parentComment = await findCommentParent(data.parentId)
-    if (!parentComment || parentComment.deletedAt) return apiError('Parent comment not found', 404)
+    // A parent on another forecast is answered like a missing one: the reply would otherwise
+    // hang a thread across two forecasts, one of which the caller may not be able to view.
+    if (!parentComment || parentComment.deletedAt || parentComment.predictionId !== data.predictionId) {
+      return apiError('Parent comment not found', 404)
+    }
   }
 
   const moderationResult = await checkContent(data.text, 'comment')

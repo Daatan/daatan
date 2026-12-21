@@ -4,6 +4,7 @@ import { DAATAN_USERNAME } from '@/lib/daatan-account'
 import { ensureTagRatingsSeeded } from '@/lib/services/tag-ratings'
 import { SCORING_SYSTEMS, type SortBy, type ScoringContext } from '@/lib/services/scoring-systems'
 import { ORACUL_SOURCE } from '@/lib/services/ai-source'
+import { publishedForecastWhere } from '@/lib/forecast-visibility'
 
 export type { SortBy }
 
@@ -18,6 +19,13 @@ const forecasterWhere: Prisma.UserWhereInput = {
   isPublic: true,
   OR: [{ username: null }, { username: { not: DAATAN_USERNAME } }],
 }
+
+// The public boards show how many forecasts and stakes a user has. Count only those on forecasts
+// any visitor may open, so a draft, pending or unlisted forecast doesn't show up as a number.
+const visibleActivityCounts = {
+  predictions: { where: publishedForecastWhere() },
+  commitments: { where: { prediction: publishedForecastWhere() } },
+} satisfies Prisma.UserCountOutputTypeSelect
 
 export const getLeaderboard = async (limit: number, sortBy: SortBy, tagSlug?: string) => {
   // Resolve tag slug → id and seed per-tag ratings lazily if not yet populated
@@ -41,7 +49,7 @@ export const getLeaderboard = async (limit: number, sortBy: SortBy, tagSlug?: st
       eloRating: true,
       totalPredictions: true,
       correctPredictions: true,
-      _count: { select: { predictions: true, commitments: true } },
+      _count: { select: visibleActivityCounts },
     },
   })
 
@@ -282,7 +290,7 @@ export const getTopReputation = async (limit: number) => {
       username: true,
       image: true,
       rs: true,
-      _count: { select: { predictions: true, commitments: true } },
+      _count: { select: visibleActivityCounts },
     },
     orderBy: { rs: 'desc' },
     take: limit,

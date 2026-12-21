@@ -312,6 +312,53 @@ describe('Comments API', () => {
     })
   })
 
+  describe('POST /api/comments — reply parent', () => {
+    const forecastId = 'cm7g45u1l0001y999z999z99x'
+    const reply = () =>
+      createComment(
+        new NextRequest('http://localhost/api/comments', {
+          method: 'POST',
+          body: JSON.stringify({ text: 'A reply', predictionId: forecastId, parentId: 'parent-1' }),
+        }),
+        { params: Promise.resolve({}) } as any,
+      )
+
+    beforeEach(async () => {
+      resetRateLimitStore()
+      const { prisma } = await import('@/lib/prisma')
+      mockAuth.mockResolvedValue({ user: { id: 'user1', role: 'USER' } })
+      vi.mocked(prisma.prediction.findUnique).mockResolvedValue({
+        id: forecastId, claimText: 'Test', authorId: 'author-1', slug: 's', isPublic: true, status: 'ACTIVE',
+      } as any)
+      vi.mocked(prisma.comment.create).mockResolvedValue({
+        id: 'comment2', text: 'A reply', author: { id: 'user1', name: 'U', username: 'u', image: null, rs: 100 },
+        reactions: [], _count: { replies: 0 },
+      } as any)
+    })
+
+    it('accepts a reply to a comment on the same forecast', async () => {
+      const { prisma } = await import('@/lib/prisma')
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue({ id: 'parent-1', authorId: 'a', deletedAt: null, predictionId: forecastId } as any)
+      const res = await reply()
+      expect(res.status).toBe(201)
+    })
+
+    it.each([
+      ['on another forecast', { predictionId: 'cm7g45u1l0001y999z999z99y' }],
+      ['on no forecast', { predictionId: null }],
+    ])('is a 404 for a parent %s, the same as a missing parent', async (_label, parent) => {
+      const { prisma } = await import('@/lib/prisma')
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue(null)
+      const missing = await reply()
+      vi.mocked(prisma.comment.findUnique).mockResolvedValue({ id: 'parent-1', authorId: 'a', deletedAt: null, ...parent } as any)
+      const res = await reply()
+
+      expect(res.status).toBe(404)
+      expect(await res.json()).toEqual(await missing.json())
+      expect(prisma.comment.create).not.toHaveBeenCalled()
+    })
+  })
+
   describe('PATCH /api/comments/[id]', () => {
     it('updates own comment', async () => {
       const { prisma } = await import('@/lib/prisma')
