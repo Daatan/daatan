@@ -19,19 +19,6 @@ output "s3_backup_bucket_staging" {
   value       = aws_s3_bucket.backups_staging.bucket
 }
 
-# ====================================================================
-# DNS & NETWORKING
-# ====================================================================
-output "route53_zone_id" {
-  description = "Route 53 hosted zone ID"
-  value       = data.aws_route53_zone.main.zone_id
-}
-
-output "route53_name_servers" {
-  description = "Name servers to configure in Namecheap"
-  value       = data.aws_route53_zone.main.name_servers
-}
-
 output "database_connection_string" {
   description = "PostgreSQL connection string for local Docker"
   value       = "postgresql://daatan:PASSWORD@localhost:5432/daatan"

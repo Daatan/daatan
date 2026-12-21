@@ -59,7 +59,7 @@ changes three things:
 ### Verifying on the VM, and the certificates
 
 Since December 2026 the `staging` and `next` A records point at this VM's static address, in
-Route 53 (`terraform/route53.tf`) and in the Cloud DNS copy (Daatan/platform `gcp/dns.tf`).
+Cloud DNS (Daatan/platform `gcp/dns.tf`; the Route 53 copy was deleted, Daatan/platform#76).
 Before that they pointed at AWS. So `vm-bootstrap.sh` pins `staging.daatan.com` and
 `next.daatan.com` to `127.0.0.1` in the VM's `/etc/hosts`, and the pin stays, so the deploy's
 checks never depend on public DNS. The deploy's own checks reach this VM's nginx: blue-green
@@ -414,7 +414,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 
 **Account-level resources in `terraform/`:**
 
-- the Route 53 zone (every daatan.com record, including the SES DKIM, MX, SPF and DMARC records) and the prod uptime health check;
+- the Route 53 zone and the prod uptime health check: deleted in December 2026 (Daatan/platform#76); every daatan.com record, the SES DKIM, MX, SPF and DMARC records included, is in Cloud DNS (Daatan/platform `gcp/dns.tf`);
 - inbound mail: SES receiving, then the `infra/mail-forwarder` Lambda, then S3;
 - the SES SMTP IAM users;
 - CloudWatch alarms, then SNS, then the `infra/telegram-alerts` Lambda;

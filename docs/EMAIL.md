@@ -13,7 +13,7 @@ Daatan's email runs on **AWS SES** in region **`eu-central-1`**, with `daatan.co
 | `MX` | `inbound-smtp.eu-central-1.amazonaws.com` | Inbound mail is received by **AWS SES** (not Namecheap — that is fully retired). |
 | `TXT` (SPF) | `v=spf1 include:amazonses.com include:resend.com ~all` | Both **SES** and **Resend** are authorized to send as `daatan.com`. |
 | DKIM | SES CNAME tokens present, status `SUCCESS` | DKIM signing active for SES. |
-| Resend (`resend._domainkey` TXT, `send` and `rsend` CNAME) | values in `terraform/route53.tf` (`resend_*`) | Verify `daatan.com` in Resend (region eu-west-1) for the app's email, daatan#2499. Resend *receiving* is off, so there is no Resend MX at the apex. |
+| Resend (`resend._domainkey` TXT, `send` and `rsend` CNAME) | values in Daatan/platform `gcp/dns.tf` (the Route 53 copy was deleted, Daatan/platform#76) | Verify `daatan.com` in Resend (region eu-west-1) for the app's email, daatan#2499. Resend *receiving* is off, so there is no Resend MX at the apex. |
 
 SES account (eu-central-1): **production access granted** (not sandbox), domain `daatan.com` verified for sending.
 
