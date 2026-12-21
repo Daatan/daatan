@@ -374,12 +374,14 @@ After it, the #1803 rules-strength judge (`src/lib/llm/rulesStrength.ts`) asks w
 
 Binary drafts also go through the #2166 claim-definedness judge (`src/lib/llm/claimDefinedness.ts`), beside rules-strength. The result's `definedness` field is `{ verdict: 'ok' | 'unclear' | 'error', enforced, fault, term, question, options, … }`. On `unclear` the review screen shows `question` and the corrected claims in `options` (in the author's language). Picking one re-drafts from it; "Edit the claim myself" re-checks the edit once through the route below. When `enforced` is true (`DEFINEDNESS_BLOCKS_PUBLISH`, on since 2026-11-16), the Publish button reads "Choose a version first" and leads to the question instead of publishing until one of those happens (#2584). A claim that is still unclear afterwards can be published anyway. Fail-open: `verdict: 'error'` never blocks. Recorded in `forecast_creation_attempts.details.definedness`.
 
+A second question runs in parallel (`claim-compound`, #2472): does the claim ask for two or more separate events to all happen? If so, `definedness` comes back with `verdict: 'unclear'`, `fault: 'compound'` and `enforced: false`, and `options` holds versions with one event each. The review screen offers them, and Publish stays available. A blocking fault wins over it, and if this call fails, the judge's verdict stands.
+
 ---
 
 ### `POST /api/forecasts/express/definedness` — Auth
-The review screen's escape hatch (#2166). **Body** `{ kind: 'recheck' | 'override', userInput, claimText, resolutionRules, term? }`.
+The review screen's escape hatch (#2166). **Body** `{ kind: 'recheck' | 'override', userInput, claimText, resolutionRules, term?, fault? }`.
 - `recheck` runs the judge on the author's edited claim and returns `{ definedness }`.
-- `override` records a publish over a still-unclear verdict and returns `{ definedness: null }`.
+- `override` records a publish over a still-unclear verdict, with its `term` and `fault`, and returns `{ definedness: null }`.
 
 Each call writes a `forecast_creation_attempts` row with outcome `DEFINEDNESS_CHECK`. Rate-limited to 20/hour per user. Returns 404 when AI features are off.
 
