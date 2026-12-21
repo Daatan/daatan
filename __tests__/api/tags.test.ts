@@ -99,7 +99,9 @@ describe('GET /api/tags', () => {
 
     const data = await (await GET()).json()
 
+    const published = { isPublic: true, status: { notIn: ['DRAFT', 'PENDING_APPROVAL'] } }
     expect(prisma.tag.findMany).toHaveBeenCalledWith({
+      where: { OR: [{ predictions: { some: published } }, { predictions: { none: {} } }] },
       select: {
         id: true,
         name: true,

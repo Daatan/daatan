@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { prisma } from '@/lib/prisma'
-import { listTagsByResolved, tagConnectOrCreate } from '../tag'
+import { listTags, listTagsByResolved, tagConnectOrCreate } from '../tag'
 
 // daatan#1794: unit tests mock Prisma, so the connectOrCreate-by-slug write never ran
 // against a real database — and every non-Latin tag slugified to '' and landed on the
@@ -79,6 +79,42 @@ describe('listTagsByResolved (integration)', () => {
     expect(await listTagsByResolved()).toEqual([
       { name: 'Politics', slug: 'politics', resolved: 2 },
       { name: 'Finance', slug: 'finance', resolved: 1 },
+    ])
+  })
+})
+
+describe('listTags (integration)', () => {
+  it('leaves out a tag used only on hidden forecasts and keeps one with no forecast yet', async () => {
+    const user = await prisma.user.create({ data: { email: 'listtags@example.com', name: 'ListTags' } })
+    const open = await prisma.tag.create({ data: { name: 'Open', slug: 'open' } })
+    const hidden = await prisma.tag.create({ data: { name: 'Hidden', slug: 'hidden' } })
+    await prisma.tag.create({ data: { name: 'Fresh', slug: 'fresh' } })
+    const rows: Array<{ status: 'ACTIVE' | 'DRAFT' | 'PENDING_APPROVAL'; isPublic: boolean; tag: string }> = [
+      { status: 'ACTIVE', isPublic: true, tag: open.id },
+      { status: 'DRAFT', isPublic: true, tag: open.id },
+      { status: 'DRAFT', isPublic: true, tag: hidden.id },
+      { status: 'PENDING_APPROVAL', isPublic: true, tag: hidden.id },
+      { status: 'ACTIVE', isPublic: false, tag: hidden.id },
+    ]
+    for (const [i, r] of rows.entries()) {
+      await prisma.prediction.create({
+        data: {
+          claimText: `List tags ${i}`,
+          authorId: user.id,
+          status: r.status,
+          isPublic: r.isPublic,
+          outcomeType: 'BINARY',
+          resolveByDatetime: new Date('2030-01-01'),
+          shareToken: `list-tags-${i}-${Date.now()}`,
+          tags: { connect: { id: r.tag } },
+        },
+      })
+    }
+
+    const tags = await listTags()
+    expect(tags.map(({ slug, count }) => ({ slug, count }))).toEqual([
+      { slug: 'open', count: 1 },
+      { slug: 'fresh', count: 0 },
     ])
   })
 })

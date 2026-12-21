@@ -10,6 +10,9 @@ import { publishedForecastWhere } from '@/lib/forecast-visibility'
  */
 export const listTags = async () => {
   const tags = await prisma.tag.findMany({
+    // A tag used only on drafts, pending or unlisted forecasts would name a hidden forecast's
+    // topic, so it is left out. A tag with no forecast at all (just created) still lists.
+    where: { OR: [{ predictions: { some: publishedForecastWhere() } }, { predictions: { none: {} } }] },
     select: {
       id: true,
       name: true,
