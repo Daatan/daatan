@@ -5,6 +5,7 @@
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { Prisma } from '@prisma/client'
 import { NextRequest } from 'next/server'
 
 // ─── Mocks ────────────────────────────────────────────────────────────────
@@ -206,6 +207,11 @@ describe('POST /api/forecasts/[id]/approve', () => {
       data: {
         status: 'ACTIVE',
         publishedAt: expect.any(Date),
+        // Left on a draft that was voided and then put back in the queue (daatan#2620).
+        resolutionOutcome: null,
+        resolvedAt: null,
+        resolutionNote: null,
+        evidenceLinks: Prisma.DbNull,
       },
       include: expect.any(Object),
     })

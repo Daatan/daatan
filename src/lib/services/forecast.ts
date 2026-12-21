@@ -1102,7 +1102,16 @@ export async function approveForecast(predictionId: string) {
   const now = new Date()
   const result = await prisma.prediction.update({
     where: { id: predictionId },
-    data: { status: 'ACTIVE', publishedAt: now },
+    data: {
+      status: 'ACTIVE',
+      publishedAt: now,
+      // A draft that was voided and then put back in the queue still carries that void
+      // (`updateForecastStatus` changes the status only). A live forecast must not.
+      resolutionOutcome: null,
+      resolvedAt: null,
+      resolutionNote: null,
+      evidenceLinks: Prisma.DbNull,
+    },
     include: {
       author: { select: { id: true, name: true, username: true, image: true, isBot: true } },
       options: { orderBy: { displayOrder: 'asc' } },

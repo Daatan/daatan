@@ -15,6 +15,7 @@ export type OracleCallSource =
   | 'context-update'
   | 'research'
   | 'born-true-check'
+  | 'topic-draft-check'
   | 'creation-estimate'
   | 'bot-voting'
   | 'bot-sourcing'

@@ -1336,6 +1336,30 @@ export function notifyBornTrueAtCreation(
   sendChannelNotification(msg, 'clean')
 }
 
+/**
+ * A topic draft still waiting for approval was voided because its answer is already known
+ * (daatan#2620). Nobody confirmed the removal, so the line carries the fact, the articles and both
+ * dates: an event from before the drafting may only mean that the question needs a start date
+ * (daatan#2589), and then the draft can be put back (docs/BOT_APPROVAL_WORKFLOW.md).
+ */
+export function notifyTopicDraftAnswered(
+  draft: { id: string; claimText: string; slug?: string | null; createdAt: Date },
+  verdict: { outcome: 'correct' | 'wrong'; reasoning: string; links: string[] },
+): void {
+  if (isDevEnv()) return
+
+  const msg = [
+    `🧹 <b>Topic draft removed: its answer is already known</b>`,
+    `"${truncate(draft.claimText, 200)}"`,
+    `Answer: <b>${verdict.outcome === 'correct' ? 'yes, it happened' : 'no, it can no longer happen'}</b>. Drafted ${draft.createdAt.toISOString().slice(0, 10)}.`,
+    truncate(verdict.reasoning, 400),
+    `Evidence: ${verdict.links.slice(0, 3).map(escapeHtml).join(', ')}`,
+    `<a href="${forecastUrl(draft)}">Open the draft →</a>`,
+  ].join('\n')
+
+  sendChannelNotification(msg, 'clean')
+}
+
 export function notifyPendingPastDeadline(
   prediction: { id: string; claimText: string; slug?: string | null },
   deadline: Date,

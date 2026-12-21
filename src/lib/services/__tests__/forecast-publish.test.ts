@@ -22,6 +22,7 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
 
+import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { publishForecast, approveForecast } from '../forecast'
 
@@ -35,5 +36,19 @@ describe.each([
     vi.mocked(prisma.prediction.update).mockResolvedValue({ id: 'pred-1', slug: 's', isPublic: true } as never)
     await fn('pred-1')
     expect(scheduleCreationEstimate).toHaveBeenCalledWith('pred-1')
+  })
+})
+
+describe('approveForecast', () => {
+  it('clears the void left on a draft that was removed and then put back (daatan#2620)', async () => {
+    vi.mocked(prisma.prediction.update).mockResolvedValue({ id: 'pred-1', slug: 's', isPublic: true } as never)
+    await approveForecast('pred-1')
+    expect(vi.mocked(prisma.prediction.update).mock.lastCall?.[0].data).toMatchObject({
+      status: 'ACTIVE',
+      resolutionOutcome: null,
+      resolvedAt: null,
+      resolutionNote: null,
+      evidenceLinks: Prisma.DbNull,
+    })
   })
 })
