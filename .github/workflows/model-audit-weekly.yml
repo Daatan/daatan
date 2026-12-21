@@ -255,7 +255,9 @@ jobs:
           NOW=$(date -u +%s)
           iso() { date -u -d "@$1" +%Y-%m-%dT%H:%M:%SZ; }
 
-          # fetch PROJECT START END FILE: calls per model, one sum for the window
+          # fetch PROJECT START END FILE: calls per model, one sum per day; the script adds the days.
+          # Not one sum for the week: with a period above a day Cloud Monitoring also counted calls
+          # from before START (2026-12-21: 1272 for a model with 23 raw calls).
           fetch() {
             curl -sS --max-time 60 -G -o "$4" \
               -H "Authorization: Bearer ${GCP_TOKEN}" \
@@ -263,7 +265,7 @@ jobs:
               --data-urlencode 'filter=metric.type="aiplatform.googleapis.com/publisher/online_serving/model_invocation_count"' \
               --data-urlencode "interval.startTime=$(iso "$2")" \
               --data-urlencode "interval.endTime=$(iso "$3")" \
-              --data-urlencode 'aggregation.alignmentPeriod=604800s' \
+              --data-urlencode 'aggregation.alignmentPeriod=86400s' \
               --data-urlencode 'aggregation.perSeriesAligner=ALIGN_SUM' \
               --data-urlencode 'aggregation.crossSeriesReducer=REDUCE_SUM' \
               --data-urlencode 'aggregation.groupByFields=resource.label.model_user_id'
