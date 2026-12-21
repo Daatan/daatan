@@ -37,7 +37,7 @@
 | Containerization | Docker | Latest |
 | Reverse Proxy | Nginx | Alpine |
 | SSL | Let's Encrypt (Certbot) | Latest |
-| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07, Cloud DNS since 2026-12-14; AWS (S3; the Route 53 zone is kept unchanged for an NS rollback until at least 2026-12-21) | - |
+| Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07, Cloud DNS since 2026-12-14 (the Route 53 zone was deleted in December 2026, Daatan/platform#76); AWS (S3) | - |
 | IaC | Terraform | 1.x |
 | CI/CD | GitHub Actions | - |
 | AI Integration | Gemini `gemini-2.5-flash` via Vertex AI (primary; Developer-API key leg for self-host) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) | - |
@@ -283,7 +283,6 @@ terraform/
 ├── ec2.tf                      # Notes only: both EC2 boxes destroyed in the AWS exit (Daatan/platform#76)
 ├── vpc.tf                      # VPC, subnets, routing
 ├── security_groups.tf          # Firewall rules
-├── route53.tf                  # DNS records
 ├── s3.tf                       # Backup buckets (the uploads buckets went in #2508), EC2 role/profile
 ├── state.tf                    # S3 backend + DynamoDB state locking config
 ├── iam_ssm.tf                  # SSM access
@@ -376,7 +375,7 @@ tests/
 | Resource | Type | Details |
 |----------|------|---------|
 | EC2 Instances + Elastic IPs | — | **Destroyed** in the AWS exit (Daatan/platform#76): staging ran on t3.small until 2026-12-04, prod on t3.medium until 2026-12-07 |
-| Route 53 | Hosted Zone | daatan.com |
+| Route 53 | — | **Deleted** in the AWS exit (Daatan/platform#76): the zone and its records; DNS is Google Cloud DNS (Daatan/platform `gcp/dns.tf`) |
 | S3 Bucket | Production DB backups | `daatan-db-backups-272007598366` |
 | S3 Bucket | Staging DB backups | `daatan-db-backups-staging-272007598366` |
 | Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
@@ -398,7 +397,7 @@ tests/
 | Component | Provider/Service | Purpose |
 |-----------|------------------|---------|
 | Domain Registrar | Namecheap | Owns `daatan.com` |
-| DNS Management | Google Cloud DNS (platform `gcp/dns.tf`) since 2026-12-14 | Authoritative zone. The Route 53 hosted zone (`terraform/route53.tf`) is kept unchanged for an NS rollback until at least 2026-12-21; a change made only there is not seen |
+| DNS Management | Google Cloud DNS (platform `gcp/dns.tf`) since 2026-12-14 | The only zone: every daatan.com record, including the SES and Resend mail records, lives there. The Route 53 zone was deleted in December 2026 (Daatan/platform#76) |
 | Nameservers | Google Cloud DNS | Delegated from Namecheap since the 2026-12-14 name-server switch (Daatan/platform#75); AWS Route 53 before |
 
 ### Security Group Rules
@@ -414,8 +413,6 @@ tests/
 ```hcl
 # Key resources managed by Terraform
 # (aws_instance / aws_eip production + staging: destroyed, Daatan/platform#76)
-data.aws_route53_zone.main     # DNS zone (data source, not managed)
-aws_route53_record.*           # DNS records
 aws_s3_bucket.backups          # Prod backup bucket
 aws_s3_bucket.backups_staging  # Staging backup bucket
 aws_security_group.ec2         # Firewall rules
@@ -450,14 +447,13 @@ tfvars drift, daatan#1194) went with the prod box: see `terraform/README.md`.
 
 ### Estimated Monthly Costs
 
-EC2/Route53/S3 costs only — excludes LLM/Bedrock spend, which dominates actual AWS billing. See the daily cost report (`.github/workflows/cost-report.yml`) for total spend.
+S3 costs only — excludes LLM/Bedrock spend, which dominates actual AWS billing. See the daily cost report (`.github/workflows/cost-report.yml`) for total spend.
 
 | Service | Cost |
 |---------|------|
 | EC2 (prod, staging) | none: both boxes destroyed (Daatan/platform#76) |
-| Route 53 | ~$0.50 |
 | S3 (backups) | ~$0.10 |
-| **Total (infra only)** | Route 53 + S3 only |
+| **Total (infra only)** | S3 only |
 
 ---
 

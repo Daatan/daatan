@@ -500,7 +500,7 @@ build — the standalone runner is the only place this bites.
 
 Staging runs only when something needs it (#2089). It is the GCE VM `daatan-staging`
 (Daatan/platform#71). Its static address survives every stop, and so do the disk and database.
-`staging.daatan.com` and `next.daatan.com` point at it (`terraform/route53.tf`). The old AWS
+`staging.daatan.com` and `next.daatan.com` point at it (Daatan/platform `gcp/dns.tf`). The old AWS
 staging box is destroyed.
 
 **To use it, run one command:**

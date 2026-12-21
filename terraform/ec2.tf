@@ -18,4 +18,4 @@
 # ====================================================================
 # The AWS staging box (i-0406d237ca5d92cdf, EIP 63.180.208.34) is destroyed in the AWS exit.
 # Staging has run on the GCE VM `daatan-staging` since 2026-12-04 (Daatan/platform#71), and
-# staging.daatan.com points there (route53.tf). Its stop schedule and alarms went with it.
+# staging.daatan.com points there (Daatan/platform gcp/dns.tf). Its stop schedule and alarms went with it.
