@@ -10,6 +10,9 @@ vi.mock('@/env', () => ({
   },
 }))
 
+const { warn } = vi.hoisted(() => ({ warn: vi.fn() }))
+vi.mock('@/lib/logger', () => ({ createLogger: () => ({ warn }) }))
+
 import { getPublicOutletDetail } from '../outlets'
 
 describe('getPublicOutletDetail', () => {
@@ -17,6 +20,7 @@ describe('getPublicOutletDetail', () => {
 
   beforeEach(() => {
     fetchMock.mockReset()
+    warn.mockReset()
     vi.stubGlobal('fetch', fetchMock)
   })
 
@@ -64,6 +68,13 @@ describe('getPublicOutletDetail', () => {
   it('returns null on a non-OK response', async () => {
     fetchMock.mockResolvedValueOnce({ ok: false, status: 404, json: async () => ({}) })
     expect(await getPublicOutletDetail('unknown')).toBeNull()
+    expect(warn).not.toHaveBeenCalled()
+  })
+
+  it.each([401, 403])('returns null and warns when news-indexer rejects the key (%i)', async (status) => {
+    fetchMock.mockResolvedValueOnce({ ok: false, status, json: async () => ({}) })
+    expect(await getPublicOutletDetail('maariv')).toBeNull()
+    expect(warn).toHaveBeenCalledExactlyOnceWith({ status }, expect.stringContaining('NEWS_INDEXER_API_KEY'))
   })
 
   it('returns null when the request throws', async () => {
