@@ -54,6 +54,7 @@ export type PromptName =
     | 'headline'
     | 'headline-polarity-retry'
     | 'headline-shorten-retry'
+    | 'headline-year-retry'
     | 'translation'
     | 'translation-faithful-rule'
     | 'translation-headline-rule'
@@ -874,6 +875,9 @@ Headline:`,
 
 Headline:`,
     'headline-shorten-retry': `Your previous headline "{{rejected}}" is too long ({{words}} words, {{chars}} characters; the limit is {{maxWords}} words and {{maxChars}} characters). Rewrite it shorter by dropping every word that does not change the forecast, but keep the subject, the outcome, and any negation, timing or condition the claim depends on.
+
+Headline:`,
+    'headline-year-retry': `Your previous headline "{{rejected}}" was rejected: it names a year that is not in the claim ({{years}}). Readers take it as a different deadline. Say the timing only with a year the claim itself names, or leave the year out, as a natural, complete phrase within 12 words and 60 characters. Keep everything else the forecast depends on.
 
 Headline:`,
     'translation': `You are a professional translator localizing a prediction-market forecast into {{target}}.

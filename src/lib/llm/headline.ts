@@ -50,6 +50,21 @@ export function polarityMatches(claim: string, headline: string): boolean {
   return NEGATION.test(claim) === NEGATION.test(headline)
 }
 
+/** Years named in the text; a season ("2026-27", "2026/2027") names both of its years. */
+function yearsIn(text: string): string[] {
+  const seasons = [...text.matchAll(/\b((?:19|20)\d{2})[-–/](\d{2})\b/g)].map((m) => m[1].slice(0, 2) + m[2])
+  return [...text.matchAll(/(?<![$€£₪\d,.])(?:19|20)\d{2}(?![\d%]|[,.]\d)/g)].map((m) => m[0]).concat(seasons)
+}
+
+/**
+ * Years the headline names and the claim does not (#2644): "by December 31, 2026" came back
+ * as "by 2027", which reads as a deadline a year later than the forecast's.
+ */
+export function yearsNotInClaim(claim: string, headline: string): string[] {
+  const known = new Set(yearsIn(claim))
+  return [...new Set(yearsIn(headline))].filter((y) => !known.has(y))
+}
+
 /** Leading emoji marker (the "🤖 " on bot forecasts), kept on the headline too. */
 const LEADING_EMOJI = /^([\p{Emoji_Presentation}\p{Extended_Pictographic}]+)\s*/u
 
@@ -71,6 +86,11 @@ function clean(raw: string): string {
  */
 export function polarityRetryHint(rejected: string): string {
   return fillPrompt(promptTemplate('headline-polarity-retry'), { rejected })
+}
+
+/** Appended on the one retry after a headline named a year the claim does not (#2644). */
+export function yearRetryHint(rejected: string, years: string[]): string {
+  return fillPrompt(promptTemplate('headline-year-retry'), { rejected, years: years.join(', ') })
 }
 
 /**
@@ -118,6 +138,12 @@ export async function generateHeadline(claimText: string): Promise<string | null
       const retry = await attempt(polarityRetryHint(headline))
       if (retry !== null) headline = retry
     }
+    const strayYears = yearsNotInClaim(claim, headline)
+    if (strayYears.length > 0) {
+      log.info({ claim, headline, strayYears }, 'headline: names a year the claim does not, retrying once')
+      const retry = await attempt(yearRetryHint(headline, strayYears))
+      if (retry !== null) headline = retry
+    }
     if (headline.length < 2) {
       log.warn({ claim }, 'headline: empty, discarded')
       return ''
@@ -133,6 +159,10 @@ export async function generateHeadline(claimText: string): Promise<string | null
     }
     if (!polarityMatches(claim, headline)) {
       log.warn({ claim, headline }, 'headline: polarity differs from claim, discarded')
+      return ''
+    }
+    if (yearsNotInClaim(claim, headline).length > 0) {
+      log.warn({ claim, headline }, 'headline: names a year the claim does not, discarded')
       return ''
     }
     return emoji ? `${emoji} ${headline}` : headline

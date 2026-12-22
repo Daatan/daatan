@@ -71,7 +71,7 @@ them:
 
 | Call site | Entries |
 |---|---|
-| `llm/headline.ts` — card headline (#1814), its retries after the negation guard (#1831) or the length guard | `headline`, `headline-polarity-retry`, `headline-shorten-retry` |
+| `llm/headline.ts` — card headline (#1814), its retries after the negation guard (#1831), the year guard (#2644) or the length guard | `headline`, `headline-polarity-retry`, `headline-year-retry`, `headline-shorten-retry` |
 | `services/translation.ts` `callGeminiTranslate` — translate a field for display | `translation`, with `translation-faithful-rule`, `translation-headline-rule`, `translation-context`, `translation-claim-terms` |
 | `services/translation.ts` `translatePrediction` — retry of a rejected headline translation | `translation-headline-retry` |
 | `services/translation.ts` — the author's text to English | `translation-detect` (+ `translation-faithful-rule`) |
@@ -117,6 +117,7 @@ returns a phrase. Those still lock their prose.
 | `headline` | — | `llm/headline.ts` — card headline (#1814); guards in the same file, see [LLM_ARCHITECTURE.md § Card headline](LLM_ARCHITECTURE.md#card-headline-1814) |
 | `headline-polarity-retry` | — | `llm/headline.ts` — replaces the closing `Headline:` on the one retry after the negation guard (#1831) |
 | `headline-shorten-retry` | — | `llm/headline.ts` — the same, after the length guard |
+| `headline-year-retry` | — | `llm/headline.ts` — the same, after the year guard (#2644) |
 | `guess-chances` | `guessChancesSchema` | `/api/forecasts/express/guess`, `/api/forecasts/[id]/context` (LLM fallback) |
 | `panel-estimate` | — | `services/ai-panel.ts` (docs/LASSO.md) |
 | `panel-estimate-grounded` | — | `services/ai-panel.ts` (docs/LASSO.md) |
@@ -248,6 +249,7 @@ records what each was on.
 | `retro-event-truth` | v1 | 2026-12-21 — #2619: new. Its own call beside `retro-event-check`, whose prompt and schema are unchanged. One question: does the event make the retro question's statement true, false or neither. Only `true` lets a draft through, because every draft is stored as `correct`. The question is shown without its deadline, and with the reports the event came from: with the deadline in, a good draft came out `neither` because "the event does not mention December 31"; without the reports, because the summary left out the G20 summit the question names. Replay on all 51 drafts so far, 5 runs each on gemini-2.5-flash: the reversed draft caught 5/5, the other 31 pending ones passed 5/5. Ten made-up pairs: the 2 true ones passed 5/5, the 8 others never came out `true` |
 | `update-context` | v2 | 2026-12-22 — #2243: the text must stand alone for a reader who sees neither the articles nor the earlier text, and a run whose articles say nothing about the claim answers `NO_RELEVANT_FACTS`, so the route keeps the text already on the page. The earlier text is passed as the text to update instead of "focus on what has CHANGED". Replayed on 75 stored production runs with gemini-2.5-flash, article titles only (snippets are not stored): texts that mention their own inputs 48 → 4; 22 runs answered the marker, and by their titles none of them had a fact that decides the claim. |
 | `temporal-classifier` | v3 | 2026-12-22 — #2548: `claim_deadline` is the last day of a time limit the claim states; the name of an event ("the 2027 Grammy Awards") is not one, so the answer is null instead of a guessed date. Replayed on 258 production claims with gemini-2.5-flash: 19 deadlines differ from v2 (8 differ between two v2 runs). Guesses for the Grammys, the Oscars, Eurovision and chess and basketball titles became null, and "before September 1" now gives August 31. `direction` differs on 6 claims (3 between two v2 runs) and `archetype` on 14 (9). Season claims ("in the 2026/27 season") still vary between a guess and null. |
+| `headline-year-retry` | v1 | 2026-12-23 — #2644: new. The one retry after a headline names a year the claim does not ("by December 31, 2026" → "by 2027"). Run on 40 active production claims: gemini-2.5-flash named such a year in 1 headline and gemini-3.8-flash in 6; all 7 were right after the retry. |
 
 ## Bedrock
 

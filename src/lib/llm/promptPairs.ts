@@ -81,6 +81,7 @@ export const PROMPT_SCHEMAS: Record<PromptName, Schema | null> = {
     'headline': null,
     'headline-polarity-retry': null,
     'headline-shorten-retry': null,
+    'headline-year-retry': null,
     'translation': null,
     'translation-faithful-rule': null,
     'translation-headline-rule': null,
