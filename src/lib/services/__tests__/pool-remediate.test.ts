@@ -679,3 +679,10 @@ describe('remediatePool scope text-edit (daatan#2274)', () => {
     })
   })
 })
+
+describe('usablePoolWhere', () => {
+  it('names every usable row by default and only the given ones with rowIds', () => {
+    expect(usablePoolWhere()).not.toHaveProperty('id')
+    expect(usablePoolWhere(['r1'])).toEqual({ ...usablePoolWhere(), id: { in: ['r1'] } })
+  })
+})
