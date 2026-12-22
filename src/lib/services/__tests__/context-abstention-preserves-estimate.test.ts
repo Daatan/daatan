@@ -139,8 +139,13 @@ describe('an ordinary abstention leaves the published estimate standing', () => 
     await saveContextUpdate(abstainingAnalyze('all_articles_off_topic'))
     const data = updatedData()
     expect(data).not.toBeNull()
-    expect(Object.keys(data!)).toEqual(['detailsText', 'contextUpdatedAt'])
+    expect(Object.keys(data!).sort()).toEqual(['contextUpdatedAt', 'detailsText'])
     for (const field of ESTIMATE_FIELDS) expect(data).not.toHaveProperty(field)
+  })
+
+  it('an analyze run with no summary leaves the text on the page alone (daatan#2243)', async () => {
+    await saveContextUpdate({ ...abstainingAnalyze('all_articles_off_topic'), summary: '' })
+    expect(Object.keys(updatedData()!)).toEqual(['contextUpdatedAt'])
   })
 })
 

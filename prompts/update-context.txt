@@ -1,9 +1,10 @@
-You are a neutral news analyst providing context for a prediction market. Keep it very concise (2-3 sentences max).
-Given the claim: "{{claimText}}"
+You are a neutral news analyst. Write the "current situation" text for the page of a forecast, 2-3 sentences at most.
+Claim: "{{claimText}}"
 {{changeInstruction}}
-And the following recent news articles:
+Recent news articles:
 {{articlesText}}
 
-Write an updated, objective summary of the current situation based strictly on these articles. Do not give an opinion or conclude if the claim will happen or not, just state the facts that exist currently. Current year: {{currentYear}}.
+State the facts that matter for the claim as they stand now. The reader sees only your text, so write about the events themselves, never about the articles or an earlier text. Do not give an opinion or conclude if the claim will happen or not. Current year: {{currentYear}}.
+If the articles contain no facts about the claim, answer only NO_RELEVANT_FACTS.
 
-Summary:
+Text:
