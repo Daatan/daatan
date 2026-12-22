@@ -518,7 +518,7 @@ export async function normalizeTitleForDedup(text: string): Promise<string> {
 async function loadTranslationSource(predictionId: string) {
   const prediction = await prisma.prediction.findUnique({
     where: { id: predictionId },
-    select: { claimText: true, detailsText: true, resolutionRules: true, headline: true },
+    select: { claimText: true, detailsText: true, resolutionRules: true, headline: true, originalLanguage: true },
   })
   if (!prediction) return null
   const display = await displayHeadlineFor(predictionId, prediction.claimText).catch(() => null)
@@ -530,7 +530,20 @@ async function loadTranslationSource(predictionId: string) {
 }
 
 /**
+ * Fields whose row in the forecast's original language is always the author's own text.
+ * `detailsText` is not one of them: a context update deletes its rows in every language
+ * (context.ts), so the next original-language row there is a machine translation.
+ */
+const AUTHOR_KEPT_FIELDS = ['claimText', 'resolutionRules'] as const satisfies readonly TranslatableField[]
+type AuthorKeptField = (typeof AUTHOR_KEPT_FIELDS)[number]
+
+const isAuthorKept = (field: TranslatableField): field is AuthorKeptField =>
+  (AUTHOR_KEPT_FIELDS as readonly TranslatableField[]).includes(field)
+
+/**
  * Returns translated fields for a prediction, fetching from cache or translating on demand.
+ * An author's original that no longer matches the English is never translated over
+ * (daatan#2486): that field comes back in English, and the edit page shows the original.
  * Only translates fields that are non-empty in the source prediction.
  */
 export async function translatePrediction(
@@ -574,6 +587,12 @@ export async function translatePrediction(
     const hit = cachedMap.get(rowOf(field))
     if (hit && hit.sourceHash === hash) {
       result[field] = hit.translatedText
+      continue
+    }
+
+    if (hit && language === prediction.originalLanguage && isAuthorKept(field)) {
+      log.warn({ predictionId, field, language }, "Author's original no longer matches the English; keeping it")
+      result[field] = sourceText
       continue
     }
 
@@ -670,6 +689,33 @@ export async function getCachedPredictionTranslation(
       })
       .map((c) => [c.field, c.translatedText]),
   ) as Partial<Record<TranslatableField, string>>
+}
+
+/**
+ * The author's original text of the fields whose English has changed since without it
+ * (daatan#2486). Empty in the normal case: every edit path keeps the two in step.
+ */
+export async function getDivergedOriginal(
+  predictionId: string,
+  originalLanguage: string,
+): Promise<Partial<Record<AuthorKeptField, string>>> {
+  const [prediction, rows] = await Promise.all([
+    prisma.prediction.findUnique({
+      where: { id: predictionId },
+      select: { claimText: true, resolutionRules: true },
+    }),
+    prisma.predictionTranslation.findMany({
+      where: { predictionId, language: originalLanguage, fieldName: { in: [...AUTHOR_KEPT_FIELDS] } },
+      select: { fieldName: true, translatedText: true, sourceHash: true },
+    }),
+  ])
+  if (!prediction) return {}
+  const diverged: Partial<Record<AuthorKeptField, string>> = {}
+  for (const field of AUTHOR_KEPT_FIELDS) {
+    const row = rows.find((r) => r.fieldName === field)
+    if (row && row.sourceHash !== sourceHash(prediction[field] ?? '')) diverged[field] = row.translatedText
+  }
+  return diverged
 }
 
 /**

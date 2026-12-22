@@ -122,6 +122,15 @@ A non-English author edits in **their own language**, never the English canonica
   `claimText`/`detailsText`/`resolutionRules`) whenever `originalLanguage` is a non-`en`
   code. The edit form (`EditForecastClient`) pre-fills from `original` (RTL-aware) and shows
   an "editing in {language}" notice; the public *view* already renders per-locale.
+- An original claim or rules whose English has changed since without it (only a hand-run SQL
+  update does that) is kept (daatan#2486):
+  - `translatePrediction` never translates over it. Readers in that language get the English of
+    that field, with no LLM call.
+  - The response carries it in `divergedOriginal`, and the form shows it in a read-only block
+    above the fields. The fields hold the English: the form sends every field on save, so a
+    diverged original loaded into one would be translated over the current English.
+  - `detailsText` is not covered. A context update deletes its rows in every language, so the
+    original-language row there can be a machine translation, and nothing in the row says which.
 - On save, `updateForecast` (daatan#2473) works per text field, because the form sends every
   field on every save:
   - A field equal to the stored English, or to the author's current original (the
@@ -156,8 +165,6 @@ fixes it in the edit page's **"Fix the English translation"** block, which calls
   difference it finds is shown in the block, and the save goes through only on "Save anyway".
   A check that fails to run does not block the save (`check: unchecked`). An original row
   that is already stale is left alone and not checked against.
-- Not yet covered (daatan#2473, option B): `translatePrediction` still machine-translates over
-  an original-language row that has gone stale.
 - An author who rewrites the forecast *in English* (detected by `normalizeForecastToEnglish`)
   falls through to a plain direct update.
 

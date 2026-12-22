@@ -347,6 +347,23 @@ describe('EditForecastClient', () => {
     expect(screen.getByText(/public English version updates automatically/)).toBeInTheDocument()
   })
 
+  it('shows a diverged original apart from the fields, so a save cannot send it (daatan#2486)', async () => {
+    const diverged = {
+      ...BASE_PREDICTION,
+      claimText: 'The corrected English claim',
+      originalLanguage: 'he',
+      original: {},
+      divergedOriginal: { claimText: 'הטענה המקורית' },
+    }
+    mockFetchLoad(diverged as never)
+    renderWithIntl(<EditForecastClient id="pred-1" />)
+
+    expect(await screen.findByText('הטענה המקורית')).toBeInTheDocument()
+    expect(screen.getByText(messages.Forecasts.originalDiverged)).toBeInTheDocument()
+    expect(screen.getByDisplayValue('The corrected English claim')).toBeInTheDocument()
+    expect(screen.queryByDisplayValue('הטענה המקורית')).not.toBeInTheDocument()
+  })
+
   describe('dates left behind by an edit (daatan#2586)', () => {
     const EMBASSY = {
       ...BASE_PREDICTION,
