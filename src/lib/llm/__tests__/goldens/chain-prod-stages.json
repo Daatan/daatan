@@ -1104,7 +1104,7 @@
           ],
           "generationConfig": {
             "responseMimeType": "application/json",
-            "responseSchema": "sha256:828ef7790960178e",
+            "responseSchema": "sha256:06c11f32204a9ae1",
             "temperature": 0
           }
         },
