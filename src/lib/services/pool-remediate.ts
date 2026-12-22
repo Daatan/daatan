@@ -46,9 +46,17 @@ export function remediableWhere(): Prisma.EvidencePoolArticleWhereInput {
 /**
  * The full currently-usable pool, unfiltered by stance/certainty — the target set for a
  * blanket recompute (e.g. retro#626) rather than an A6-signature-only remediation.
+ *
+ * `rowIds` narrows it to the named rows, for repairing single misread articles without
+ * re-reading the whole pool (retro#1252).
  */
-export function usablePoolWhere(): Prisma.EvidencePoolArticleWhereInput {
-  return { ...USABLE_POOL_ROW_WHERE, title: { not: null }, NOT: { url: { contains: NON_ARTICLE_URL_FRAGMENT } } }
+export function usablePoolWhere(rowIds?: string[]): Prisma.EvidencePoolArticleWhereInput {
+  return {
+    ...USABLE_POOL_ROW_WHERE,
+    ...(rowIds ? { id: { in: rowIds } } : {}),
+    title: { not: null },
+    NOT: { url: { contains: NON_ARTICLE_URL_FRAGMENT } },
+  }
 }
 
 /**

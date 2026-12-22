@@ -17,10 +17,10 @@ import { remediateBodySchema } from '@/lib/validations/api-inputs'
 const MAX_IDS_PER_CALL = 10
 
 async function run(request: NextRequest) {
-  const { ids, mode, scope } = await parseOptionalJsonBody(request, remediateBodySchema(MAX_IDS_PER_CALL))
+  const { ids, mode, scope, rowIds } = await parseOptionalJsonBody(request, remediateBodySchema(MAX_IDS_PER_CALL))
   const target: RemediationTarget =
     scope === 'usable'
-      ? usablePoolWhere()
+      ? usablePoolWhere(rowIds)
       : scope === 'amnesty'
         ? amnestyWhere()
         : scope === 'text-edit'
@@ -45,7 +45,8 @@ const authed = withAuth(async (request: NextRequest) => {
  * `dry-run`**, which reads the target set and writes nothing, so a call that forgets
  * the flag cannot remediate by accident. **`scope` defaults to `a6`** (the narrow
  * over-extraction signature); `usable` targets the whole currently-usable pool for a
- * blanket recompute (retro#626) instead of an A6-only remediation; `amnesty` targets the
+ * blanket recompute (retro#626) instead of an A6-only remediation, or only the pool rows named
+ * in `rowIds` (retro#1252; refused with any other scope); `amnesty` targets the
  * one-time pre-08-05 `oracle_null_final` re-drive (daatan#1547) — the timeout-retirement
  * regime's terminal stamps, not genuine null verdicts; `text-edit` re-reads the rows read
  * before the forecast's last claim/rules edit and excludes the ones it cannot (daatan#2274),

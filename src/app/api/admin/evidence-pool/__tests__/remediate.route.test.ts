@@ -6,7 +6,7 @@ vi.mock('@/auth', () => ({ auth: vi.fn().mockResolvedValue(null) }))
 vi.mock('@/lib/services/pool-remediate', () => ({
   remediatePool: vi.fn(),
   remediableWhere: () => ({ scope: 'a6' }),
-  usablePoolWhere: () => ({ scope: 'usable' }),
+  usablePoolWhere: (rowIds?: string[]) => ({ scope: 'usable', ...(rowIds ? { rowIds } : {}) }),
   amnestyWhere: () => ({ scope: 'amnesty' }),
 }))
 
@@ -55,6 +55,23 @@ describe('POST /api/admin/evidence-pool/remediate', () => {
     await POST(req({ ids: ['p1'], scope: 'usable' }))
 
     expect(remediate).toHaveBeenCalledWith(['p1'], false, { scope: 'usable' })
+  })
+
+  it('narrows scope=usable to the named rows', async () => {
+    await POST(req({ ids: ['p1'], scope: 'usable', rowIds: ['r1', 'r2'] }))
+
+    expect(remediate).toHaveBeenCalledWith(['p1'], false, { scope: 'usable', rowIds: ['r1', 'r2'] })
+  })
+
+  it('refuses rowIds it would otherwise ignore: any other scope, or an empty list', async () => {
+    for (const body of [
+      { ids: ['p1'], rowIds: ['r1'] },
+      { ids: ['p1'], scope: 'text-edit', rowIds: ['r1'] },
+      { ids: ['p1'], scope: 'usable', rowIds: [] },
+    ]) {
+      expect((await POST(req(body))).status).toBe(400)
+    }
+    expect(remediate).not.toHaveBeenCalled()
   })
 
   it('targets the amnesty scope on scope=amnesty', async () => {

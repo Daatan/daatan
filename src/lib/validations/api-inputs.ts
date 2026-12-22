@@ -50,13 +50,22 @@ export const requoteBodySchema = z.object({
 /** POST /api/admin/evidence-pool/retire-legacy-null. Absent mode = dry run. */
 export const retireLegacyNullBodySchema = z.object({ mode: runMode.optional() })
 
+/** Most pool rows one remediate call can name (`rowIds`). */
+const MAX_REMEDIATE_ROW_IDS = 50
+
 /** POST /api/admin/evidence-pool/remediate. `maxIds` is the per-call cap of the route. */
 export const remediateBodySchema = (maxIds: number) =>
   z.object({
     ids: z.array(z.string().min(1)).min(1, 'ids must be a non-empty array of prediction ids').max(maxIds, `at most ${maxIds} ids per call`),
     mode: runMode.optional(),
     scope: z.enum(['a6', 'usable', 'amnesty', 'text-edit']).optional(),
+    rowIds: z.array(z.string().min(1)).min(1, 'rowIds must be a non-empty array of pool row ids').max(MAX_REMEDIATE_ROW_IDS).optional(),
   })
+    // Refused rather than ignored: a dropped filter would re-read rows the caller did not name.
+    .refine((b) => b.rowIds === undefined || b.scope === 'usable', {
+      message: "rowIds only works with scope 'usable'",
+      path: ['rowIds'],
+    })
 
 /** POST /api/admin/forecasts/republish. */
 export const republishBodySchema = (maxIds: number) =>
