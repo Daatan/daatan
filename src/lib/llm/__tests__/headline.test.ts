@@ -6,7 +6,7 @@ const updateMany = vi.fn()
 vi.mock('@/lib/prisma', () => ({ prisma: { prediction: { updateMany: (...a: unknown[]) => updateMany(...a) } } }))
 
 import {
-  generateHeadline, generateAndStoreHeadline, polarityMatches,
+  generateHeadline, generateAndStoreHeadline, polarityMatches, yearsNotInClaim,
   HEADLINE_MAX_CHARS, HEADLINE_MAX_WORDS,
 } from '../headline'
 import { PROMPTS } from '../bedrock-prompts'
@@ -30,6 +30,22 @@ describe('polarityMatches', () => {
   })
   it('skips questions', () => {
     expect(polarityMatches('Who will win the 2028 US presidential election?', 'Next US president')).toBe(true)
+  })
+})
+
+describe('yearsNotInClaim (#2644)', () => {
+  it.each([
+    ['Alice Huang will be convicted by December 31, 2026', 'Alice Huang will be convicted by 2027', ['2027']],
+    ['Alice Huang will be convicted by December 31, 2026', 'Alice Huang will be convicted in 2026', []],
+    ['Alice Huang will be convicted by December 31, 2026', 'Alice Huang will be convicted this year', []],
+    ['Gold will top $3,000 by June 1, 2027', 'Gold will top $3000', []],
+    ['Gold will top $2,050 by June 1, 2027', 'Gold will top $2050', []],
+    ['Real Madrid will win the 2026-27 Champions League', 'Real Madrid will win the 2027 Champions League', []],
+    ['Real Madrid will win the 2026/2027 Champions League', 'Real Madrid will win the 2026/27 Champions League', []],
+    ['The team will win in 2027', 'The team will win the 2027-28 season', ['2028']],
+    ['Aliyah will exceed 25,000 by December 31, 2026', 'Aliyah will exceed 25,000 by 2030', ['2030']],
+  ])('%s → %s', (claim, headline, expected) => {
+    expect(yearsNotInClaim(claim, headline)).toEqual(expected)
   })
 })
 
@@ -76,6 +92,29 @@ describe('generateHeadline', () => {
     const retryPrompt: string = generateContent.mock.calls[1][0].prompt
     expect(retryPrompt).toContain(`Your previous headline "Next Israeli PM won't serve full term" was rejected`)
     expect(retryPrompt.trim().endsWith('Headline:')).toBe(true)
+  })
+
+  it('retries once when the headline names a year the claim does not (#2644)', async () => {
+    generateContent
+      .mockResolvedValueOnce({ text: 'Alice Huang will be convicted by 2027' })
+      .mockResolvedValueOnce({ text: 'Alice Huang will be convicted by the end of 2026' })
+    expect(await generateHeadline('Alice Huang will be convicted by December 31, 2026'))
+      .toBe('Alice Huang will be convicted by the end of 2026')
+    const retryPrompt: string = generateContent.mock.calls[1][0].prompt
+    expect(retryPrompt).toContain('names a year that is not in the claim (2027)')
+  })
+
+  it("returns '' when the year is still wrong after the one retry", async () => {
+    generateContent.mockResolvedValue({ text: 'Alice Huang will be convicted by 2027' })
+    expect(await generateHeadline('Alice Huang will be convicted by December 31, 2026')).toBe('')
+    expect(generateContent).toHaveBeenCalledTimes(2)
+  })
+
+  it('rejects a wrong year that a later retry brings in', async () => {
+    generateContent
+      .mockResolvedValueOnce({ text: 'one two three four five six seven eight nine ten eleven twelve thirteen' })
+      .mockResolvedValueOnce({ text: 'Alice Huang will be convicted by 2027' })
+    expect(await generateHeadline('Alice Huang will be convicted by December 31, 2026')).toBe('')
   })
 
   it('waits past the first-attempt timeout for the retry (#1831)', async () => {

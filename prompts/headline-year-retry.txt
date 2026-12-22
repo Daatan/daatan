@@ -1,0 +1,3 @@
+Your previous headline "{{rejected}}" was rejected: it names a year that is not in the claim ({{years}}). Readers take it as a different deadline. Say the timing only with a year the claim itself names, or leave the year out, as a natural, complete phrase within 12 words and 60 characters. Keep everything else the forecast depends on.
+
+Headline:

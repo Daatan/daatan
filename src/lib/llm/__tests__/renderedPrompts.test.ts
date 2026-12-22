@@ -106,6 +106,13 @@ describe('headline (generateHeadline)', () => {
     expect(prompts()).toHaveLength(2)
     await pin('headline-shorten-retry', prompts()[1])
   })
+
+  it('year retry', async () => {
+    replies(`Alice Huang will be convicted by 2027 ${HOSTILE}`, 'Alice Huang will be convicted this year')
+    await generateHeadline(`Alice Huang will be convicted by December 31, 2026 ${HOSTILE}`)
+    expect(prompts()).toHaveLength(2)
+    await pin('headline-year-retry', prompts()[1])
+  })
 })
 
 describe('translation (callGeminiTranslate)', () => {

@@ -18,7 +18,7 @@ import { readFileSync } from 'node:fs'
 process.env.SKIP_ENV_VALIDATION = '1'
 
 async function main() {
-  const { headlinePrompt, polarityMatches, polarityRetryHint } = await import('../src/lib/llm/headline')
+  const { headlinePrompt, polarityMatches, polarityRetryHint, yearsNotInClaim, yearRetryHint } = await import('../src/lib/llm/headline')
   const { stageModel } = await import('../src/lib/llm/stageModels')
   const model = process.env.HEADLINE_MODEL || stageModel('headline')
   const tModel = process.env.TRANSLATE_MODEL || stageModel('translation')
@@ -55,8 +55,10 @@ async function main() {
     const clean = (raw: string) => raw.split('\n')[0].replace(/^headline:\s*/i, '').replace(/^["'“”«»]+|["'“”«»]+$/g, '').replace(/[.。]+$/, '').trim()
     let h = clean(await gen(model, headlinePrompt(claim)))
     if (!polarityMatches(claim, h)) h = clean(await gen(model, headlinePrompt(claim, polarityRetryHint(h))))  // as generateHeadline (#1831)
+    const stray = yearsNotInClaim(claim, h)
+    if (stray.length > 0) h = clean(await gen(model, headlinePrompt(claim, yearRetryHint(h, stray))))  // #2644
     const words = h.split(/\s+/).length
-    const guard = words > 9 || h.length > 60 ? 'TOO_LONG' : !polarityMatches(claim, h) ? 'POLARITY' : 'ok'
+    const guard = words > 9 || h.length > 60 ? 'TOO_LONG' : !polarityMatches(claim, h) ? 'POLARITY' : yearsNotInClaim(claim, h).length > 0 ? 'YEAR' : 'ok'
     const future = claim.trim().endsWith('?') || FUTURE.test(h)
     if (!future) bad++
     const [he, ru] = guard === 'ok' ? await Promise.all([translate(h, 'Hebrew', claim), translate(h, 'Russian', claim)]) : ['', '']
