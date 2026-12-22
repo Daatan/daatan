@@ -258,12 +258,12 @@
       "schema_chars": 192
     },
     "temporal-classifier": {
-      "version": "v2",
-      "hash": "71b6514f4b17a0f0",
-      "chars": 2604,
+      "version": "v3",
+      "hash": "200c3fb5e4287125",
+      "chars": 2758,
       "schema": "temporalClassifierSchema",
-      "schema_hash": "828ef7790960178e",
-      "schema_chars": 718
+      "schema_hash": "06c11f32204a9ae1",
+      "schema_chars": 745
     },
     "topic-extraction": {
       "version": "v1",

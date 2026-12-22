@@ -728,14 +728,14 @@
     }
   },
   "temporalClassifierSchema": {
-    "sha256": "828ef7790960178e",
+    "sha256": "06c11f32204a9ae1",
     "schema": {
       "description": "Temporal classification of a forecast claim",
       "type": "object",
       "properties": {
         "claim_deadline": {
           "type": "string",
-          "description": "ISO date (YYYY-MM-DD) the claim text implies, or null if none",
+          "description": "Last day (YYYY-MM-DD) of the time limit the claim text states, or null if it states none",
           "nullable": true
         },
         "direction": {

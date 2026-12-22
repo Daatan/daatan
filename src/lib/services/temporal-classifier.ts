@@ -10,7 +10,7 @@ import { forStage } from '@/lib/llm/stageModels'
 const log = createLogger('temporal-classifier')
 
 /** Bump whenever the prompt text materially changes, in the same change. */
-export const CLASSIFIER_VERSION = 'v2'
+export const CLASSIFIER_VERSION = 'v3'
 
 const CLASSIFY_TIMEOUT_MS = 15_000
 
@@ -20,7 +20,7 @@ export const temporalClassifierSchema: Schema = {
   properties: {
     claim_deadline: {
       type: SchemaType.STRING,
-      description: 'ISO date (YYYY-MM-DD) the claim text implies, or null if none',
+      description: 'Last day (YYYY-MM-DD) of the time limit the claim text states, or null if it states none',
       nullable: true,
     },
     direction: {
