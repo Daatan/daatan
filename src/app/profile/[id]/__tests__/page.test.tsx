@@ -76,7 +76,7 @@ describe('profile/[id] page generateMetadata', () => {
     expect(metadata.robots).toBeUndefined()
   })
 
-  it('noindexes a private user regardless of content', async () => {
+  it('describes a non-public user as an unknown one, without the name', async () => {
     mockFindFirst.mockResolvedValue({
       name: 'Bob',
       username: 'bob',
@@ -86,7 +86,8 @@ describe('profile/[id] page generateMetadata', () => {
 
     const metadata = await generateMetadata({ params, searchParams: Promise.resolve({}) })
 
-    expect(metadata.robots).toEqual({ index: false, follow: false })
+    expect(metadata.robots).toEqual({ index: false })
+    expect(metadata.title).toBe('User Not Found')
   })
 
   it('canonicalizes a username profile to /profile/<username>', async () => {
@@ -180,7 +181,7 @@ describe('profile/[id] page redirects (#2379)', () => {
     vi.clearAllMocks()
     mockAuth.mockResolvedValue(null)
     mockTagFindMany.mockResolvedValue([])
-    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Alice', username: 'alice', image: null, website: null })
+    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Alice', username: 'alice', isPublic: true, image: null, website: null })
   })
 
   it('moves the id URL to the username URL', async () => {
@@ -197,7 +198,7 @@ describe('profile/[id] page redirects (#2379)', () => {
   })
 
   it('renders the id URL of a user without a username', async () => {
-    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Alice', username: null, image: null, website: null })
+    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Alice', username: null, isPublic: true, image: null, website: null })
     await expect(open('cuid1')).resolves.toBeTruthy()
   })
 
@@ -207,10 +208,37 @@ describe('profile/[id] page redirects (#2379)', () => {
   })
 })
 
+describe('profile/[id] page of a non-public user', () => {
+  const open = (id: string) =>
+    PublicProfilePage({ params: Promise.resolve({ id }), searchParams: Promise.resolve({}) })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    mockTagFindMany.mockResolvedValue([])
+    mockFindFirst.mockResolvedValue({ id: 'cuid1', name: 'Bob', username: 'bob', isPublic: false, image: null, website: null })
+  })
+
+  // By id too: the 308 to the username URL must not come first.
+  it.each([
+    ['a signed-out visitor', 'bob', null],
+    ['a signed-out visitor', 'cuid1', null],
+    ['another user', 'bob', { user: { id: 'cuid2', role: 'USER' } }],
+  ])('is a 404 for %s at /profile/%s', async (_who, id, session) => {
+    mockAuth.mockResolvedValue(session)
+    await expect(open(id)).rejects.toThrow(/^NOT_FOUND$/)
+    expect(mockTagFindMany).not.toHaveBeenCalled()
+  })
+
+  it('still sends the owner to their own profile', async () => {
+    mockAuth.mockResolvedValue({ user: { id: 'cuid1' } })
+    await expect(open('bob')).rejects.toThrow(/^307 \/profile$/)
+  })
+})
+
 describe('profile/[id] page header counts', () => {
   it('counts only what the profile lists (forecasts an anonymous visitor may view)', async () => {
     vi.clearAllMocks()
-    mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', image: null, website: null, _count: { predictions: 0, commitments: 0 } })
+    mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', isPublic: true, image: null, website: null, _count: { predictions: 0, commitments: 0 } })
     mockTagFindMany.mockResolvedValue([])
 
     await PublicProfilePage({ params: Promise.resolve({ id: 'alice' }), searchParams: Promise.resolve({}) })
@@ -225,7 +253,7 @@ describe('profile/[id] page header counts', () => {
 
 describe('profile/[id] page tag list', () => {
   it('counts only forecasts the profile lists (an anonymous visitor may view them)', async () => {
-    mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', image: null, website: null })
+    mockFindFirst.mockResolvedValue({ id: 'u1', name: 'Alice', username: 'alice', isPublic: true, image: null, website: null })
     mockTagFindMany.mockResolvedValue([])
 
     await PublicProfilePage({ params: Promise.resolve({ id: 'alice' }), searchParams: Promise.resolve({}) })

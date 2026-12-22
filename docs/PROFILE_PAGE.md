@@ -80,6 +80,8 @@ Returns counts for all three tabs plus the items for the active tab (20 per page
 | SEO JSON-LD | No | Yes |
 | Redirect if viewing own | N/A | Redirects to `/profile` |
 
+When the user's `isPublic` is false, `/profile/[id]` and its OG image are a `404` for everyone except that user, who is redirected to `/profile` as usual. They are also left out of the leaderboard and the sitemap.
+
 ## Scores Grid
 
 See `docs/SCORING_SYSTEMS.md` for full descriptions of each metric. ELO is the headline rating and lives in the profile header card; with `?tag=` it reads the materialized `UserTagRating` row (seeded lazily via `ensureTagRatingsSeeded`, the same path the leaderboard uses — no replay on the request path after the first visit to a tag).
