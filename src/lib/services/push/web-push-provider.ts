@@ -3,6 +3,7 @@ import { createLogger } from '@/lib/logger'
 import { getAppUrl } from '@/lib/branding'
 import { isSelfHosted } from '@/lib/edition'
 import type { PushProvider, PushSendResult, PushTarget, PushMessage } from './types'
+import { isAllowedPushEndpoint, pushEndpointHost } from './endpoint-hosts'
 
 const log = createLogger('push-service')
 
@@ -57,6 +58,15 @@ export const webPushProvider: PushProvider = {
     const keys = vapidKeys()
     if (!keys) {
       log.debug('Web push not configured (missing VAPID keys)')
+      return 'failed'
+    }
+
+    // Checked here too, not only at subscribe: this is where the POST goes out,
+    // and rows saved before the check existed were never vetted. 'failed', not
+    // 'stale': a push service missing from the list must not delete real
+    // subscriptions.
+    if (!isAllowedPushEndpoint(target.endpoint)) {
+      log.warn({ host: pushEndpointHost(target.endpoint) }, 'Push endpoint is not a known push service, not sending')
       return 'failed'
     }
 
