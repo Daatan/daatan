@@ -628,6 +628,7 @@
     "seeLess": "See less",
     "basedOn": "Based on",
     "evidenceEstimate": "Evidence estimate",
+    "estimateAsOf": "as of {date}",
     "publishedAfterTime": "Shown on the page: {value}%, after the adjustment for the time left",
     "publishedHeldAtPin": "Shown on the page: {value}%, held at the settlement pin",
     "oracleBadgeHint": "TruthMachine Oracle — calibrated multi-source estimate with confidence interval",

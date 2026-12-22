@@ -452,6 +452,45 @@ describe('ContextTimeline', () => {
     expect(screen.getByText(enMessages.context.settledBadge)).toBeInTheDocument()
   })
 
+  describe('the card against the number the page shows now (daatan#2646)', () => {
+    const snapshot = {
+      id: 's1',
+      summary: 'Old reading',
+      sources: [],
+      createdAt: '2026-09-06T10:00:00Z',
+      externalProbability: 34,
+      oracleSnapshot: { mean: 34, std: 20, ciLow: 1, ciHigh: 84, articlesUsed: 9, settled: false, sources: [] },
+    }
+    const renderCard = (pageProbability: number | null, over = {}) =>
+      renderWithIntl(
+        <ContextTimeline
+          predictionId="p1"
+          initialContext="Old reading"
+          initialSnapshots={[{ ...snapshot, ...over }]}
+          canAnalyze={false}
+          commitmentsOpen={false}
+          pageProbability={pageProbability}
+        />,
+      )
+
+    it('dates its own number and names the page number when later clock rows moved it', () => {
+      renderCard(8)
+      expect(screen.getByTestId('estimate-as-of')).toHaveTextContent('as of Sep 6, 2026')
+      expect(screen.getByTestId('published-after-time')).toHaveTextContent('Shown on the page: 8%, after the adjustment for the time left')
+    })
+
+    it('prefers the current number to the one its own write published', () => {
+      renderCard(8, { publishedProbability: 21 })
+      expect(screen.getByTestId('published-after-time')).toHaveTextContent('Shown on the page: 8%')
+    })
+
+    it('says nothing when the two numbers agree', () => {
+      renderCard(34)
+      expect(screen.queryByTestId('estimate-as-of')).not.toBeInTheDocument()
+      expect(screen.queryByTestId('published-after-time')).not.toBeInTheDocument()
+    })
+  })
+
   it('daatan#1718: hides the settled-pin note (but keeps the badge) while the forecast is still open to commitments', async () => {
     mockFetch.mockResolvedValue({
       ok: true,

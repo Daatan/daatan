@@ -7,7 +7,7 @@ import { toast } from 'react-hot-toast'
 import { useLocale, useTranslations } from 'next-intl'
 import { createClientLogger } from '@/lib/client-logger'
 import { toError } from '@/lib/utils/error'
-import { formatDisplayDateTime } from '@/lib/utils/date'
+import { formatDisplayDate, formatDisplayDateTime } from '@/lib/utils/date'
 import { truncateAtSentence } from '@/lib/utils/truncate-text'
 import { useCapabilities } from '@/components/CapabilitiesProvider'
 import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks'
@@ -157,6 +157,9 @@ type Props = {
   canAnalyze: boolean
   newsAnchor?: NewsAnchor | null
   onAiEstimate?: (value: AiEstimate | null) => void
+  /** The AI number the page shows now. The daily time adjustment writes `clock` rows, which
+   *  the timeline leaves out, so the newest snapshot here can be behind it (daatan#2646). */
+  pageProbability?: number | null
   /** daatan#1718 — mirrors ForecastDetailClient's `commitmentsOpen`: while the
    *  forecast is still ACTIVE and not locked, the settled-pin note below must
    *  stay hidden (same free-points exposure the banner in that component
@@ -202,6 +205,7 @@ export default function ContextTimeline({
   canAnalyze,
   newsAnchor,
   onAiEstimate,
+  pageProbability,
   commitmentsOpen,
 }: Props) {
   const hasInitialSnapshots = initialSnapshots != null
@@ -478,6 +482,8 @@ export default function ContextTimeline({
               const oracle = latest.oracleSnapshot ?? null
               const isOracle = oracle != null
               const held = isLatchHold(latest.meta)
+              const shown = pageProbability ?? latest.publishedProbability
+              const differs = shown != null && shown !== latest.externalProbability
               return (
                 <div className="mt-3 pt-3 border-t border-navy-600">
                   <div className="flex items-center gap-2 mb-1">
@@ -510,10 +516,15 @@ export default function ContextTimeline({
                         {Math.round(oracle.ciLow)}–{Math.round(oracle.ciHigh)}%
                       </span>
                     )}
+                    {differs && (
+                      <span className="ml-2 text-xs font-normal text-gray-400" data-testid="estimate-as-of">
+                        {t('estimateAsOf', { date: formatDisplayDate(latest.createdAt, locale) })}
+                      </span>
+                    )}
                   </p>
-                  {latest.publishedProbability != null && latest.publishedProbability !== latest.externalProbability && (
+                  {differs && (
                     <p className="text-xs text-gray-400 mt-1" data-testid="published-after-time">
-                      {t(held ? 'publishedHeldAtPin' : 'publishedAfterTime', { value: latest.publishedProbability })}
+                      {t(held ? 'publishedHeldAtPin' : 'publishedAfterTime', { value: shown })}
                     </p>
                   )}
                   {/* daatan#1718: narrows the same way ForecastDetailClient's
