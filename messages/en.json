@@ -274,6 +274,7 @@
   "Forecasts": {
     "title": "Edit Forecast",
     "editingInOriginal": "Editing in {language} — the public English version updates automatically.",
+    "originalDiverged": "The English of these fields has changed since the author wrote them, so the form shows the English. The author's original:",
     "backToForecast": "Back to Forecast",
     "claimLabel": "Claim Text",
     "detailsLabel": "Details / Context",

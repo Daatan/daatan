@@ -51,6 +51,8 @@ interface Prediction {
   options: PredictionOption[]
   originalLanguage?: string | null
   original?: { claimText?: string; detailsText?: string; resolutionRules?: string }
+  /** The author's text of a field whose English changed since without it (daatan#2486). */
+  divergedOriginal?: { claimText?: string; resolutionRules?: string }
 }
 
 interface EditForm {
@@ -208,7 +210,13 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
       }
 
       const updated = await response.json()
-      setPrediction(updated)
+      // The save response has no originals. One that was diverged stays so until its field is rewritten.
+      const keptOriginal = (field: 'claimText' | 'resolutionRules') =>
+        submitted[field] === savedForm[field] ? prediction.divergedOriginal?.[field] : undefined
+      setPrediction({
+        ...updated,
+        divergedOriginal: { claimText: keptOriginal('claimText'), resolutionRules: keptOriginal('resolutionRules') },
+      })
       setSaveSuccess(true)
 
       // Update form with saved values. When editing in the original language, the
@@ -267,6 +275,10 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
   const isMultipleChoice = prediction.outcomeType === 'MULTIPLE_CHOICE'
   const textDir = editLang && RTL_LANGS.has(editLang) ? 'rtl' : undefined
   const justSaved = saveSuccess && !isDirty
+  const divergedFields = [
+    { label: t('claimLabel'), text: prediction.divergedOriginal?.claimText },
+    { label: t('resolutionRulesLabel'), text: prediction.divergedOriginal?.resolutionRules },
+  ].filter(({ text }) => !!text)
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
@@ -298,6 +310,21 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
               language: new Intl.DisplayNames([locale], { type: 'language' }).of(editLang) || editLang,
             })}
           </span>
+        </div>
+      )}
+
+      {divergedFields.length > 0 && (
+        <div className="mb-6 flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/10 px-4 py-3 text-sm text-amber-300/90">
+          <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
+          <div className="min-w-0 space-y-2">
+            <p>{t('originalDiverged')}</p>
+            {divergedFields.map(({ label, text }) => (
+              <div key={label}>
+                <p className="font-medium">{label}</p>
+                <p dir={textDir} className="whitespace-pre-wrap break-words text-white">{text}</p>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

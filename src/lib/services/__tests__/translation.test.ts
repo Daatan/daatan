@@ -18,6 +18,7 @@ vi.mock('@/lib/llm/providers/vertex', async (importOriginal) => ({
 import {
   translatePrediction,
   getCachedPredictionTranslation,
+  getDivergedOriginal,
   sourceHash,
   callGeminiTranslate,
   headlineTranslationProblem,
@@ -310,6 +311,47 @@ describe('translatePrediction — content-aware cache', () => {
 
     const detailsPrompt = vi.mocked(llmService.generateContent).mock.calls[1][0].prompt
     expect(detailsPrompt).not.toContain('already translated as')
+  })
+
+  describe("the author's original (daatan#2486)", () => {
+    const stale = (fieldName: string) => ({ fieldName, translatedText: `author ${fieldName}`, sourceHash: sourceHash('older English') })
+    const ROWS = [stale('claimText'), stale('detailsText'), stale('resolutionRules')]
+    const writtenFields = () =>
+      vi.mocked(prisma.predictionTranslation.upsert).mock.calls.map((c) => c[0].create.fieldName)
+
+    beforeEach(() => {
+      vi.mocked(prisma.prediction.findUnique).mockResolvedValue({ ...PREDICTION, originalLanguage: 'he' } as never)
+      vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue(ROWS as never)
+    })
+
+    it('is never translated over: a stale claim and rules come back in English', async () => {
+      const result = await translatePrediction('p1', 'he')
+
+      expect(result.claimText).toBe(PREDICTION.claimText)
+      expect(result.resolutionRules).toBe(PREDICTION.resolutionRules)
+      // Details may be machine-made after a context update, so they still re-translate.
+      expect(result.detailsText).toBe('TRANSLATED')
+      expect(writtenFields()).toEqual(['detailsText'])
+    })
+
+    it('does not stop another language from re-translating', async () => {
+      await translatePrediction('p1', 'ru')
+      expect(writtenFields()).toEqual(['claimText', 'detailsText', 'resolutionRules'])
+    })
+
+    it('does not stop a field that has no original row from being translated', async () => {
+      vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue([] as never)
+      await translatePrediction('p1', 'he')
+      expect(writtenFields()).toEqual(['claimText', 'detailsText', 'resolutionRules'])
+    })
+
+    it('getDivergedOriginal returns only the stale claim and rules', async () => {
+      vi.mocked(prisma.predictionTranslation.findMany).mockResolvedValue([
+        { ...stale('claimText'), sourceHash: sourceHash(PREDICTION.claimText) },
+        stale('resolutionRules'),
+      ] as never)
+      expect(await getDivergedOriginal('p1', 'he')).toEqual({ resolutionRules: 'author resolutionRules' })
+    })
   })
 
   it('re-translates legacy rows with a null source hash', async () => {

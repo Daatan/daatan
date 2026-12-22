@@ -274,6 +274,7 @@
   "Forecasts": {
     "title": "Redakti Prognozon",
     "editingInOriginal": "Redaktado en {language} — la publika angla versio ĝisdatiĝas aŭtomate.",
+    "originalDiverged": "La angla teksto de ĉi tiuj kampoj ŝanĝiĝis de kiam la aŭtoro verkis ilin, do la formularo montras la anglan. La originala teksto de la aŭtoro:",
     "backToForecast": "Reen al Prognozo",
     "claimLabel": "Aserto-Teksto",
     "detailsLabel": "Detaloj / Kunteksto",

@@ -10,7 +10,7 @@ import {
   deleteForecast,
   ForecastTranslationUnavailableError,
 } from '@/lib/services/forecast'
-import { getCachedPredictionTranslation } from '@/lib/services/translation'
+import { getCachedPredictionTranslation, getDivergedOriginal } from '@/lib/services/translation'
 import { loadForecastView } from '@/lib/services/forecast-view'
 import { getRetroSimulation } from '@/lib/services/retro-simulation'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
@@ -66,16 +66,22 @@ export async function GET(
 
     // For non-English-authored forecasts, surface the author's original-language text so
     // the edit form can let them edit in their own language (claimText is English-canonical).
-    const original =
+    // An original that no longer matches the English comes apart from it: the form sends every
+    // field on save, so one loaded into a field would be translated over the current English.
+    const [original, divergedOriginal] =
       prediction.originalLanguage && prediction.originalLanguage !== 'en'
-        ? await getCachedPredictionTranslation(prediction.id, prediction.originalLanguage)
-        : undefined
+        ? await Promise.all([
+            getCachedPredictionTranslation(prediction.id, prediction.originalLanguage),
+            getDivergedOriginal(prediction.id, prediction.originalLanguage),
+          ])
+        : []
 
     return NextResponse.json({
       ...prediction,
       totalCuCommitted,
       userCommitment,
       original,
+      divergedOriginal,
     })
   } catch (error) {
     return handleRouteError(error, 'Failed to fetch prediction')
