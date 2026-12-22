@@ -8,6 +8,7 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { LogIn, Loader2, AlertCircle, Mail, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { analytics } from '@/lib/analytics'
+import { safeCallbackPath } from '@/lib/auth/callback-path'
 import { useTranslations } from 'next-intl'
 
 export default function SignInClient() {
@@ -17,7 +18,7 @@ export default function SignInClient() {
   
   const router = useRouter()
   const searchParams = useSearchParams()
-  const callbackUrl = searchParams.get('callbackUrl') || '/'
+  const callbackUrl = safeCallbackPath(searchParams.get('callbackUrl'))
   const error = searchParams.get('error')
 
   const [formData, setFormData] = useState({

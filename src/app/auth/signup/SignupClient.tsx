@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { toError } from '@/lib/utils/error'
+import { safeCallbackPath } from '@/lib/auth/callback-path'
 import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -14,7 +15,7 @@ export default function SignupClient() {
   const t = useTranslations('auth.signup')
   const router = useRouter()
   const searchParams = useSearchParams()
-  const callbackUrl = searchParams.get('callbackUrl') || '/'
+  const callbackUrl = safeCallbackPath(searchParams.get('callbackUrl'))
   const invite = searchParams.get('invite') || undefined
 
   const [formData, setFormData] = useState({
