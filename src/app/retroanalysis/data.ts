@@ -54,7 +54,7 @@ export const analyses: AnalysisData[] = [
       { source: 'BUSINESS INSIDER', date: '2022-01-21' },
       { source: 'NPR', date: '2022-02-22' },
       { source: 'ROSSIYSKAYA GAZETA', date: '2021-09-17' },
-      { source: 'OILPRICE', date: '2022-01-25' },
+      { source: 'HANDELSBLATT', date: '2021-09-21' },
     ],
     rightItems: [
       { source: 'VEDOMOSTI', date: '2021-12-01' },
