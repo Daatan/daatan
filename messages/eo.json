@@ -628,6 +628,7 @@
     "seeLess": "Vidi malpli",
     "basedOn": "Surbaze de",
     "evidenceEstimate": "Takso laŭ la novaĵoj",
+    "estimateAsOf": "stato je {date}",
     "publishedAfterTime": "Sur la paĝo montriĝas {value}%, post alĝustigo laŭ la restanta tempo",
     "publishedHeldAtPin": "Sur la paĝo montriĝas {value}%, tenata ĉe la decid-fikso",
     "oracleBadgeHint": "Orakulo — kalibrita takso el multaj fontoj kun fidintervalo",

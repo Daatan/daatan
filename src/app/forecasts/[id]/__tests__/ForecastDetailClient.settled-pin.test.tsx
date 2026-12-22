@@ -17,7 +17,7 @@ vi.mock('@/components/forecasts/ConfidenceSlider', () => ({ default: () => null 
 // Keep the module's real exports (types, helpers); only the component itself is stubbed out.
 vi.mock('@/components/forecasts/ContextTimeline', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/components/forecasts/ContextTimeline')>()),
-  default: () => null,
+  default: ({ pageProbability }: { pageProbability?: number | null }) => <div data-testid="card-page-probability">{pageProbability}</div>,
 }))
 vi.mock('../ModeratorResolutionSection', () => ({ ModeratorResolutionSection: () => null }))
 vi.mock('../_forecast/SimilarForecasts', () => ({ SimilarForecasts: () => null }))
@@ -154,6 +154,20 @@ describe('ForecastDetailClient — Oracul settlement-pin indicator (#1250, narro
     })
 
     expect(screen.getByTestId('settled-pin-notice')).toHaveTextContent(enMessages.forecast.settledPinNotice)
+  })
+
+  it('tells the context card the number the gauge shows (daatan#2646)', async () => {
+    const glided = makePrediction({ confidence: 8 })
+    global.fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => glided })
+    await act(async () => {
+      render(wrap(
+        <ForecastDetailClient
+          initialData={glided as never}
+          initialContextSnapshots={makeSnapshots(false, { externalProbability: 34 })}
+        />,
+      ))
+    })
+    expect(screen.getByTestId('card-page-probability')).toHaveTextContent('8')
   })
 
   it('renders no notice when the latest snapshot is not settled', async () => {

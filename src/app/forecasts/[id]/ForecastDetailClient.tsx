@@ -571,6 +571,7 @@ export default function ForecastDetailClient({
         )}
         newsAnchor={prediction.newsAnchor}
         onAiEstimate={setAiEstimate}
+        pageProbability={aiEstimate?.probability ?? prediction.confidence}
         commitmentsOpen={prediction.status === 'ACTIVE' && !commitmentsLocked}
       />
 

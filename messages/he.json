@@ -628,6 +628,7 @@
     "seeLess": "הצג פחות",
     "basedOn": "מבוסס על",
     "evidenceEstimate": "הערכה לפי הכתבות",
+    "estimateAsOf": "נכון ל־{date}",
     "publishedAfterTime": "בעמוד מוצג {value}% — לאחר התאמה לזמן שנותר",
     "publishedHeldAtPin": "בעמוד מוצג {value}% — נעיצת ההכרעה נשמרת",
     "oracleBadgeHint": "אוראקול — הערכה מכוילת ממקורות רבים עם רווח סמך",
