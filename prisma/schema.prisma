@@ -540,6 +540,9 @@ model Prediction {
   // Mirror of the above (daatan#1498): the latest evidence snapshot asserts
   // settlement while `settled` is false. Same fire/re-arm idiom.
   unlatchedPinAlertAt         DateTime? @map("unlatched_pin_alert_at")
+  // When the daily requote summary last listed this forecast because its settled votes are too
+  // old or too weak to pin (daatan#2596). Never cleared: a settled vote added later re-arms it.
+  agedPinAlertAt              DateTime? @map("aged_pin_alert_at")
   // Human dismissal from the Awaiting Resolution queue (daatan#1659). recordEstimate
   // recomputes awaitingAiResolution from the bare probability on every write, so a
   // clear alone is undone by the next requote. While set, the flag stays false as

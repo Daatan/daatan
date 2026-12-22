@@ -1544,8 +1544,17 @@ export function notifyMarketClosedWhileOpen(
   sendChannelNotification(msg, 'noisy')
 }
 
-/** Forecasts listed by name under the requote summary's conflict line; the rest are counted. */
-const REQUOTE_SUMMARY_MAX_CONFLICTS = 8
+/** Forecasts listed by name under each list of the requote summary; the rest are counted. */
+const REQUOTE_SUMMARY_MAX_LISTED = 8
+
+function requoteSummaryList(items: { id: string; slug: string | null; claimText: string }[]): string[] {
+  return [
+    ...items
+      .slice(0, REQUOTE_SUMMARY_MAX_LISTED)
+      .map((c) => `• <a href="${forecastUrl(c)}">${truncate(c.claimText, 80)}</a>`),
+    ...(items.length > REQUOTE_SUMMARY_MAX_LISTED ? [`… and ${items.length - REQUOTE_SUMMARY_MAX_LISTED} more`] : []),
+  ]
+}
 
 /** Daily fleet digest for the requote cron — only sent when something moved. */
 export function notifyRequoteSummary(s: {
@@ -1565,10 +1574,14 @@ export function notifyRequoteSummary(s: {
   /** Forecasts whose settlement pin is blocked by settled votes in both directions
    *  (retro#1223). Listed daily until someone excludes the wrong vote. */
   settlementConflicts?: { id: string; slug: string | null; claimText: string }[]
+  /** Forecasts with settled votes too old or too weak to pin (daatan#2596). Each is listed
+   *  once, and again when a new settled vote arrives. */
+  agedPins?: { id: string; slug: string | null; claimText: string }[]
 }): void {
   if (isDevEnv()) return
 
   const conflicts = s.settlementConflicts ?? []
+  const agedPins = s.agedPins ?? []
   const msg = [
     `🕐 <b>Requote summary</b>`,
     `Glided: ${s.glided} · Pinned: ${s.pinned} · Max Δ: ${s.maxDeltaPts}pt${s.divergences ? ` · Divergences: ${s.divergences}` : ''}`,
@@ -1579,12 +1592,13 @@ export function notifyRequoteSummary(s: {
     ...(conflicts.length
       ? [
           `⚖️ Pin blocked by settled votes in both directions: ${conflicts.length}. One vote is likely a misread: check the minority vote and exclude it.`,
-          ...conflicts
-            .slice(0, REQUOTE_SUMMARY_MAX_CONFLICTS)
-            .map((c) => `• <a href="${forecastUrl(c)}">${truncate(c.claimText, 80)}</a>`),
-          ...(conflicts.length > REQUOTE_SUMMARY_MAX_CONFLICTS
-            ? [`… and ${conflicts.length - REQUOTE_SUMMARY_MAX_CONFLICTS} more`]
-            : []),
+          ...requoteSummaryList(conflicts),
+        ]
+      : []),
+    ...(agedPins.length
+      ? [
+          `⏳ Settled votes too old or too weak to pin: ${agedPins.length}. The clock keeps moving these numbers: check whether the forecast can be resolved.`,
+          ...requoteSummaryList(agedPins),
         ]
       : []),
   ].join('\n')
