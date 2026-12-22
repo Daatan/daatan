@@ -90,7 +90,7 @@ Production and staging run on **two independent boxes**, both GCE VMs in `europe
 │  └───────────────────────────┘  │ │  └───────────────────────────┘   │
 └────────────────┬────────────────┘ └────────────────┬────────────────┘
                  ▼                                   ▼
-      gs://daatan-prod-backups-...     gs://daatan-staging-backups-...
+      gs://daatan-prod-backups-...     (staging: no backups)
 
                  ▼ (HTTPS, x-api-key)
       ┌──────────────────────────────────────┐
@@ -376,7 +376,7 @@ tests/
 |----------|------|---------|
 | EC2 Instances + Elastic IPs | — | **Destroyed** in the AWS exit (Daatan/platform#76): staging ran on t3.small until 2026-12-04, prod on t3.medium until 2026-12-07 |
 | Route 53 | — | **Deleted** in the AWS exit (Daatan/platform#76): the zone and its records; DNS is Google Cloud DNS (Daatan/platform `gcp/dns.tf`) |
-| S3 Buckets | DB backups | `daatan-db-backups-272007598366` and `daatan-db-backups-staging-272007598366` were **deleted** on 2026-12-22 (Daatan/platform#76). Backups are in GCS since 2026-12-03 (`daatan-prod-backups-654644841675`, `daatan-staging-backups-654644841675`) |
+| S3 Buckets | DB backups | `daatan-db-backups-272007598366` and `daatan-db-backups-staging-272007598366` were **deleted** on 2026-12-22 (Daatan/platform#76). Prod dumps are in GCS since 2026-12-03 (`daatan-prod-backups-654644841675`); staging has no backups, its database is rebuilt from migrations |
 | Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
 | IAM Role | EC2 Profile (prod) | `daatan-ec2-role-prod` — SSM + S3 backup/upload access (prod buckets) + Secrets Manager (`daatan-env-prod`) |
 | IAM Role | EC2 Profile (staging) | `daatan-ec2-role-staging` — SSM + S3 backup/upload access (staging buckets) + Secrets Manager (`daatan-env-staging`) |
