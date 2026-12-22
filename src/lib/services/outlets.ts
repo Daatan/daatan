@@ -1,5 +1,8 @@
 import { env } from '@/env'
+import { createLogger } from '@/lib/logger'
 import type { LocalizedText } from '@/lib/utils/outlet-identity'
+
+const log = createLogger('outlets')
 
 export interface PublicOutletLink {
   label: string
@@ -69,7 +72,13 @@ export async function getPublicOutletDetail(name: string): Promise<PublicOutletD
       headers: { 'x-api-key': env.NEWS_INDEXER_API_KEY },
       cache: 'no-store',
     })
-    if (!res.ok) return null
+    if (!res.ok) {
+      // A rejected key looks like an unknown outlet to the visitor, so it has to show up here (#2322).
+      if (res.status === 401 || res.status === 403) {
+        log.warn({ status: res.status }, 'news-indexer rejected NEWS_INDEXER_API_KEY')
+      }
+      return null
+    }
 
     const data = await res.json()
     return {
