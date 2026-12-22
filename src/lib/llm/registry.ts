@@ -155,18 +155,37 @@ export interface StageEntry {
   evalResult?: { model: string; ref: string }
 }
 
+/**
+ * The replacement for `gemini-2.5-flash` and `gemini-2.5-pro`, which Vertex serves until
+ * 2027-03-31 (daatan#1763). Stages move one by one, each after its eval passed on this model
+ * (2026-12-22); the chain default moves last. `gemini-3.5-flash-lite` failed the moderation
+ * and rules-direction evals. Not moved yet, and why: `context_summary` answers
+ * NO_RELEVANT_FACTS three times as often (9 against 3 of 16); `topic_suggest` takes 50-55 s of
+ * its 60 s; `temporal_classifier` reads the direction differently on 6 of 258 claims; `headline`
+ * turns "by December 31, 2031" into "by 2032" twice as often (6 against 3 of 40) and takes
+ * p50 11 s against 3 s; `translation_check` was tried on 3 cases only; the other stages on the
+ * chain default have no eval on it.
+ */
+const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
+
 /** Every `llmService` call site by stage (#1800). `temperature: 0` = deterministic. */
 export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
   express_draft: {
+    primary: NEXT_GEMINI,
     params: { temperature: 0.2, reasoningBudget: 512 },
     note:
-      "Thinking capped for the draft (#1890 option B). Default (dynamic) thinking spent ~1,300 tokens and made the draft the slowest creation stage: bench on 16 polarity cases x 3, p50 7.5 s / p90 16.4 s / max 26.6 s. At 512: p50 4.6 s / p90 5.4 s / max 6.0 s, no polarity flips, every claim in English. 0 is faster still but copied 9 of 48 non-English inputs verbatim instead of translating them. A searching draft (daatan#2290: `gemini-3.5-flash-lite` with `googleSearch`, one call, no lookup) is wired but off: in confirm runs 2 and 3 (scripts/eval-express-grounded.ts, its `search` arm vs this entry, 55 date drafts each) it was 4-5x faster (p90 ~3.5 s vs 15 s) with as many dates in range (44 vs 40, 44 vs 44) but more confidently wrong ones (3 vs 0, 5 vs 4), nearly all a government-formation deadline taken from the first mandate. To switch: `primary` Flash-Lite, `googleSearch: true`, drop `reasoningBudget` (512 made Flash-Lite skip search), re-run that eval, `UPDATE_GOLDENS=1`.",
+      "Thinking capped for the draft (#1890 option B). Default (dynamic) thinking spent ~1,300 tokens and made the draft the slowest creation stage: bench on 16 polarity cases x 3, p50 7.5 s / p90 16.4 s / max 26.6 s. At 512: p50 4.6 s / p90 5.4 s / max 6.0 s, no polarity flips, every claim in English (all on 2.5-flash; 3.8-flash at 512 thinks 0 tokens on this prompt and is as fast: p50 5.0 s against 4.5 s side by side, daatan#1763). 0 is faster still but copied 9 of 48 non-English inputs verbatim instead of translating them. A searching draft (daatan#2290: `gemini-3.5-flash-lite` with `googleSearch`, one call, no lookup) is wired but off: in confirm runs 2 and 3 (scripts/eval-express-grounded.ts, its `search` arm vs this entry, 55 date drafts each) it was 4-5x faster (p90 ~3.5 s vs 15 s) with as many dates in range (44 vs 40, 44 vs 44) but more confidently wrong ones (3 vs 0, 5 vs 4), nearly all a government-formation deadline taken from the first mandate. To switch: `primary` Flash-Lite, `googleSearch: true`, drop `reasoningBudget` (512 made Flash-Lite skip search), re-run that eval, `UPDATE_GOLDENS=1`.",
     eval: 'scripts/eval-express-grounded.ts, scripts/check-express-polarity.ts',
-    evalResult: { model: 'gemini-2.5-flash', ref: 'daatan#2290 confirm run 3, rollback arm' },
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: check-express-polarity, -event-deadline, -brand-names and check-start-date' },
   },
   express_topic: { params: { temperature: 0 } },
   guess_chances: { params: { temperature: 0 } },
-  moderation: { params: { temperature: 0 }, eval: 'scripts/check-moderation-regression.ts' },
+  moderation: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0 },
+    eval: 'scripts/check-moderation-regression.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: all cases pass' },
+  },
   tags: { params: { temperature: 0 } },
   prediction_extract: { params: { temperature: 0 } },
   translation: { params: { temperature: 0 } },
@@ -194,33 +213,46 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
   temporal_classifier: { params: { temperature: 0 } },
   relation_typer: { params: { temperature: 0 } },
   backfill_rules: { params: { temperature: 0 } },
-  research_queries: { params: { temperature: 0 } },
+  research_queries: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0 },
+    eval: 'scripts/check-conjunction-resolution.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: all cases pass' },
+  },
   research_verdict: {
-    primary: { provider: 'google', model: 'gemini-2.5-pro' },
+    primary: NEXT_GEMINI,
     params: { temperature: 0 },
     timeoutMs: 75_000,
     note:
-      "The strongest Gemini tier: resolution research is low-volume (rate-limited per user) and exactly the multi-source rules-reasoning task where pro beats flash. Query generation stays on the chain default; non-Google fallback legs keep their own models. Timeout #2096: the 30 s default cut Pro off in 3 of 15 prod verdicts, and its slowest success took 27.5 s. nginx allows 120 s for /api/, and this has to leave room for the search before it.",
-    eval: 'scripts/check-conjunction-resolution.ts',
+      "gemini-2.5-pro until daatan#1763 (2026-12-22), chosen as the strongest tier for a multi-source rules-reasoning task. Vertex has no stable Pro after 2.5, and 3.8-flash passes every case of both evals. Timeout #2096: the 30 s default cut 2.5 Pro off in 3 of 15 prod verdicts, and its slowest success took 27.5 s. nginx allows 120 s for /api/, and this has to leave room for the search before it.",
+    eval: 'scripts/check-conjunction-resolution.ts, scripts/check-repeat-wording.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: all cases pass' },
   },
   grounded_date: {
-    params: { temperature: 0 },
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
     timeoutMs: 15_000,
     note:
-      'Not on the chain: one Vertex call with the googleSearch tool (groundedDateLookup.ts). Timeout measured 4.4–10.4 s (2026-09-18); p50 4.4 s / p90 8.4 s on 28 calls (2026-11-02, #1890). Raised from 10 s (daatan#2199): every `unavailable` in prod 2026-10-16..11-15 (4/4) was this timeout. A thinking cap cost accuracy for ~0.3 s, so the slow tail is cut by the timeout instead.',
+      'Not on the chain: one Vertex call with the googleSearch tool (groundedDateLookup.ts). Timeout measured 4.4–10.4 s (2026-09-18); p50 4.4 s / p90 8.4 s on 28 calls (2026-11-02, #1890). Raised from 10 s (daatan#2199): every `unavailable` in prod 2026-10-16..11-15 (4/4) was this timeout. A thinking cap cost accuracy for ~0.3 s, so the slow tail is cut by the timeout instead. On 3.8-flash (daatan#1763, 2026-12-22, 12 questions) default thinking took p50 7.3 s / p90 17.4 s, past the timeout; at 512 it took p50 4.2 s / p90 5.0 s and every date set by a calendar matched 2.5-flash or corrected it (the 2028 Olympics end on 07-30, 2.5 often said 08-13).',
   },
   grounded_date_release: {
+    primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 0 },
     timeoutMs: 5_000,
     note:
       "daatan#2297: after the grounded lookup finds a date within 100 days, is it one edition of a recurring publication (an index, a jobs report) that the forecast doesn't pin? No search, primary leg only, and `timeoutMs` caps the whole call (groundedDateRelease.ts): on a failure the date is dropped, as on a lookup timeout. Measured 2026-12-01 on 98 labelled cases (31 of them held out): 0 of 64 dates that should stay dropped, 2 of 34 that should go kept; p50 0.8 s / p90 1.3 s / max 1.9 s.",
     eval: 'scripts/eval-grounded-date-release.ts',
-    evalResult: { model: 'gemini-2.5-flash', ref: 'daatan#2297, 2026-12-01: 96/98' },
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: 94/98 (2.5-flash 96/98); the two extra misses are a year out, past the 100-day gate' },
   },
   headline: { params: { temperature: 0 }, eval: 'scripts/check-headline-tense.ts' },
-  rules_direction: { params: { temperature: 0 }, eval: 'scripts/check-rules-direction.ts' },
-  rules_strength: { params: { temperature: 0 } },
-  claim_definedness: { params: { temperature: 0 } },
+  rules_direction: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0 },
+    eval: 'scripts/check-rules-direction.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: one case fails, `unclear` for `consistent`; both leave the rules untouched' },
+  },
+  rules_strength: { primary: NEXT_GEMINI, params: { temperature: 0 }, eval: 'scripts/check-start-date.ts' },
+  claim_definedness: { primary: NEXT_GEMINI, params: { temperature: 0 }, eval: 'scripts/check-claim-definedness.ts' },
   claim_compound: { params: { temperature: 0 } },
   retro_event_judge: { params: { temperature: 0 } },
   retro_event_check: {
@@ -230,10 +262,11 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
       "The Google leg's own limit, below its 30 s default, so the fallback (which also stops at CHECK_TIMEOUT_MS, 35 s) keeps about twice the 5 s it took (daatan#2229).",
   },
   retro_event_truth: {
+    primary: NEXT_GEMINI,
     params: { temperature: 0 },
     timeoutMs: 15_000,
     note:
-      'Runs beside retro_event_check and must not outlast it: 15 s for the Google leg, 25 s with the fallback (TRUTH_TIMEOUT_MS). Measured 2026-12-21 on 305 Vertex calls: p50 1.6 s, p95 3.1 s, max 4.7 s (daatan#2619).',
+      'Runs beside retro_event_check and must not outlast it: 15 s for the Google leg, 25 s with the fallback (TRUTH_TIMEOUT_MS). Measured 2026-12-21 on 305 Vertex calls: p50 1.6 s, p95 3.1 s, max 4.7 s (daatan#2619). 3.8-flash, 2026-12-22, 122 calls: 60 of 61 cases right, the miss is `neither` for `true`, which keeps the draft; p50 3.0 s, p95 4.4 s (daatan#1763).',
   },
   topic_suggest: {
     params: { temperature: 0 },

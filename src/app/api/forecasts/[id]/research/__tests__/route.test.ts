@@ -378,15 +378,15 @@ describe('POST /api/forecasts/[id]/research', () => {
     expect(response.status).toBe(200)
   })
 
-  it('runs the verdict on the pro-tier model and query generation on the chain default', async () => {
+  it('runs the verdict and the query generation on their own registry models', async () => {
     vi.mocked(prisma.prediction.findUnique).mockResolvedValue(basePrediction as never)
 
     await POST(makeRequest(), { params: Promise.resolve({ id: 'pred-1' }) })
 
     const queryGenCall = generateContentMock.mock.calls.find(c => isQueryGenPrompt(c[0].prompt))
     const verdictCall = generateContentMock.mock.calls.find(c => !isQueryGenPrompt(c[0].prompt))
-    expect(queryGenCall![0].model).toBeUndefined()
-    expect(verdictCall![0].model).toBe('gemini-2.5-pro')
+    expect(queryGenCall![0].model).toBe('gemini-3.8-flash')
+    expect(verdictCall![0].model).toBe('gemini-3.8-flash')
   })
 
   it('returns 200 with LLM result when all three initial searches fail', async () => {
