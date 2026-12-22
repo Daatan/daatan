@@ -17,6 +17,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
       name: true,
       username: true,
       image: true,
+      isPublic: true,
       eloRating: true,
       _count: {
         select: {
@@ -27,7 +28,7 @@ export default async function Image({ params }: { params: Promise<{ id: string }
     },
   })
 
-  if (!user) return new Response('Not Found', { status: 404 })
+  if (!user?.isPublic) return new Response('Not Found', { status: 404 })
 
   const initial = (user.name ?? '?').charAt(0).toUpperCase()
   const avatarSrc = user.image ? await ogAvatarSrc(user.image) : null

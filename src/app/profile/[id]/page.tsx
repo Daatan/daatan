@@ -61,15 +61,9 @@ export async function generateMetadata({ params, searchParams }: ProfilePageProp
     },
   })
 
-  if (!user) {
+  // A non-public profile reads as an unknown one: the page is a 404 and the name stays out of the title.
+  if (!user?.isPublic) {
     return { title: 'User Not Found', robots: { index: false } }
-  }
-
-  if (!user.isPublic) {
-    return {
-      title: `${user.name} — Profile`,
-      robots: { index: false, follow: false },
-    }
   }
 
   const hasContent = user._count.predictions > 0 || user._count.commitments > 0
@@ -109,15 +103,19 @@ export default async function PublicProfilePage({ params, searchParams }: Profil
     auth(),
     prisma.user.findFirst({
       where: { OR: [{ id }, { username: id }] },
-      select: { id: true, username: true },
+      select: { id: true, username: true, isPublic: true },
     }),
   ])
   const hrefOn = (path: string) => buildProfileUrl(path, { tab, tag: selectedTag, page }, new URLSearchParams())
   if (target && session?.user?.id === target.id) {
     redirect(hrefOn('/profile'))
   }
+  // Before the redirect below, which would give away the username behind an id.
+  if (!target?.isPublic) {
+    notFound()
+  }
   // One URL per profile (daatan#2379): the id URL moves to the username one.
-  if (target?.username && id !== target.username) {
+  if (target.username && id !== target.username) {
     permanentRedirect(hrefOn(`/profile/${target.username}`))
   }
 
