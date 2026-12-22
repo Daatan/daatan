@@ -5,13 +5,14 @@ import { useLocale, useTranslations } from 'next-intl'
 import ScrollNav from '../ScrollNav'
 import { retroHref } from '../links'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { Group, Leg, PoolRow, PriceSeries, Prices, Region, ReportRow, Side } from './types'
+import type { Basis, Group, Leg, PoolRow, PriceSeries, Prices, Region, ReportRow, Side } from './types'
 import { lcgSequence } from '@/lib/lcg'
 
 const GROUPS: Group[] = ['banks', 'agencies', 'insiders', 'press']
 const GROUP_COLOR: Record<Group, string> = { banks: '#2a78d6', agencies: '#1baf7a', insiders: '#eb6834', press: '#eda100' }
 const REGIONS: Region[] = ['en', 'ru', 'eu', 'ar']
 const LEG_FIELD: Record<Leg, 'pb' | 'pt'> = { brent: 'pb', ttf: 'pt' }
+const LEG_BASIS: Record<Leg, 'bb' | 'bt'> = { brent: 'bb', ttf: 'bt' }
 const THRESHOLD: Record<Leg, number> = { brent: 120, ttf: 200 }
 const THRESHOLD_LABEL: Record<Leg, string> = { brent: '$120', ttf: '€200' }
 const SIDE_PILL: Record<Side, string> = {
@@ -23,7 +24,7 @@ const SIDE_PILL: Record<Side, string> = {
 // Voice cards: the article numbers; name, role and note live in messages (retroEnergy.cards.<leg>.<tone>.<n>).
 const CARDS: Record<Leg, { hit: number[]; miss: number[] }> = {
   brent: { hit: [160, 206], miss: [120, 152] },
-  ttf: { hit: [8, 164], miss: [167, 5] },
+  ttf: { hit: [8, 14], miss: [167, 5] },
 }
 
 interface Agg { n: number; p: number; y: number; u: number; no: number }
@@ -138,6 +139,7 @@ export default function EnergyRetroReport({ rows, pool, prices }: { rows: Report
                 <span key={g} className="inline-flex items-center gap-2"><i className="w-3.5 h-[3px] rounded-sm" style={{ background: GROUP_COLOR[g] }} />{groupName(g)} <span className="font-mono text-gray-500">{pool.filter(r => r.g === g).length}</span></span>
               ))}
               <span className="inline-flex items-center gap-2"><i className="w-2 h-2 rounded-full bg-gray-400/60" />{t('who.oneArticle')}</span>
+              <span className="inline-flex items-center gap-2"><i className="w-2 h-2 rounded-full border border-gray-500" />{t('who.directionOnly')}</span>
             </div>
             {LEGS.map(l => (
               <div key={l} className="mt-4">
@@ -221,7 +223,7 @@ function NumbersGuide() {
   const scaleMarks: [number, string][] = [
     [0.2, t('numbers.eia')],
     [0.5, t('numbers.noView')],
-    [0.9, t('numbers.jpm')],
+    [0.8, t('numbers.jpm')],
   ]
   return (
     <section id="numbers" className="mt-12 scroll-mt-6">
@@ -234,7 +236,7 @@ function NumbersGuide() {
           <div dir="ltr" className="relative mt-14 mb-12 mx-2">
             <div className="h-2 rounded-full bg-linear-to-r from-rose-500 via-gray-300 to-teal-600" />
             {scaleMarks.map(([p, who], i) => (
-              <div key={who} className={`absolute flex flex-col w-40 whitespace-nowrap ${p > 0.85 ? '-translate-x-[calc(100%-6px)] items-end text-right' : '-translate-x-1/2 items-center text-center'} ${i % 2 ? 'top-3' : 'bottom-3 flex-col-reverse'}`} style={{ left: `${p * 100}%` }}>
+              <div key={who} className={`absolute flex flex-col w-40 whitespace-nowrap ${p > 0.75 ? '-translate-x-[calc(100%-6px)] items-end text-right' : '-translate-x-1/2 items-center text-center'} ${i % 2 ? 'top-3' : 'bottom-3 flex-col-reverse'}`} style={{ left: `${p * 100}%` }}>
                 <span className="w-px h-2.5 bg-gray-500" />
                 <span className="font-mono text-[11px] text-gray-900 font-medium">{p.toFixed(2)} {who}</span>
               </div>
@@ -379,7 +381,7 @@ function PChart({ leg, pool }: { leg: Leg; pool: PoolRow[] }) {
   const TX = TW + 12 * DAY
   const x = (t: number) => L + (t - T0) / (TX - T0) * (W - L - R)
   const y = (p: number) => T + (1 - p) * (H - T - B)
-  const pts = useMemo(() => pool.filter(r => r[f] != null).map(r => ({ g: r.g, t: Date.parse(r.d), p: r[f] as number })), [pool, f])
+  const pts = useMemo(() => pool.filter(r => r[f] != null).map(r => ({ g: r.g, t: Date.parse(r.d), p: r[f] as number, hollow: r[LEG_BASIS[leg]] === 'direction' })), [pool, f, leg])
   const jitter = useMemo(() => {
     const rnd = lcgSequence(pts.length * 2)
     return pts.map((_, i) => [(rnd[2 * i] - 0.5) * 4, (rnd[2 * i + 1] - 0.5) * 8])
@@ -427,7 +429,7 @@ function PChart({ leg, pool }: { leg: Leg; pool: PoolRow[] }) {
           ))}
         </g>
         {pts.map((r, i) => (
-          <circle key={i} cx={x(r.t) + jitter[i][0]} cy={y(r.p) + jitter[i][1]} r={narrow ? 2 : 2.5} fill={GROUP_COLOR[r.g]} fillOpacity={0.3} />
+          <circle key={i} cx={x(r.t) + jitter[i][0]} cy={y(r.p) + jitter[i][1]} r={narrow ? 2 : 2.5} {...(r.hollow ? { fill: 'none', stroke: GROUP_COLOR[r.g], strokeOpacity: 0.5 } : { fill: GROUP_COLOR[r.g], fillOpacity: 0.3 })} />
         ))}
         {lines.map(({ g, d }) => d && (
           <g key={g}>
@@ -448,7 +450,7 @@ function PChart({ leg, pool }: { leg: Leg; pool: PoolRow[] }) {
 type SortKey = 'n' | 'date' | 'voice_name' | 'p_brent' | 'p_ttf'
 type LegFilter = '' | Leg
 
-function PBar({ p, price, unit }: { p: number | null; price: number | null; unit: string }) {
+function PBar({ p, price, unit, basis }: { p: number | null; price: number | null; unit: string; basis: Basis | null }) {
   const t = useTranslations('retroEnergy')
   if (p == null) return <span className="text-gray-400">—</span>
   const s = sideOf(p)
@@ -459,6 +461,7 @@ function PBar({ p, price, unit }: { p: number | null; price: number | null; unit
         <span className={`px-2 py-0.5 rounded-full font-mono text-[11px] font-medium ${SIDE_PILL[s]}`}>{p.toFixed(2)}</span>
       </div>
       {price != null && <div className="mt-0.5 font-mono text-xs text-gray-500">{t('table.priceEstimate', { price: unit === '$' ? `$${price}` : `€${price}` })}</div>}
+      {price == null && basis === 'direction' && <div className="mt-0.5 text-xs text-gray-500">{t('table.directionOnly')}</div>}
     </div>
   )
 }
@@ -558,8 +561,8 @@ function ArticleTable({ rows }: { rows: ReportRow[] }) {
                   <span className="inline-block w-2 h-2 rounded-xs me-1.5" style={{ background: GROUP_COLOR[r.g] }} title={groupName(r.g)} />
                   {r.voice_name || '—'}<span className="block text-xs text-gray-500 leading-snug">{r.voice_affiliation}</span>
                 </td>
-                <td className="px-3 py-2.5"><PBar p={r.p_brent} price={r.price_brent} unit="$" /></td>
-                <td className="px-3 py-2.5"><PBar p={r.p_ttf} price={r.price_ttf} unit="€" /></td>
+                <td className="px-3 py-2.5"><PBar p={r.p_brent} price={r.price_brent} unit="$" basis={r.basis_brent} /></td>
+                <td className="px-3 py-2.5"><PBar p={r.p_ttf} price={r.price_ttf} unit="€" basis={r.basis_ttf} /></td>
                 <td className="px-3 py-2.5 min-w-[260px] max-w-[420px]">
                   <details>
                     <summary className="cursor-pointer text-[13px] text-gray-700 leading-snug">{r.summary}</summary>
