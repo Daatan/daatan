@@ -47,7 +47,7 @@
   {
     "stage": "claim_definedness",
     "file": "lib/llm/claimDefinedness.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: claimDefinednessSchema",
       "temperature": 0
@@ -64,7 +64,7 @@
   {
     "stage": "express_draft",
     "file": "lib/llm/expressPrediction.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: expressPredictionSchema",
       "temperature": 0.2,
@@ -82,7 +82,7 @@
   {
     "stage": "grounded_date_release",
     "file": "lib/llm/groundedDateRelease.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "googleTimeoutMs": 5000,
       "primaryOnly": true,
@@ -111,7 +111,7 @@
   {
     "stage": "moderation",
     "file": "lib/services/moderation.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: moderationSchema",
       "temperature": 0
@@ -138,7 +138,7 @@
   {
     "stage": "research_queries",
     "file": "lib/services/resolutionResearch.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: queryGenerationSchema",
       "temperature": 0
@@ -147,7 +147,7 @@
   {
     "stage": "research_verdict",
     "file": "lib/services/resolutionResearch.ts",
-    "model": "gemini-2.5-pro",
+    "model": "gemini-3.8-flash",
     "params": {
       "googleTimeoutMs": 75000,
       "primaryOnly": "expr: source === 'research' || source === 'topic-draft-check'",
@@ -177,7 +177,7 @@
   {
     "stage": "retro_event_truth",
     "file": "lib/services/retro-generator/check.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "googleTimeoutMs": 15000,
       "schema": "expr: retroEventTruthSchema",
@@ -187,7 +187,7 @@
   {
     "stage": "rules_direction",
     "file": "lib/llm/rulesDirection.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: rulesDirectionSchema",
       "temperature": 0
@@ -196,7 +196,7 @@
   {
     "stage": "rules_strength",
     "file": "lib/llm/rulesStrength.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: rulesStrengthSchema",
       "temperature": 0
