@@ -179,6 +179,39 @@ describe('POST /api/forecasts/[id]/context', () => {
 
   // daatan#2534: the automatic evidence path already takes a forecast that is closed for
   // stakes and awaiting resolution (daatan#2122); the manual update refused it.
+  describe('a run with nothing to say about the claim (daatan#2243)', () => {
+    const summaryEvent = async (response: Response) =>
+      (await response.text())
+        .split('\n\n')
+        .filter((chunk) => chunk.startsWith('data: '))
+        .map((chunk) => JSON.parse(chunk.slice('data: '.length)))
+        .find((e) => e.type === 'summary')
+    const run = () =>
+      POST(new NextRequest('http://localhost/api/forecasts/pred-1/context', { method: 'POST' }), {
+        params: Promise.resolve({ id: 'pred-1' }),
+      } as never)
+
+    it.each(['NO_RELEVANT_FACTS', 'NO_RELEVANT_FACTS.', 'The provided articles do not mention the claim.'])(
+      'keeps the text on the page when the model answers %j',
+      async (text) => {
+        vi.mocked(getForecastForContextUpdate).mockResolvedValue({
+          ...BASE_PREDICTION,
+          detailsText: 'The last useful text.',
+        } as never)
+        generateContentMock.mockResolvedValue({ text })
+        const event = await summaryEvent(await run())
+        expect(event.newContext).toBe('The last useful text.')
+        expect(saveContextUpdate).toHaveBeenCalledWith(expect.objectContaining({ summary: '' }))
+      },
+    )
+
+    it('stores a real summary as written', async () => {
+      const event = await summaryEvent(await run())
+      expect(event.newContext).toBe('A fresh summary.')
+      expect(saveContextUpdate).toHaveBeenCalledWith(expect.objectContaining({ summary: 'A fresh summary.' }))
+    })
+  })
+
   describe('which forecasts can be updated (daatan#2534)', () => {
     const DAY = 86_400_000
 

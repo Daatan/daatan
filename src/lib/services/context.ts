@@ -662,10 +662,13 @@ export async function recordEstimate(input: RecordEstimateInput) {
     prev,
   })
 
+  const rewritesUserText = policy.touchesUserContext && Boolean(input.summary)
   const predictionData: Prisma.PredictionUpdateInput = {
     ...estimateFields,
     ...(latchWrite ? { settled: true, settledAt: now } : {}),
-    ...(policy.touchesUserContext ? { detailsText: input.summary ?? '', contextUpdatedAt: now } : {}),
+    ...(policy.touchesUserContext ? { contextUpdatedAt: now } : {}),
+    // A run with nothing to say must not blank the last useful text (daatan#2243).
+    ...(rewritesUserText ? { detailsText: input.summary } : {}),
   }
 
   // Abstention diagnostics (daatan#1473): every abstain path already produced a reason
@@ -734,7 +737,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
     predictionOpIndex = ops.length
     ops.push(prisma.prediction.update({ where: { id: input.predictionId }, data: predictionData }))
   }
-  if (policy.touchesUserContext) {
+  if (rewritesUserText) {
     // This write overwrites the English summary — cached he/ru/eo translations
     // are now stale; dropping them makes SSR fall back until re-translation.
     ops.push(prisma.predictionTranslation.deleteMany({

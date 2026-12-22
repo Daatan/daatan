@@ -12,6 +12,7 @@ import { getArticleMetaByUrl } from '@/lib/services/forecast-sources'
 import { enrichOracleSources, stanceToPercent, stanceStdToPercent } from '@/lib/services/oracle-snapshot'
 import { addArticlesToPool, articleIdsByUrl, claimArticlesForExtraction, failClaimedArticles } from '@/lib/services/evidence-pool'
 import { resolvePooledEstimate, type ResolvedPoolEstimate, type SingleRunEstimate } from '@/lib/services/pooled-estimate'
+import { isSelfReferentialContext } from '@/lib/forecast-seo'
 import { createLogger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { aiResearchEnabled } from '@/lib/capabilities'
@@ -58,6 +59,16 @@ export const CONTEXT_SEARCH_WIDE_WINDOW_DAYS = 30
 // Lower this to trade non-indexed sources for latency — every top-up is a SERP round trip.
 export const CONTEXT_SEARCH_MIN_RESULTS = DEFAULT_MAX_ARTICLES
 
+
+/**
+ * The summary to store, or '' when this run found nothing to say about the claim: the model
+ * answered with the prompt's marker, or described its inputs instead of the world. An empty
+ * summary leaves the text on the page as it was (daatan#2243).
+ */
+function usableSummary(text: string): string {
+    const summary = text.trim()
+    return summary.includes('NO_RELEVANT_FACTS') || isSelfReferentialContext(summary) ? '' : summary
+}
 
 /** Raw Next.js 15 context where params is a Promise. Used for direct exports. */
 type RawRouteContext = {
@@ -214,7 +225,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
         const currentYear = new Date().getFullYear()
         const template = await getPromptTemplate('update-context')
         const changeInstruction = prediction.detailsText
-            ? `\nPrevious context summary:\n"${prediction.detailsText}"\n\nFocus on what has CHANGED since the previous summary. Highlight new developments.\n`
+            ? `\nText now on the page:\n"${prediction.detailsText}"\n\nKeep what is still true in it and add the new developments.\n`
             : ''
         const prompt = fillPrompt(template, {
             claimText: prediction.claimText,
@@ -570,12 +581,16 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
                 try {
                     // LLM runs concurrently with oracle (estimationRace already started above)
                     const result = await llmService.generateContent({ ...forStage('context_summary'), prompt })
-                    const newContextSummary = result.text.trim()
+                    const newContextSummary = usableSummary(result.text)
                     const llmMs = Date.now() - t1
                     const now = new Date()
 
                     // Push summary to client immediately — oracle may still be running
-                    send({ type: 'summary', newContext: newContextSummary, contextUpdatedAt: now })
+                    send({
+                        type: 'summary',
+                        newContext: newContextSummary || (prediction.detailsText ?? ''),
+                        contextUpdatedAt: now,
+                    })
 
                     // Await oracle (partially or fully done since it ran concurrently)
                     const estimationResult = await estimationRace
