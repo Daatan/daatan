@@ -10,8 +10,9 @@ vi.mock('@/lib/prisma', () => ({
   },
 }))
 
-const { sendNotification, setVapidDetails, errorLog, debugLog, mockIsSelfHosted } = vi.hoisted(() => ({
+const { sendNotification, setVapidDetails, errorLog, warnLog, debugLog, mockIsSelfHosted } = vi.hoisted(() => ({
   sendNotification: vi.fn(),
+  warnLog: vi.fn(),
   setVapidDetails: vi.fn(),
   errorLog: vi.fn(),
   debugLog: vi.fn(),
@@ -25,7 +26,7 @@ vi.mock('web-push', () => ({
 }))
 
 vi.mock('@/lib/logger', () => ({
-  createLogger: () => ({ debug: debugLog, info: vi.fn(), warn: vi.fn(), error: errorLog }),
+  createLogger: () => ({ debug: debugLog, info: vi.fn(), warn: warnLog, error: errorLog }),
 }))
 
 vi.mock('@/lib/edition', () => ({ isSelfHosted: mockIsSelfHosted }))
@@ -41,7 +42,7 @@ const deleteMany = vi.mocked(prisma.pushSubscription.deleteMany)
 const SUB = {
   id: 'sub-1',
   userId: 'user-1',
-  endpoint: 'https://push.example.com/1',
+  endpoint: 'https://fcm.googleapis.com/fcm/send/1',
   p256dh: 'p256dh',
   auth: 'auth',
   userAgent: null,
@@ -98,6 +99,16 @@ describe('dispatchBrowserPush', () => {
       expect.objectContaining({ where: { id: { in: ['sub-1'] } } }),
     )
     expect(deleteMany).not.toHaveBeenCalled()
+  })
+
+  it('sends nothing to a stored endpoint that is not a browser push service, and keeps the row', async () => {
+    findMany.mockResolvedValue([{ ...SUB, endpoint: 'https://169.254.169.254/latest/meta-data' }])
+
+    await dispatchBrowserPush('user-1', { title: 't', message: 'm', type: 'SYSTEM' })
+
+    expect(sendNotification).not.toHaveBeenCalled()
+    expect(deleteMany).not.toHaveBeenCalled()
+    expect(warnLog).toHaveBeenCalledWith({ host: '169.254.169.254' }, expect.stringContaining('not a known push service'))
   })
 
   it('prunes the subscription on a 410 Gone without logging an error', async () => {

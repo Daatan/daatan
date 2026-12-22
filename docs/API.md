@@ -574,10 +574,10 @@ Suggest relevant tags for a forecast. Rate-limited to 10 requests/hour per user 
 ## Push Notifications
 
 ### `POST /api/push/subscribe` — Auth
-Register (upsert) a Web Push subscription.
+Register (upsert) a Web Push subscription. The endpoint must be an `https` URL on a browser push service: `fcm.googleapis.com` (Chromium browsers; also `android.googleapis.com`), `*.push.services.mozilla.com` (Firefox), `*.push.apple.com` (Safari) or `*.notify.windows.com` (Edge). Anything else is `400` (`src/lib/services/push/endpoint-hosts.ts`). The sender checks the same list again before every POST and skips, without deleting, a stored row that fails it.
 
 ### `DELETE /api/push/subscribe` — Auth
-Remove a Web Push subscription.
+Remove a Web Push subscription. Any endpoint URL is accepted, so an old one can always be removed.
 
 ---
 
@@ -839,7 +839,7 @@ Fetch and extract text/title/date from a URL. Proxies to Oracul `/fetch-url`.
 
 **Response** `{ "text": "...", "title": "...", "date": "YYYY-MM-DD" }`
 
-**Safe URL fetching (SSRF).** Any server-side URL fetch goes through `assertSafeUrl` in `src/lib/utils/scraper.ts`: HTTPS-only, and after DNS resolution it rejects private, loopback, link-local, and IMDS (`169.254.0.0/16`) addresses. Redirects are followed manually (`redirect: 'manual'`) with the safety check re-run on every hop, so a public host cannot 30x-redirect into an internal target.
+**Safe URL fetching (SSRF).** Any server-side URL fetch goes through `assertSafeUrl` in `src/lib/utils/scraper.ts`: HTTPS-only, and after DNS resolution it rejects private, loopback, link-local, and IMDS (`169.254.0.0/16`) addresses. The ranges are `net.BlockList` subnets (`isPrivateIP`), so every spelling of an address matches, such as IPv4-mapped IPv6 `[::ffff:7f00:1]`, and a hostname is never mistaken for an address prefix. `localhost`, `*.localhost` and a name with no A or AAAA record in DNS are refused too, so `fetch()` never falls back to `/etc/hosts`. Redirects are followed manually (`redirect: 'manual'`) with the safety check re-run on every hop, so a public host cannot 30x-redirect into an internal target.
 
 ### `POST /api/ibi/search` — Admin
 Article search via Oracul's provider fallback chain. Proxies to Oracul `/search`.

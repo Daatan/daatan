@@ -28,7 +28,7 @@ vi.mock('@/lib/logger', () => ({
 
 // ─── Helpers ──────────────────────────────────────────────────────────────
 
-const ENDPOINT = 'https://push.example.com/endpoint/abc123'
+const ENDPOINT = 'https://fcm.googleapis.com/fcm/send/abc123'
 const KEYS = { p256dh: 'validp256dhkey1234567890ab', auth: 'validauthkey123' }
 const CTX = { params: Promise.resolve({}) }
 
@@ -111,6 +111,18 @@ describe('POST /api/push/subscribe', () => {
     expect(res.status).toBe(400)
   })
 
+  it.each([
+    'https://169.254.169.254/latest/meta-data',
+    'https://push.example.com/endpoint/abc123',
+    'https://fcm.googleapis.com.evil.example/fcm/send/abc',
+  ])('returns 400 and stores nothing for an endpoint that is not a browser push service: %s', async (endpoint) => {
+    const { POST } = await import('../route')
+    const { prisma } = await import('@/lib/prisma')
+    const res = await POST(makeSubscribeRequest({ endpoint, keys: KEYS }), CTX)
+    expect(res.status).toBe(400)
+    expect(prisma.pushSubscription.upsert).not.toHaveBeenCalled()
+  })
+
   it('returns 400 for missing keys', async () => {
     const { POST } = await import('../route')
     const res = await POST(makeSubscribeRequest({ endpoint: ENDPOINT }), CTX)
@@ -163,6 +175,15 @@ describe('DELETE /api/push/subscribe', () => {
     const { DELETE } = await import('../route')
     const res = await DELETE(makeUnsubscribeRequest({ endpoint: 'not-a-url' }), CTX)
     expect(res.status).toBe(400)
+  })
+
+  it('still removes an endpoint that is not a known push service', async () => {
+    const { DELETE } = await import('../route')
+    const { prisma } = await import('@/lib/prisma')
+    const endpoint = 'https://push.example.com/endpoint/old'
+    const res = await DELETE(makeUnsubscribeRequest({ endpoint }), CTX)
+    expect(res.status).toBe(200)
+    expect(prisma.pushSubscription.deleteMany).toHaveBeenCalledWith({ where: { endpoint, userId: 'user-1' } })
   })
 
   it('returns 200 even when no subscription exists (idempotent)', async () => {

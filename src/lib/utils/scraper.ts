@@ -1,81 +1,73 @@
 import { createLogger } from '@/lib/logger'
 import dns from 'dns'
+import net from 'net'
 import util from 'util'
 
 const log = createLogger('scraper')
 const resolve4 = util.promisify(dns.resolve4)
 const resolve6 = util.promisify(dns.resolve6)
 
-// Check if an IP address is in a private/local range
+// Ranges a server-side fetch must never reach. Two lists, one per family: an
+// IPv6 rule in Node's BlockList also matches IPv4 addresses through their
+// mapped form (a `::ffff:0:0/96` rule blocks 8.8.8.8), so the families are
+// never mixed in one list.
+const BLOCKED_V4: ReadonlyArray<[string, number]> = [
+  ['0.0.0.0', 8], // "this network"
+  ['10.0.0.0', 8], // RFC 1918
+  ['100.64.0.0', 10], // carrier-grade NAT
+  ['127.0.0.0', 8], // loopback
+  ['169.254.0.0', 16], // link-local, incl. the cloud metadata server
+  ['172.16.0.0', 12], // RFC 1918
+  ['192.0.0.0', 24], // IETF protocol assignments
+  ['192.0.2.0', 24], // TEST-NET-1
+  ['192.88.99.0', 24], // 6to4 relay anycast
+  ['192.168.0.0', 16], // RFC 1918
+  ['198.18.0.0', 15], // benchmarking
+  ['198.51.100.0', 24], // TEST-NET-2
+  ['203.0.113.0', 24], // TEST-NET-3
+  ['224.0.0.0', 4], // multicast
+  ['240.0.0.0', 4], // reserved, incl. broadcast
+]
+const BLOCKED_V6: ReadonlyArray<[string, number]> = [
+  ['::', 96], // unspecified (connects to this host), loopback ::1, IPv4-compatible
+  ['::ffff:0:0', 96], // IPv4-mapped, in any spelling (::ffff:127.0.0.1 = ::ffff:7f00:1)
+  ['64:ff9b::', 96], // NAT64
+  ['64:ff9b:1::', 48], // local-use NAT64
+  ['100::', 64], // discard
+  ['2001::', 32], // Teredo
+  ['2002::', 16], // 6to4
+  ['fc00::', 7], // unique-local, the IPv6 RFC 1918
+  ['fe80::', 10], // link-local
+  ['fec0::', 10], // site-local (deprecated)
+  ['ff00::', 8], // multicast
+]
+
+function blockList(family: 'ipv4' | 'ipv6', ranges: ReadonlyArray<[string, number]>): net.BlockList {
+  const list = new net.BlockList()
+  for (const [address, prefix] of ranges) list.addSubnet(address, prefix, family)
+  return list
+}
+const blockedV4 = blockList('ipv4', BLOCKED_V4)
+const blockedV6 = blockList('ipv6', BLOCKED_V6)
+
+/**
+ * True when `ip` is an IP literal in a private, local or reserved range.
+ * Anything that isn't an IP literal (a hostname) returns false: resolve it and
+ * check the addresses. Accepts the bracketed form `URL.hostname` gives IPv6
+ * literals (`new URL('https://[::1]/').hostname === '[::1]'`, daatan#1317).
+ */
 export function isPrivateIP(ip: string): boolean {
-  // URL.hostname brackets IPv6 literals (e.g. new URL('https://[::1]/').hostname
-  // === '[::1]'). Strip them first so every check below — loopback, link-local,
-  // unique-local, IPv4-mapped — actually matches; otherwise a bracketed literal
-  // skips every branch here and this function wrongly reports it as public.
   if (ip.startsWith('[') && ip.endsWith(']')) {
     ip = ip.slice(1, -1)
   }
-
-  // IPv4 mapped IPv6 addresses
-  if (ip.startsWith('::ffff:')) {
-    ip = ip.substring(7)
+  switch (net.isIP(ip)) {
+    case 4:
+      return blockedV4.check(ip, 'ipv4')
+    case 6:
+      return blockedV6.check(ip, 'ipv6')
+    default:
+      return false
   }
-
-  // localhost / loopback
-  if (ip === '::1' || ip.startsWith('127.')) return true
-
-  // IPv6 link-local (fe80::/10) — fe80:: through febf::
-  const lowerIp = ip.toLowerCase()
-  if (lowerIp.startsWith('fe8') || lowerIp.startsWith('fe9') ||
-      lowerIp.startsWith('fea') || lowerIp.startsWith('feb')) return true
-
-  // IPv6 unique-local (fc00::/7) — the IPv6 equivalent of RFC 1918, fc00:: through fdff::
-  if (lowerIp.startsWith('fc') || lowerIp.startsWith('fd')) return true
-
-  // 0.0.0.0/8 (Current network)
-  if (ip.startsWith('0.')) return true
-
-  // private network ranges (RFC 1918)
-  // 10.0.0.0/8
-  if (ip.startsWith('10.')) return true
-  // 192.168.0.0/16
-  if (ip.startsWith('192.168.')) return true
-  // 172.16.0.0/12
-  if (ip.startsWith('172.')) {
-    const secondOctet = parseInt(ip.split('.')[1], 10)
-    if (secondOctet >= 16 && secondOctet <= 31) return true
-  }
-
-  // Carrier-grade NAT (100.64.0.0/10)
-  if (ip.startsWith('100.')) {
-    const secondOctet = parseInt(ip.split('.')[1], 10)
-    if (secondOctet >= 64 && secondOctet <= 127) return true
-  }
-
-  // IETF Protocol Assignments (192.0.0.0/24)
-  if (ip.startsWith('192.0.0.')) return true
-
-  // Test-Net / Documentation (RFC 5737)
-  if (ip.startsWith('192.0.2.')) return true // TEST-NET-1
-  if (ip.startsWith('198.51.100.')) return true // TEST-NET-2
-  if (ip.startsWith('203.0.113.')) return true // TEST-NET-3
-
-  // Benchmarking (198.18.0.0/15)
-  if (ip.startsWith('198.18.') || ip.startsWith('198.19.')) return true
-
-  // link local (AWS IMDS, etc) (169.254.0.0/16)
-  if (ip.startsWith('169.254.')) return true
-
-  // Multicast (224.0.0.0/4) and Reserved (240.0.0.0/4) — IPv4 only
-  // Guard with includes('.') so pure IPv6 addresses are not misclassified
-  // (parseInt stops at ':' and would produce a large decimal like 2001)
-  if (ip.includes('.')) {
-    const firstOctet = parseInt(ip.split('.')[0], 10)
-    if (firstOctet >= 224 && firstOctet <= 239) return true
-    if (firstOctet >= 240) return true
-  }
-
-  return false
 }
 
 /**
@@ -96,17 +88,24 @@ async function assertSafeUrl(rawUrl: string): Promise<void> {
   }
 
   // SSRF Protection 2: reject internal hosts, then resolve and check the IPs.
-  if (isPrivateIP(parsedUrl.hostname) || parsedUrl.hostname === 'localhost') {
+  // A trailing dot is the same host (`localhost.`), and `*.localhost` is
+  // loopback by definition (RFC 6761).
+  const host = parsedUrl.hostname.toLowerCase().replace(/\.$/, '')
+  if (isPrivateIP(host) || host === 'localhost' || host.endsWith('.localhost')) {
     throw new Error('Fetching internal or private IPs is forbidden')
   }
+  // A public IP literal has nothing to resolve.
+  if (net.isIP(host.replace(/^\[|\]$/g, ''))) return
   // Check both A and AAAA records: a domain with no A record but a private
   // AAAA record (e.g. pointing at ::1 or an fc00::/7 address) would otherwise
   // pass this check (resolve4 fails, swallowed below as a genuine DNS miss)
   // and then fetch() — which does support IPv6 — would connect via the
   // unchecked AAAA record anyway.
+  let resolved = 0
   for (const resolver of [resolve4, resolve6]) {
     try {
       const ips = await resolver(parsedUrl.hostname)
+      resolved += ips.length
       for (const ip of ips) {
         if (isPrivateIP(ip)) {
           throw new Error('Resolved domain points to a private/internal IP')
@@ -120,6 +119,12 @@ async function assertSafeUrl(rawUrl: string): Promise<void> {
         throw dnsErr
       }
     }
+  }
+  // No A or AAAA record in DNS. fetch() would still try the system resolver,
+  // which also reads /etc/hosts (the container's own name, `localhost.`), so a
+  // name DNS doesn't know is refused rather than handed to it unchecked.
+  if (resolved === 0) {
+    throw new Error('Could not resolve the host')
   }
 }
 
