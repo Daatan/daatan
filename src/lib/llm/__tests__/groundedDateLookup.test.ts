@@ -51,7 +51,9 @@ describe('lookupGroundedEventDate', () => {
     })
     const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit]
     const body = JSON.parse(init.body as string)
-    expect(url).toContain('gemini-2.5-flash:generateContent')
+    expect(url).toContain('gemini-3.8-flash:generateContent')
+    // Default thinking on 3.8-flash runs past the lookup's timeout (daatan#1763).
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingBudget: 512 })
     expect(body.tools).toEqual([{ googleSearch: {} }])
     expect(body.generationConfig.responseSchema).toBeUndefined()
     expect(body.generationConfig.responseMimeType).toBeUndefined()
