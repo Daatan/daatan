@@ -6,6 +6,7 @@
  */
 import { PrismaClient } from '@prisma/client'
 import { oracleSearch, type SearchResult } from '../src/lib/services/oracleSearch'
+import { extractKeyTerms } from '../src/lib/services/resolutionResearch'
 import { llmService } from '../src/lib/llm'
 import { SchemaType } from '../src/lib/llm/schema-types'
 
@@ -33,23 +34,6 @@ const researchSchema = {
 }
 
 // ---- Helpers ----------------------------------------------------------------
-
-function extractKeyTerms(claimText: string, resolveByDatetime: Date): string {
-    const stopwords = new Set([
-        'the', 'a', 'an', 'will', 'would', 'should', 'could', 'may', 'might',
-        'by', 'against', 'of', 'end', 'to', 'in', 'on', 'at', 'and', 'or',
-        'be', 'is', 'are', 'was', 'were', 'that', 'this', 'it', 'its',
-        'have', 'has', 'had', 'do', 'does', 'did', 'not', 'for', 'with',
-        'from', 'up', 'about', 'into', 'than', 'then', 'so', 'if', 'as',
-    ])
-    const year = resolveByDatetime.getFullYear()
-    const terms = claimText
-        .replace(/[^\w\s]/g, ' ')
-        .split(/\s+/)
-        .filter(w => w.length > 2 && !stopwords.has(w.toLowerCase()))
-        .join(' ')
-    return terms.includes(String(year)) ? terms : `${terms} ${year}`
-}
 
 function dedup(items: SearchResult[]): SearchResult[] {
     const seen = new Set<string>()
