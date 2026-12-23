@@ -125,19 +125,19 @@ describe('removeAnsweredTopicDrafts (daatan#2620)', () => {
     vi.useFakeTimers()
     const ids = ['p1', 'p2', 'p3', 'p4', 'p5', 'p6', 'p7']
     waiting(...ids)
-    // 35 s a check, three at a time: the third round would start at 70 s, with 35 s left.
+    // 35 s a check, two at a time: the third round would start at 70 s, with 35 s left.
     vi.mocked(runResolutionResearch).mockImplementation(
       (() => new Promise((r) => setTimeout(() => r(verdict('unresolvable')), 35_000))) as never,
     )
     const pending = removeAnsweredTopicDrafts({ apply: true })
     await vi.advanceTimersByTimeAsync(CHECK_BUDGET_MS)
-    expect(await pending).toMatchObject({ checked: 6, next: 'p6' })
+    expect(await pending).toMatchObject({ checked: 4, next: 'p4' })
 
-    waiting('p7')
-    const rest = removeAnsweredTopicDrafts({ apply: true, after: 'p6' })
+    waiting('p5', 'p6', 'p7')
+    const rest = removeAnsweredTopicDrafts({ apply: true, after: 'p4' })
     await vi.advanceTimersByTimeAsync(CHECK_BUDGET_MS)
-    expect(await rest).toMatchObject({ checked: 1, next: null })
-    expect(vi.mocked(prisma.prediction.findMany).mock.calls[1][0]?.where).toMatchObject({ id: { gt: 'p6' } })
+    expect(await rest).toMatchObject({ checked: 3, next: null })
+    expect(vi.mocked(prisma.prediction.findMany).mock.calls[1][0]?.where).toMatchObject({ id: { gt: 'p4' } })
   })
 
   it('gives up on a check that outlasts the budget and leaves the draft, even if a verdict comes later', async () => {
