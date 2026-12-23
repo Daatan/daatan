@@ -14,9 +14,12 @@ import { PUBLISHED_FORECAST_SQL } from '@/lib/forecast-visibility'
 import { getAuthorShadowLeaderboard } from '../oracle'
 import { aggregateByOutlet, authorKey, authorsOfOutlet, bylinePeople, getSourceLeaderboard, getAuthorShadowRowsForOutlet, isDeskByline } from '../sourceLeaderboard'
 import type { OracleAuthorShadowEntry } from '../oracle'
+import { clearSharedAuthorBoards } from '../shared-author-board'
 
 const mockGetAuthorShadowLeaderboard = vi.mocked(getAuthorShadowLeaderboard)
 const mockQueryRaw = vi.mocked(prisma.$queryRaw)
+
+beforeEach(clearSharedAuthorBoards)
 
 function entry(overrides: Partial<OracleAuthorShadowEntry>): OracleAuthorShadowEntry {
   return {
@@ -425,6 +428,7 @@ describe('rows hidden by the sample-size floor (#2179)', () => {
   it('tells an empty board from an Oracul that gave no answer (#2615)', async () => {
     mockGetAuthorShadowLeaderboard.mockResolvedValue({ count: 0, authors: [] })
     expect(await getSourceLeaderboard('outlets')).toMatchObject({ outletRows: [], available: true })
+    clearSharedAuthorBoards()
     mockGetAuthorShadowLeaderboard.mockResolvedValue(null)
     expect(await getSourceLeaderboard('outlets')).toMatchObject({ outletRows: [], available: false })
   })

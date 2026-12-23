@@ -3,6 +3,7 @@ import { prisma } from '@/lib/prisma'
 import { PUBLISHED_FORECAST_SQL } from '@/lib/forecast-visibility'
 import { createLogger } from '@/lib/logger'
 import { getAuthorShadowLeaderboard, type OracleAuthorShadowEntry } from '@/lib/services/oracle'
+import { getSharedAuthorBoard } from '@/lib/services/shared-author-board'
 import { compareSideRate } from '@/lib/utils/side-rate'
 import { compareBits } from '@/lib/utils/bits'
 
@@ -427,7 +428,7 @@ export async function getSourceLeaderboard(
   tag?: string,
   options: { sideCounts?: boolean } = {},
 ): Promise<SourceLeaderboardResult> {
-  const data = await getAuthorShadowLeaderboard(undefined, tag)
+  const data = await getSharedAuthorBoard(tag)
   const entries = data?.authors ?? []
 
   const allAuthors = mergeAuthorRows(expandJointBylines(entries.filter(hasOutlet).map(toAuthorRow)))
