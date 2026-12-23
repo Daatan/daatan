@@ -158,15 +158,20 @@ export async function getArticleMetaByUrl(urls: string[]): Promise<Map<string, A
  * (from the latest ContextSnapshot) plus news-indexer's matched articles, deduped
  * by canonical URL. On overlap the Oracul's stance/certainty win, display fields
  * are unioned, and the origin becomes 'both'. Both reads are best-effort.
+ * An article excluded from the forecast's pool is not taken from news-indexer, which doesn't
+ * know about the exclusion (#2660); the snapshot lists exactly what its number was made of.
  */
 export async function getForecastVoters(forecastId: string): Promise<ContributingSource[]> {
   const { getLatestOracleSnapshot } = await import('@/lib/services/context')
   const { oracleSnapshotToContributingSources } = await import('@/lib/services/oracle-snapshot')
+  const { getExcludedArticleUrls } = await import('@/lib/services/evidence-pool')
 
-  const [snapshot, indexer] = await Promise.all([
+  const [snapshot, indexer, excludedUrls] = await Promise.all([
     getLatestOracleSnapshot(forecastId),
     getContributingSources(forecastId),
+    getExcludedArticleUrls(forecastId),
   ])
+  const excluded = new Set(excludedUrls.map(canonicalKey))
   const oracle = oracleSnapshotToContributingSources(snapshot?.oracleSnapshot)
 
   const merged = new Map<string, ContributingSource>()
@@ -176,7 +181,7 @@ export async function getForecastVoters(forecastId: string): Promise<Contributin
     const key = canonicalKey(s.url)
     const existing = merged.get(key)
     if (!existing) {
-      merged.set(key, s)
+      if (!excluded.has(key)) merged.set(key, s)
       continue
     }
     merged.set(key, {

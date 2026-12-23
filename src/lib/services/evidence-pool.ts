@@ -938,6 +938,18 @@ export async function setArticleExcluded(
   })
 }
 
+/**
+ * URLs of the articles currently excluded from one forecast's pool. For readers that list a
+ * forecast's articles from another store (news-indexer), which doesn't know about exclusion.
+ */
+export async function getExcludedArticleUrls(predictionId: string): Promise<string[]> {
+  const rows = await prisma.evidencePoolArticle.findMany({
+    where: { predictionId, excluded: true, ...CURRENT_VERSION_ONLY },
+    select: { url: true },
+  })
+  return rows.map((r) => r.url)
+}
+
 export const DISPUTE_STATUSES = ['disputed', 'upheld', 'hidden'] as const
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number]
 
