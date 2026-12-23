@@ -101,8 +101,62 @@ The bot's webhook stays for the rating buttons and `/status`; see
 
 ## Option B: Manual rollback (when GitHub Actions is unavailable)
 
-Still to be written for the GCE VM: daatan#2503. The AWS-era version of this option (SSM, ECR) went
-with the AWS box, and its script, `scripts/rollback.sh`, with daatan#2570.
+> **Not rehearsed.** Written on 2026-12-23 from the workflow and the scripts; only the read-only parts
+> (the image lookup, taking the script out of the action file) were tried. Rehearse it once before
+> relying on it, and use Option A whenever GitHub works.
+
+Run the deploy action's own script from your machine, on the older version's own files. This is what
+Option A ends up doing, without GitHub.
+
+You need: a local clone that already has the tag `vX.Y.Z`, `gcloud` signed in with an account that can
+reach the VM and use `sudo` there (OS Admin Login) and read Artifact Registry, and GNU `tar`. The same
+limits apply as in "What the rollback does": a released version from daatan#2477 on, and the database
+schema stays as it is.
+
+**1. Get the version's files and images.** Run everything in one `bash` shell, from the clone:
+
+```bash
+V=X.Y.Z
+AR=europe-west3-docker.pkg.dev/daatan/daatan
+DIR=$(mktemp -d)/daatan-$V
+git worktree add --detach "$DIR" "v$V" && cd "$DIR"
+digest() { gcloud artifacts docker images describe "$AR/$1:$V" --format='value(image_summary.digest)'; }
+APP=$(digest daatan-app); MIG=$(digest daatan-migrations)
+echo "app=$APP migrations=$MIG commit=$(git rev-parse HEAD)"
+```
+
+Both digests must start with `sha256:`. If one is empty, that version has no image: pick another.
+
+**2. Deploy.** This changes production:
+
+```bash
+sed '1,/^      run: |$/d' .github/actions/gce-deploy/action.yml > "$DIR.sh"
+VM=daatan-prod ENVIRONMENT=production VERSION=$V GITHUB_SHA=$(git rev-parse HEAD) \
+  APP_IMAGE=$AR/daatan-app@$APP MIGRATIONS_IMAGE=$AR/daatan-migrations@$MIG \
+  STOP_AFTER=0 REFUSE_DOWNGRADE_INPUT=false EXPECT_MODE=active \
+  GCP_PROJECT=daatan GCP_ZONE=europe-west3-a \
+  bash -eo pipefail "$DIR.sh"
+```
+
+The first line takes the script out of the action file (it is the last block there). Without
+`REFUSE_DOWNGRADE_INPUT=false` the VM refuses the older version.
+
+If the connection drops, the deploy goes on by itself. Don't start a second one (the VM refuses it);
+follow the first:
+
+```bash
+gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a --tunnel-through-iap \
+  --command 'sudo tail -f /var/log/daatan-deploy.log'
+```
+
+**3. Check and clean up.** No Telegram message is sent, so tell the team yourself.
+
+```bash
+curl -s https://daatan.com/api/health | jq .version      # must print X.Y.Z
+cd - && git worktree remove "$DIR"
+```
+
+When GitHub is back, don't push a `v*` tag until the bug is fixed: a newer tag deploys over the rollback.
 
 ---
 
