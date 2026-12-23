@@ -224,7 +224,7 @@ v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
 |---|---|
 | `externalProbability` | the estimate (0–100) or null when the run produced no number |
 | `origin` | which path wrote it: `creation` \| `analyze` \| `news-indexer` \| `backfill` \| `republish` (admin re-publish from the existing pool, `POST /api/admin/forecasts/republish`, `forecast-republish.ts`, daatan#1508) \| `clock`; **null = pre-funnel row** (guess from `externalReasoning` marker strings) |
-| `kind` | pricing semantics: `evidence` (default) vs `clock` (daily glide requote). Clock rows are excluded from the public timeline, the glide anchor, and push dedup (`NOT_CLOCK` filters) |
+| `kind` | pricing semantics: `evidence` (default) vs `clock` (daily glide requote). Clock rows are excluded from the public timeline and push dedup (`NOT_CLOCK` filters) |
 | `articlesUsed` | Oracul evidence volume; null on legacy/LLM-fallback/clock rows |
 | `oracleSnapshot` | full Oracle payload (see scale table above); null on the LLM-fallback path. `sources` is kept only on the newest row with a non-empty pool per (forecast, `kind`, `insufficientData`): older rows lose the key once their blobs are archived to S3 by `scripts/strip-snapshot-sources.sh` (daatan#2434, runbook below; the copies were 14 of the 15 GB on 2026-12-01). Read history from `sourcesSummary`/`sourcesDelta`, never from an older row's `oracleSnapshot.sources` |
 | `oracleSettled` / `oracleMean` / `sourcesSummary` | scalar mirrors of `oracleSnapshot.settled`, `.mean` (when a JSON number) and `.sources` reduced to `{author, sourceName, stance, url, publishedAt}` (query audit 2026-09-05), so read paths stop detoasting the whole blob. **Derived by the DB, never written by app code**: the `BEFORE INSERT OR UPDATE OF oracle_snapshot` trigger `context_snapshot_mirrors` (migration `20260905000000`) fills them on every write, whoever writes, except that an UPDATE removing the `sources` key from an existing blob keeps the row's `sourcesSummary`/`sourcesDelta` and leaves its successor's delta alone (migration `20261201120000`, daatan#2434). The partial index `context_snapshots_settled_pin_idx ("predictionId", "createdAt" DESC) WHERE oracle_settled` lives in migration SQL only |
@@ -946,7 +946,7 @@ and the two "no pool number" cases are deliberately different:
   pools are still NOT insufficient — `defer_on_thin_evidence` is off, so they get their CI
   inflated instead. Treat the reason as an opaque string: it is the Oracul's to extend. The run records an **abstention** — no number persisted, the
   snapshot flagged `insufficientData: true` and carrying `meta.abstain = {reason, poolSize}`,
-  no notification, excluded from the glide anchor and history chart (both filter
+  no notification, excluded from the history chart (it filters
   `insufficientData: false`) — rather than fall back to a single run over the *same*
   off-topic articles, which would reintroduce a garbage number. Any confidence/CI already
   published **survives** it (daatan#1473, above). The UI renders the abstention as
