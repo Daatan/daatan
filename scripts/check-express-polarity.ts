@@ -5,8 +5,8 @@
  *
  * Drafts each input in src/lib/llm/__tests__/expressPolarity.cases.ts with the
  * express-prediction prompt, on the model the app drafts with: Vertex Gemini,
- * `stageModel('express_draft')` (LLM_STAGE_MODELS, else gemini-2.5-flash), with the
- * same response schema and temperature as expressPrediction.ts. A judge call
+ * the `express_draft` stage's model and parameters (registry.ts), with the same
+ * response schema as expressPrediction.ts. A judge call
  * (temperature 0) then compares the author's input with the draft claim on two
  * separate axes, so a reversed claim that also moved its deadline still counts:
  *   direction   same | opposite  — opposite fails the run (negation lost or added)
@@ -26,6 +26,7 @@
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
+import { stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 10)
 
@@ -59,27 +60,26 @@ async function main() {
     const { getPromptTemplate, fillPrompt } = await import('../src/lib/llm/bedrock-prompts')
     const { POLARITY_CASES } = await import('../src/lib/llm/__tests__/expressPolarity.cases')
     const { expressPredictionSchema } = await import('../src/lib/llm/expressPrediction')
-    const { stageModel } = await import('../src/lib/llm/stageModels')
 
-    const model = process.env.EXPRESS_MODEL || stageModel('express_draft')
+    const draft = await stageGeneration('express_draft', process.env.EXPRESS_MODEL)
     const judgeModel = process.env.JUDGE_MODEL || 'gemini-2.5-flash'
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const endpoint = (m: string) => `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${m}:generateContent`
-    console.log(`draft: ${model}, judge: ${judgeModel} (Vertex, project ${project}), ${RUNS} runs per case\n`)
+    console.log(`draft: ${draft.model} ${JSON.stringify(draft.config)}, judge: ${judgeModel} (Vertex, project ${project}), ${RUNS} runs per case\n`)
 
-    async function ask(m: string, prompt: string, temperature: number, responseSchema: unknown, attempt = 0): Promise<string> {
+    async function ask(m: string, prompt: string, config: object, responseSchema: unknown, attempt = 0): Promise<string> {
         const res = await fetch(endpoint(m), {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                generationConfig: { temperature, responseMimeType: 'application/json', responseSchema },
+                generationConfig: { ...config, responseMimeType: 'application/json', responseSchema },
             }),
         })
         if (res.status === 429 && attempt < 4) {
             await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt))
-            return ask(m, prompt, temperature, responseSchema, attempt + 1)
+            return ask(m, prompt, config, responseSchema, attempt + 1)
         }
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`)
         const body = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
@@ -105,8 +105,8 @@ async function main() {
             currentDate: now.toISOString().split('T')[0],
             STANDARD_TAGS: 'Politics, Economy, Technology, Sports, Culture, World',
         })
-        const claim = (JSON.parse(await ask(model, prompt, 0.2, expressPredictionSchema)) as { claimText: string }).claimText
-        const j = JSON.parse(await ask(judgeModel, judgePrompt(input, claim, now.toISOString().split('T')[0]), 0, judgeSchema)) as { direction: string; proposition: string; note: string }
+        const claim = (JSON.parse(await ask(draft.model, prompt, draft.config, expressPredictionSchema)) as { claimText: string }).claimText
+        const j = JSON.parse(await ask(judgeModel, judgePrompt(input, claim, now.toISOString().split('T')[0]), { temperature: 0 }, judgeSchema)) as { direction: string; proposition: string; note: string }
         return { claim, ...j }
     }
 

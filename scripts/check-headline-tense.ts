@@ -3,7 +3,7 @@
  * stay so after translation — present-tense headlinese read as news, esp. in Hebrew.
  *
  * Reads [{claim, old?}] from CLAIMS_FILE (e.g. recent prod claims), generates the headline
- * with the real prompt on `stageModel('headline')` (LLM_STAGE_MODELS, else gemini-2.5-flash)
+ * with the real prompt on `stageModel('headline')` (LLM_STAGE_MODELS, else the registry)
  * via Vertex REST, applies the production guards, translates it to he/ru with the production
  * translate prompt's rules, and prints a table for review. Exits 1 if any English headline
  * lacks a future marker ("will"/"won't"/"no …").
