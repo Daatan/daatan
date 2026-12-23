@@ -117,7 +117,10 @@
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:eed1519bff13c3a1",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 1024
+            }
           }
         },
         "timers": [
@@ -168,7 +171,10 @@
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:ced428afb74eff8d",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 512
+            }
           }
         },
         "timers": [

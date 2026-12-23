@@ -259,8 +259,18 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: one case fails, `unclear` for `consistent`; both leave the rules untouched' },
   },
   rules_strength: { primary: NEXT_GEMINI, params: { temperature: 0 }, eval: 'scripts/check-start-date.ts' },
-  claim_definedness: { primary: NEXT_GEMINI, params: { temperature: 0 }, eval: 'scripts/check-claim-definedness.ts' },
-  claim_compound: { params: { temperature: 0 } },
+  claim_definedness: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'Thinking capped (daatan#1890): this check was the slowest creation stage. On 208 production claims, 2026-12-23: p50 5.5 s / p90 9.2 s / max 36.2 s with default thinking, 2.3 / 3.5 / 7.2 s at 512. The verdict differs on 4 claims, against 3 between two default runs. On 13 faulty pairs x 4 it blocks 29 against 22, and none of 4 sound pairs either way.',
+    eval: 'scripts/check-claim-definedness.ts',
+  },
+  claim_compound: {
+    params: { temperature: 0, reasoningBudget: 1024 },
+    note:
+      'Runs beside claim_definedness, so creation waits for the slower of the two. The cap cuts the tail (208 production claims, 2026-12-23: p90 7.3 to 4.7 s, max 44 to 6 s) and leaves p50 at 2.2 s. 512 is no faster at p50 and changes more verdicts (daatan#1890).',
+  },
   retro_event_judge: { params: { temperature: 0 } },
   retro_event_check: {
     params: { temperature: 0 },

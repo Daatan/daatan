@@ -41,7 +41,8 @@
     "model": null,
     "params": {
       "schema": "expr: claimCompoundSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 1024
     }
   },
   {
@@ -50,7 +51,8 @@
     "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: claimDefinednessSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
