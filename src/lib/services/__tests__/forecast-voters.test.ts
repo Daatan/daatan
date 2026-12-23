@@ -11,6 +11,7 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() }),
 }))
 vi.mock('@/lib/services/context', () => ({ getLatestOracleSnapshot: vi.fn() }))
+vi.mock('@/lib/services/evidence-pool', () => ({ getExcludedArticleUrls: vi.fn() }))
 vi.mock('@/lib/services/sourceLeaderboard', () => ({
   getSourceLeaderboard: vi.fn(),
   authorKey: (n: string) => n.trim().toLowerCase(),
@@ -19,7 +20,9 @@ vi.mock('@/lib/services/sourceLeaderboard', () => ({
 
 import { getForecastVoters } from '../forecast-sources'
 import { getLatestOracleSnapshot } from '@/lib/services/context'
+import { getExcludedArticleUrls } from '@/lib/services/evidence-pool'
 import { getSourceLeaderboard } from '@/lib/services/sourceLeaderboard'
+import { buildSourcesPanel, toPanelSources } from '@/lib/panel-sources'
 
 const mockSnapshot = vi.mocked(getLatestOracleSnapshot)
 const mockLeaderboard = vi.mocked(getSourceLeaderboard)
@@ -57,6 +60,7 @@ function mockFetchRouted(indexerRows: unknown[], metaRows: unknown[]) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.mocked(getExcludedArticleUrls).mockResolvedValue([])
   mockScoredAuthors([]) // sparse board by default — nothing linkable
 })
 
@@ -67,6 +71,37 @@ describe('getForecastVoters', () => {
     const out = await getForecastVoters('fc-1')
     expect(out).toHaveLength(1)
     expect(out[0].origin).toBe('indexer')
+  })
+
+  it('drops an article excluded from the pool that only news-indexer still lists (#2660)', async () => {
+    mockSnapshot.mockResolvedValue({
+      oracleSnapshot: { sources: [{ url: 'https://reuters.com/a', stance: -0.5, certainty: 0.8 }] },
+      createdAt: new Date(),
+    } as never)
+    const kept = { url: 'https://bbc.com/b', stance: -0.3 }
+    mockIndexerRows([kept, { url: 'https://www.jpost.com/x?utm_source=rss', stance: 0.72 }])
+    vi.mocked(getExcludedArticleUrls).mockResolvedValue(['https://jpost.com/x'])
+    const out = await getForecastVoters('fc-1')
+    expect(getExcludedArticleUrls).toHaveBeenCalledWith('fc-1')
+    expect(out.map((s) => s.url)).toEqual(['https://reuters.com/a', 'https://bbc.com/b'])
+
+    // The press lean is what it would be if news-indexer had never listed the article.
+    mockIndexerRows([kept])
+    vi.mocked(getExcludedArticleUrls).mockResolvedValue([])
+    const without = await getForecastVoters('fc-1')
+    expect(buildSourcesPanel(toPanelSources(out))).toEqual(buildSourcesPanel(toPanelSources(without)))
+  })
+
+  it('keeps an excluded article while the published snapshot still counts it', async () => {
+    mockSnapshot.mockResolvedValue({
+      oracleSnapshot: { sources: [{ url: 'https://jpost.com/x', stance: 0.72, certainty: 0.8 }] },
+      createdAt: new Date(),
+    } as never)
+    mockIndexerRows([{ url: 'https://jpost.com/x', stance: 0.72, author: 'Jane Doe' }])
+    vi.mocked(getExcludedArticleUrls).mockResolvedValue(['https://jpost.com/x'])
+    const out = await getForecastVoters('fc-1')
+    expect(out).toHaveLength(1)
+    expect(out[0].author).toBe('Jane Doe')
   })
 
   it('merges disjoint sources from both streams', async () => {
