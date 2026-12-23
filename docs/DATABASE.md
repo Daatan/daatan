@@ -360,8 +360,8 @@ What it guarantees:
 | `STATE_ROOT` | `$HOME/strip-runs` | per-run id lists and progress. Re-running with the same `CUTOFF` resumes. Run dirs older than 14 days are pruned (the schedule uses `/root/strip-runs`) |
 | `STRIP_NOTIFY` | `0` | `1` (the schedule): Telegram on failure (clean) and on success (noisy), and a held lock fails instead of skipping. Credentials from `~/app/.env` |
 | `RESTORE` | — | an archive object name: puts those blobs back (with `APPLY=1`). Set but empty is refused, so an unfilled `RESTORE=$NAME` can't turn into a fresh strip |
-| `DB_CONTAINER` / `DB_NAME` / `S3_BACKUP_BUCKET` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` / `daatan-db-backups-staging-272007598366` |
-| `DEPLOY_PLATFORM` / `GCS_BACKUP_BUCKET` | `aws` / `daatan-prod-backups-654644841675` | `gcp` keeps the archive in GCS. Staging runs on its GCE VM since 2026-12-04, so a staging run there needs `DEPLOY_PLATFORM=gcp` and `GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675` in place of `S3_BACKUP_BUCKET`: without them it lists the production bucket, which the staging VM may not read, and stops |
+| `DB_CONTAINER` / `DB_NAME` | prod values | staging: `daatan-postgres-staging` / `daatan_staging` |
+| `DEPLOY_PLATFORM` / `GCS_BACKUP_BUCKET` | `aws` / `daatan-prod-backups-654644841675` | `gcp` keeps the archive in GCS. Every run needs `gcp`: the S3 bucket behind the script's `aws` default was deleted on 2026-12-22 (Daatan/platform#76). A staging run also needs `GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675`: without it the script lists the production bucket, which the staging VM may not read, and stops |
 
 **The one-off backfill.** Done on 2026-12-01: 38,233 rows archived (6.74 GB) and stripped in
 3 h 39 min. `context_snapshots` went from 16 GB to 1154 MB and the database from 16 GB to
@@ -383,11 +383,9 @@ writes anything. The daily timer sets it through `infra/gcp/host-job.sh`.
 
 1. **Rehearse on staging.**
    - Turn staging on: `gh workflow run staging-up.yml -R Daatan/daatan`.
-   - Staging is the GCE VM `daatan-staging` since 2026-12-04, reached over IAP rather than SSM: swap
-     `--setenv=S3_BACKUP_BUCKET=…` below for `--setenv=DEPLOY_PLATFORM=gcp
-     --setenv=GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675` (see the table).
+   - Staging is the GCE VM `daatan-staging`, reached over IAP.
    - Each run uses the staging values from the table:
-     `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DB_CONTAINER=daatan-postgres-staging --setenv=DB_NAME=daatan_staging --setenv=S3_BACKUP_BUCKET=daatan-db-backups-staging-272007598366 <env> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
+     `systemd-run --collect --wait --pipe --unit=strip-sources --setenv=HOME=/root --setenv=DB_CONTAINER=daatan-postgres-staging --setenv=DB_NAME=daatan_staging --setenv=DEPLOY_PLATFORM=gcp --setenv=GCS_BACKUP_BUCKET=daatan-staging-backups-654644841675 <env> /home/ubuntu/app/scripts/strip-snapshot-sources.sh`
      (`--wait --pipe` prints the output into your shell).
    - First a dry run with no `<env>`, then `--setenv=APPLY=1 --setenv=VACUUM_FULL=1 --setenv=BATCH=2`,
      then `--setenv=APPLY=1 --setenv=BATCH=2 --setenv=RESTORE=<the archive it printed>`.

@@ -283,7 +283,7 @@ terraform/
 ├── ec2.tf                      # Notes only: both EC2 boxes destroyed in the AWS exit (Daatan/platform#76)
 ├── vpc.tf                      # VPC, subnets, routing
 ├── security_groups.tf          # Firewall rules
-├── s3.tf                       # Backup buckets (the uploads buckets went in #2508), EC2 role/profile
+├── s3.tf                       # The old EC2 role/profile (no bucket is left here)
 ├── state.tf                    # S3 backend + DynamoDB state locking config
 ├── iam_ssm.tf                  # SSM access
 ├── oidc_github.tf              # GitHub Actions OIDC role (AWS_ROLE_ARN)
@@ -367,19 +367,20 @@ tests/
 > on `daatan-staging` since 2026-12-04. Both AWS EC2 boxes, their EIPs and the EventBridge
 > backup, strip and market-sync schedules were destroyed in the AWS exit (Daatan/platform#76);
 > their GCE counterparts are systemd timers on the VM (`infra/gcp/systemd/`,
-> [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md)). This AWS section is not yet rewritten
-> (daatan#2503).
+> [docs/GCP_MIGRATION.md](./docs/GCP_MIGRATION.md)).
 
-### AWS Resources
+### What is left on AWS
 
-| Resource | Type | Details |
-|----------|------|---------|
-| EC2 Instances + Elastic IPs | — | **Destroyed** in the AWS exit (Daatan/platform#76): staging ran on t3.small until 2026-12-04, prod on t3.medium until 2026-12-07 |
-| Route 53 | — | **Deleted** in the AWS exit (Daatan/platform#76): the zone and its records; DNS is Google Cloud DNS (Daatan/platform `gcp/dns.tf`) |
-| S3 Buckets | DB backups | `daatan-db-backups-272007598366` and `daatan-db-backups-staging-272007598366` were **deleted** on 2026-12-22 (Daatan/platform#76). Prod dumps are in GCS since 2026-12-03 (`daatan-prod-backups-654644841675`); staging has no backups, its database is rebuilt from migrations |
-| Security Group | Firewall | HTTP, HTTPS (port 22 blocked — use SSM for server access) |
-| IAM Role | EC2 Profile (prod) | `daatan-ec2-role-prod` — SSM + S3 backup/upload access (prod buckets) + Secrets Manager (`daatan-env-prod`) |
-| IAM Role | EC2 Profile (staging) | `daatan-ec2-role-staging` — SSM + S3 backup/upload access (staging buckets) + Secrets Manager (`daatan-env-staging`) |
+No server, database or backup runs on AWS. What `terraform/` still manages there:
+
+| What | Where |
+|------|-------|
+| Mail for `daatan.com`: SES, the forwarding Lambda, its S3 bucket, SMTP users | `ses.tf`, `iam_smtp.tf` ([docs/EMAIL.md](./docs/EMAIL.md), [docs/MAIL_FORWARDER.md](./docs/MAIL_FORWARDER.md)) |
+| Budgets, SNS alert topics and the Lambda that relays them to Telegram | `monitoring.tf`, `telegram_alerts.tf` ([docs/TELEGRAM_INFRA_ALERTS.md](./docs/TELEGRAM_INFRA_ALERTS.md)) |
+| Terraform state: S3 `daatan-terraform-state` and the DynamoDB lock tables | `state.tf` |
+| The GitHub Actions role (cost and model reports, alarm checks) | `oidc_github.tf` |
+| Secrets Manager bundles and SSM parameters. The Telegram relay Lambda reads the bundle; the VMs do not | `secrets.tf`, `secrets_ssm.tf` ([docs/SECRETS.md](./docs/SECRETS.md)) |
+| Left over from the destroyed EC2 boxes, used by nothing: VPC, subnet, security group, EC2 role and instance profile, the container log group | `vpc.tf`, `security_groups.tf`, `s3.tf`, `iam_ssm.tf`, `logging.tf` |
 
 ### Live Deployment
 
@@ -399,26 +400,16 @@ tests/
 | DNS Management | Google Cloud DNS (platform `gcp/dns.tf`) since 2026-12-14 | The only zone: every daatan.com record, including the SES and Resend mail records, lives there. The Route 53 zone was deleted in December 2026 (Daatan/platform#76) |
 | Nameservers | Google Cloud DNS | Delegated from Namecheap since the 2026-12-14 name-server switch (Daatan/platform#75); AWS Route 53 before |
 
-### Security Group Rules
+### Firewall Rules
+
+Google Cloud, Daatan/platform `gcp/network.tf`:
 
 | Port | Protocol | Source | Purpose |
 |------|----------|--------|---------|
-| 22 | TCP | Blocked | SSH — not used; access is via AWS SSM only |
+| 22 | TCP | `35.235.240.0/20` (IAP only) | SSH through IAP + OS Login |
 | 80 | TCP | 0.0.0.0/0 | HTTP (redirects to HTTPS) |
 | 443 | TCP | 0.0.0.0/0 | HTTPS |
-| ICMP | - | 0.0.0.0/0 | Ping (debugging) |
-### Terraform Resources
-
-```hcl
-# Key resources managed by Terraform
-# (aws_instance / aws_eip production + staging: destroyed, Daatan/platform#76)
-aws_s3_bucket.backups          # Prod backup bucket
-aws_s3_bucket.backups_staging  # Staging backup bucket
-aws_security_group.ec2         # Firewall rules
-aws_iam_role.ec2_role          # EC2 instance profile per env
-aws_vpc.main                   # VPC
-aws_subnet.public_a            # Public subnet
-```
+| - | ICMP | 0.0.0.0/0 | Ping (debugging) |
 
 ### Terraform Workflow (State Separation)
 
@@ -446,13 +437,9 @@ tfvars drift, daatan#1194) went with the prod box: see `terraform/README.md`.
 
 ### Estimated Monthly Costs
 
-S3 costs only — excludes LLM/Bedrock spend, which dominates actual AWS billing. See the daily cost report (`.github/workflows/cost-report.yml`) for total spend.
-
-| Service | Cost |
-|---------|------|
-| EC2 (prod, staging) | none: both boxes destroyed (Daatan/platform#76) |
-| S3 (backups) | ~$0.10 |
-| **Total (infra only)** | S3 only |
+The servers and most model calls are billed by Google Cloud. The daily cost report
+(`.github/workflows/cost-report.yml`) sees AWS only; budgets and the other reports are in Daatan/docs
+`monitoring.md`.
 
 ---
 
@@ -474,7 +461,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 
 | Workflow | Schedule | Purpose |
 |----------|----------|---------|
-| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, backup freshness. Disk, CPU and memory are checked on the production VM by its `daatan-disk-check` / `daatan-health-check` timers (`docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Route53 health check + `prod-daatan-com-down` alarm (`terraform/monitoring.tf`, #1956) |
+| `watchdog.yml` | every 5 min (GitHub actually runs it a few times a day: median gap 8.5 h, up to 26 h, 2026-11-29..12-06) | HTTP health + version drift, backup freshness. Disk, CPU and memory are checked on the production VM by its `daatan-disk-check` / `daatan-health-check` timers (`docs/GCP_MIGRATION.md`). **Secondary** uptime check — the primary is the Google Cloud uptime check and alert policy `daatan-com-down` (Daatan/platform `gcp/monitoring.tf`) |
 | `transition-expired-predictions.yml` | every 15 min (GitHub actually runs it 2–5×/day) | `/api/cron/transition-expired-predictions` |
 | `search-health.yml` | hourly (runs ~3×/day in practice; enough for a health check, so it stays on GitHub, #2325) | `/api/cron/search-health` on production (Oracul search-provider credits) |
 | `external-market-sync.yml` | manual only | `/api/cron/external-market-sync` — refresh linked Polymarket/Kalshi prices on demand. The hourly trigger on the GCE VM is `daatan-market-sync.timer` (:47; a person turns it on, `docs/GCP_MIGRATION.md`); the AWS-era EventBridge Scheduler → SSM schedule (`terraform/market_sync_schedule.tf`, #2325) was disabled at the 2026-12-07 cutover and deleted with the box on 2026-12-15 (#2566); this workflow's cron, which ran ~3×/day, was retired on 2026-11-28 |
@@ -544,7 +531,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 
 ### Required Secrets
 
-GitHub Actions secrets referenced by the workflows. Runtime app secrets (`POSTGRES_PASSWORD`, `NEXTAUTH_SECRET`, `GOOGLE_*`, `OPENROUTER_API_KEY`, `RESEND_API_KEY`, `VAPID_PRIVATE_KEY`, …) are **not** GitHub secrets — they live in the Secrets Manager bundles (see [Secrets Management](#secrets-management) and [docs/SECRETS.md](./docs/SECRETS.md)).
+GitHub Actions secrets referenced by the workflows. Runtime app secrets (`POSTGRES_PASSWORD`, `NEXTAUTH_SECRET`, `GOOGLE_*`, `OPENROUTER_API_KEY`, `RESEND_API_KEY`, `VAPID_PRIVATE_KEY`, …) are **not** GitHub secrets — they live in the Google Secret Manager bundles (see [Secrets Management](#secrets-management) and [docs/SECRETS.md](./docs/SECRETS.md)).
 
 | Secret | Purpose |
 |--------|---------|

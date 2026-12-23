@@ -1,5 +1,10 @@
 # Infra Alerts → Telegram
 
+> **This page is about the AWS relay only.** Production, staging, the Oracul and the news-indexer
+> run on Google Cloud, and their alerts do not pass through it. Those are Cloud Monitoring policies
+> (Daatan/platform `gcp/monitoring.tf`), sent by email and to Telegram through Pub/Sub and the
+> `alert-relay` function (`gcp/alert_relay.tf`). The full list is in Daatan/docs `monitoring.md`.
+
 CloudWatch infra alarms (`daatan-infra-alerts` SNS topic, `terraform/monitoring.tf`) reached only
 a single email inbox until daatan#1726 — a 3+ hour prod outage on 2026-09-04 sat unactioned
 because nobody saw the alert in time. This Lambda mirrors `infra/mail-forwarder`'s
@@ -19,7 +24,7 @@ CloudWatch alarm → SNS (daatan-infra-alerts, eu-central-1) → email (unchange
 
 Both infra topics feed the same function: `daatan-infra-alerts` (eu-central-1; it carried the EC2
 host alarms, which went with the boxes in the AWS exit, Daatan/platform#76) and `daatan-infra-alerts-us-east-1` (region-locked metrics — retro's `retro-extractor-*` Bedrock
-alarms and the `prod-daatan-com-down` Route53 uptime probe, daatan#1956). SNS delivers
+alarms; the Route 53 uptime probe of daatan#1956 used it until it was deleted on 2026-12-22, Daatan/platform#76). SNS delivers
 cross-region to Lambda between default-enabled regions
 ([AWS docs](https://docs.aws.amazon.com/sns/latest/dg/sns-cross-region-delivery.html)), so the
 us-east-1 subscription (created with the `aws.us_east_1` provider) points at the eu-central-1
