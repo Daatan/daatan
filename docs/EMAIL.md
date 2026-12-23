@@ -2,7 +2,7 @@
 
 Daatan's email runs on **AWS SES** in region **`eu-central-1`**, with `daatan.com` as the verified sending/receiving domain. This document is the source of truth for how mail flows and how to set up or fix a sender.
 
-> **No secrets in this file.** SMTP passwords / API keys live in AWS Secrets Manager and the SES/IAM consoles only.
+> **No secrets in this file.** The app's Resend key lives in Google Secret Manager (`daatan-env-prod` / `daatan-env-staging`, `docs/SECRETS.md`); SMTP passwords come from the AWS SES/IAM consoles.
 
 ---
 
