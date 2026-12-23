@@ -522,18 +522,6 @@ export async function listUserCommitments({ userId, predictionId, status, page, 
   return { commitments, total }
 }
 
-/** Fetch a commitment's confidence and outcomeType for the Brier ΔRS preview. */
-export async function getCommitmentForPreview(userId: string, predictionId: string) {
-  return prisma.commitment.findUnique({
-    where: { userId_predictionId: { userId, predictionId } },
-    select: {
-      cuCommitted: true,
-      optionId: true,
-      prediction: { select: { outcomeType: true } },
-    },
-  })
-}
-
 /** Aggregate commitment stats for a user across all their predictions. */
 export async function getCommitmentStats(userId: string) {
   const commitments = await prisma.commitment.findMany({

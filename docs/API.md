@@ -182,13 +182,6 @@ Remove the current user's commitment (only while the forecast is not locked).
 
 ---
 
-### `GET /api/forecasts/[id]/commit/preview` — Auth
-Preview expected RS outcomes before committing.
-
-**Response** `{ confidence, probability, rsIfRight, rsIfWrong }`
-
----
-
 ### `GET /api/forecasts/[id]/context`
 Return the public context timeline for a forecast (list of dated context snapshots with source articles and the AI probability estimate at that time). Public — no auth required. Same visibility as `GET /api/forecasts/[id]`.
 
