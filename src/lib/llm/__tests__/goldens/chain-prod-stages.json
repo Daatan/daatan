@@ -1090,7 +1090,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
         "body": {
           "contents": [
             {
@@ -1105,7 +1105,10 @@
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:06c11f32204a9ae1",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 512
+            }
           }
         },
         "timers": [

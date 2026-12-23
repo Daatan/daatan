@@ -161,7 +161,7 @@ export interface StageEntry {
  * (2026-12-22); the chain default moves last. `gemini-3.5-flash-lite` failed the moderation
  * and rules-direction evals. Not moved yet, and why: `context_summary` answers
  * NO_RELEVANT_FACTS three times as often (9 against 3 of 16); `topic_suggest` takes 50-55 s of
- * its 60 s; `temporal_classifier` reads the direction differently on 6 of 258 claims; `headline`
+ * its 60 s; `headline`
  * turns "by December 31, 2031" into "by 2032" twice as often (6 against 3 of 40) and takes
  * p50 11 s against 3 s; `translation_check` was tried on 3 cases only; the other stages on the
  * chain default have no eval on it.
@@ -210,7 +210,14 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
   },
   context_summary: { params: { temperature: 0 } },
   ai_estimate: { params: { temperature: 0 } },
-  temporal_classifier: { params: { temperature: 0 } },
+  temporal_classifier: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'Prompt v4 and this model go together: on gemini-2.5-flash v4 calls events that can happen on any day (a declaration of war, leaving NATO) scheduled, on 51 of 251 production claims in both runs. Thinking capped because the call is cut off at 15 s: default thinking took up to 15.9 s and 22.2 s, 512 up to 9.3 s, with the same score on the labelled claims.',
+    eval: '258 production claims plus 23 labelled ones, offline (daatan#1763)',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-23: 17/23 labelled claims, against 15-16 for 2.5-flash on v3' },
+  },
   relation_typer: { params: { temperature: 0 } },
   backfill_rules: { params: { temperature: 0 } },
   research_queries: {

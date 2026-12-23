@@ -266,9 +266,9 @@
       "schema_chars": 192
     },
     "temporal-classifier": {
-      "version": "v3",
-      "hash": "200c3fb5e4287125",
-      "chars": 2758,
+      "version": "v4",
+      "hash": "618d38487d220c8b",
+      "chars": 2939,
       "schema": "temporalClassifierSchema",
       "schema_hash": "06c11f32204a9ae1",
       "schema_chars": 745
