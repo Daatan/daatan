@@ -9,8 +9,12 @@ import { TOPIC_DRAFT_SOURCE } from './drafts'
 const log = createLogger('topic-drafts-answered')
 
 export const ANSWERED_DRAFT_NOTE = 'Topic draft removed before approval: its answer was already known'
-/** Checks in flight at once: each one is up to seven searches and two model calls. */
-export const CHECK_CONCURRENCY = 3
+/**
+ * Checks in flight at once: each one is up to seven searches and two model calls. Three at a time
+ * ran 112 searches in about 100 s and got 429s from the Oracul's nginx (60 a minute, shared by every
+ * daatan call; 2026-12-23). A refused search reads as "nothing found", so a known answer is missed.
+ */
+export const CHECK_CONCURRENCY = 2
 /** One call's time for all its checks, under nginx's 120 s `proxy_read_timeout`. */
 export const CHECK_BUDGET_MS = 105_000
 /** A check took 18-39 s on prod (2026-12-21, ten drafts). With less than this left, none starts. */
