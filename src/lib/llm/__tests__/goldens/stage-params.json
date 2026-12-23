@@ -223,10 +223,11 @@
   {
     "stage": "temporal_classifier",
     "file": "lib/services/temporal-classifier.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: temporalClassifierSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {

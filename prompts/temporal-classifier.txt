@@ -21,14 +21,15 @@ Rules:
    president by D", "X will not be the prime minister by D", "all conflicts
    will cease by D". Survival is only for a claim that comes true if nothing
    happens: "X will not die by D", "X will remain in office until D".
-4. archetype:
-   - "diffuse"   — the event could occur on ANY day in the window (resignation,
-                   ceasefire, invasion, filing, announcement)
-   - "scheduled" — the outcome is determined at a KNOWN moment (election, court
-                   ruling date, scheduled meeting, tournament final)
-   - "threshold" — a measurable quantity crossing a stated bar (price, rating,
-                   count, percentage)
-   - "none"      — anything else, or cannot tell
+4. archetype: how the claim gets decided. Ask: if nothing happens for a month,
+   does the claim become less likely (for survival, more likely)?
+   - "diffuse"   — yes. The event, or enough such events to reach a stated
+                   number, can happen on any day before the deadline.
+   - "scheduled" — no. It is decided at a known moment, or by a choice that will
+                   be made anyway (who wins, who is appointed, who is selected).
+   - "threshold" — no. It depends on the level of a measured value that moves up
+                   and down (price, rate, rating, poll, percentage).
+   - "none"      — anything else, or cannot tell.
 5. tau_lead_days: days of mandatory lead time before the deadline for the event
    to still count (statutory notice periods, ratification windows). 0 if none.
    Only nonzero when the claim's mechanism legally/physically requires it.
