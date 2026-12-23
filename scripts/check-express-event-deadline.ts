@@ -5,19 +5,19 @@
  *
  * Run with: npx tsx scripts/check-express-event-deadline.ts
  *
- * Drafts each case with the real express-prediction prompt + schema (temperature 0.2,
- * as expressPrediction.ts) on a pinned "today" before the event, with synthetic articles
+ * Drafts each case with the real express-prediction prompt + schema, on the
+ * `express_draft` stage's model and parameters (registry.ts), on a pinned "today" before the event, with synthetic articles
  * that state the event date. Reports resolveBy days after the event per run:
  *   lagged cases   — must land AFTER the event day (> 0)
  *   control cases  — the event itself decides them; must stay ON the event day (0)
- * RUNS per case (default 3), MODEL (default gemini-2.5-flash). Auth as
+ * RUNS per case (default 3), MODEL overrides the model. Auth as
  * bench-express-draft.ts (VERTEX_ACCESS_TOKEN or gcloud). Costs live LLM calls.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
+import { stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
-const MODEL = process.env.MODEL ?? 'gemini-2.5-flash'
 const TODAY = '2026-08-20'
 const EVENT = '2026-10-27'
 
@@ -47,7 +47,9 @@ async function main() {
   const { expressPredictionSchema } = await import('../src/lib/llm/expressPrediction')
   const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
   const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  const endpoint = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${MODEL}:generateContent`
+  const draft = await stageGeneration('express_draft', process.env.MODEL)
+  const endpoint = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${draft.model}:generateContent`
+  console.log(`draft: ${draft.model} ${JSON.stringify(draft.config)} (Vertex, project ${project})\n`)
 
   async function ask(prompt: string, attempt = 0): Promise<string> {
     const res = await fetch(endpoint, {
@@ -55,7 +57,7 @@ async function main() {
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature: 0.2, responseMimeType: 'application/json', responseSchema: expressPredictionSchema },
+        generationConfig: { ...draft.config, responseMimeType: 'application/json', responseSchema: expressPredictionSchema },
       }),
     })
     if (res.status === 429 && attempt < 4) {

@@ -5,7 +5,7 @@
  *
  * Sends src/lib/services/__tests__/moderationRegression.cases.ts to the model the app
  * actually moderates with: Vertex Gemini, `stageModel('moderation')` (LLM_STAGE_MODELS,
- * else gemini-2.5-flash), with the same response schema and temperature as
+ * else the registry), with the same response schema and temperature as
  * checkContent(). The first version sent the prompt to the Oracul /llm (Bedrock), a
  * fallback leg, so it passed 11/11 while Gemini kept blocking the very case the
  * rewrite was for (#1818). Override the model with MODERATION_MODEL to compare.

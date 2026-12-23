@@ -3,9 +3,9 @@
  *
  * Run with: npx tsx scripts/check-claim-definedness.ts
  *
- * Each case is drafted with the express-prediction prompt + schema (temperature 0.2, as
- * expressPrediction.ts), then the drafted claim and rules go to the claim-definedness judge
- * (temperature 0, gated by definednessBlocks, as claimDefinedness.ts). `flag` inputs leave a
+ * Each case is drafted with the express-prediction prompt + schema, then the drafted claim and rules go to the claim-definedness judge
+ * (gated by definednessBlocks, as claimDefinedness.ts), each on its stage's model and
+ * parameters (`express_draft`, `claim_definedness` in registry.ts). `flag` inputs leave a
  * deciding term open ("win" an election where the largest party may not lead the
  * government): the draft must either name the criterion in the claim or be blocked, and
  * never publish a bare "win". `pass` controls must not be blocked. Every blocked verdict is
@@ -16,16 +16,16 @@
  * VERDICTS_OUT=<jsonl> appends each verdict there. TODAY=<YYYY-MM-DD> is the day the rows were
  * drafted: rules that count from that day on are not a fault (#2589).
  * TEMPLATE_FILE swaps in another text of the express prompt. RUNS per case (default 3),
- * MODEL (default gemini-2.5-flash). Auth: VERTEX_ACCESS_TOKEN if set, else
+ * MODEL overrides the model of both. Auth: VERTEX_ACCESS_TOKEN if set, else
  * `gcloud auth print-access-token`. GOOGLE_VERTEX_PROJECT_ID defaults to `daatan`; use
  * prod's project for a like-for-like run. Costs live LLM calls, so it is manual.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
+import { stageGeneration, type StageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
-const MODEL = process.env.MODEL ?? 'gemini-2.5-flash'
 const TODAY = process.env.TODAY ?? '2026-08-20'
 
 interface Case { id: string; input: string; expect: 'flag' | 'pass'; context: string }
@@ -65,20 +65,23 @@ async function main() {
   const { definednessBlocks } = await import('../src/lib/llm/claimDefinedness')
   const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
   const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  const endpoint = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${MODEL}:generateContent`
+  const drafter = await stageGeneration('express_draft', process.env.MODEL)
+  const judging = await stageGeneration('claim_definedness', process.env.MODEL)
+  const endpoint = (model: string) => `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
+  console.log(`draft: ${drafter.model} ${JSON.stringify(drafter.config)}, judge: ${judging.model} ${JSON.stringify(judging.config)} (Vertex, project ${project})\n`)
 
-  async function ask(prompt: string, schema: object, temperature: number, attempt = 0): Promise<string> {
-    const res = await fetch(endpoint, {
+  async function ask(prompt: string, schema: object, gen: StageGeneration, attempt = 0): Promise<string> {
+    const res = await fetch(endpoint(gen.model), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
-        generationConfig: { temperature, responseMimeType: 'application/json', responseSchema: schema },
+        generationConfig: { ...gen.config, responseMimeType: 'application/json', responseSchema: schema },
       }),
     })
     if ((res.status === 429 || res.status >= 500) && attempt < 4) {
       await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt))
-      return ask(prompt, schema, temperature, attempt + 1)
+      return ask(prompt, schema, gen, attempt + 1)
     }
     if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`)
     const body = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
@@ -88,7 +91,7 @@ async function main() {
   const judgeTemplate = await getPromptTemplate('claim-definedness')
   let shownRaw = false
   async function judge(claimText: string, resolutionRules: string, language = 'English'): Promise<Verdict> {
-    const raw = await ask(fillPrompt(judgeTemplate, { claimText, resolutionRules, language, currentDate: TODAY }), claimDefinednessSchema, 0)
+    const raw = await ask(fillPrompt(judgeTemplate, { claimText, resolutionRules, language, currentDate: TODAY }), claimDefinednessSchema, judging)
     if (!shownRaw) { shownRaw = true; console.log(`raw key order: ${raw.slice(0, 160).replace(/\s+/g, ' ')}\n`) }
     const v = JSON.parse(raw) as Omit<Verdict, 'blocked'>
     // Same gate as claimDefinedness.ts.
@@ -134,7 +137,7 @@ async function main() {
       STANDARD_TAGS: 'Politics, Economy, Technology, Sports, Culture, World',
     })
     const runs = await Promise.allSettled(Array.from({ length: RUNS }, async () => {
-      const d = JSON.parse(await ask(prompt, expressPredictionSchema, 0.2)) as { claimText: string; resolutionRules: string; resolveByDatetime: string }
+      const d = JSON.parse(await ask(prompt, expressPredictionSchema, drafter)) as { claimText: string; resolutionRules: string; resolveByDatetime: string }
       return { d, v: await judge(d.claimText, d.resolutionRules) }
     }))
     for (const r of runs) {

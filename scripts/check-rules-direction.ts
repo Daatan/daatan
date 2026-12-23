@@ -5,7 +5,7 @@
  *
  * Sends each case in src/lib/llm/__tests__/rulesDirection.cases.ts (taken from the
  * #1802 audit of live forecasts) to the model ensureRulesDirection() uses: Vertex
- * Gemini, `stageModel('rules_direction')` (LLM_STAGE_MODELS, else gemini-2.5-flash),
+ * Gemini, `stageModel('rules_direction')` (LLM_STAGE_MODELS, else the registry),
  * with the same schema and temperature. For an `inverted` verdict it re-checks the
  * returned `fixedRules`, as the app does, and prints them.
  *
