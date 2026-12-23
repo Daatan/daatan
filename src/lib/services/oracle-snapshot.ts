@@ -26,13 +26,12 @@ export const PUBLISH_PERCENT_MAX = 99
 export const MATERIAL_CHANGE_PTS = 1
 
 /**
- * An evidence write must move this many points from the current evidence anchor
- * to become the glide clock's next anchor (`recordEstimate`, F17/daatan#1236).
- * Deliberately coarser than MATERIAL_CHANGE_PTS (daatan#2073): at 1 pt, 87% of
- * re-anchors over 14 days on prod were 1–2 pt pool wobble, and 20 of 62 glide
- * forecasts re-anchored 10+ times, so the glide never ran on them. Measured
- * against the anchor, not the previous write, so small moves still accumulate
- * into a re-anchor.
+ * How far an evidence write must move from the last material one to be recorded as
+ * `ContextSnapshot.materialChange` (`recordEstimate`, F17/daatan#1236). Diagnostic only since
+ * daatan#2525: the glide reads no stored anchor, and nothing is published from this flag.
+ * Coarser than MATERIAL_CHANGE_PTS (daatan#2073): with a 1 pt bar, 87% of the writes that
+ * passed it over 14 days on prod were 1-2 pt pool wobble. Small moves still add up: they are measured from the last material
+ * write, not from the previous one.
  */
 export const EVIDENCE_ANCHOR_PTS = 3
 

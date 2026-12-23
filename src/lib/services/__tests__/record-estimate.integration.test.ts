@@ -1,0 +1,197 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+
+vi.mock('@/lib/services/telegram', async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>()
+  return Object.fromEntries(Object.keys(actual).map((key) => [key, typeof actual[key] === 'function' ? vi.fn() : actual[key]]))
+})
+
+import { prisma } from '@/lib/prisma'
+import { clearSettledLatch, recordEstimate, type RecordEstimateInput } from '@/lib/services/context'
+import { notifySettled } from '@/lib/services/telegram'
+
+/**
+ * The estimate write path against a real Postgres (daatan#2540). `record-estimate.test.ts`
+ * checks one write at a time on mocks; here each write reads back what the previous ones
+ * stored, which is where the latch, the held pin and the 3-point rule live. The glide has
+ * its own real-database test (`glide-replay.integration.test.ts`), so these forecasts have
+ * no archetype and publish their pool as is.
+ */
+
+const NOW = new Date('2026-12-01T00:00:00.000Z')
+
+let seq = 0
+async function makeForecast(over: Record<string, unknown> = {}) {
+  seq++
+  const user = await prisma.user.create({ data: { email: `re${seq}@example.com`, name: `R${seq}`, rs: 100 } })
+  return prisma.prediction.create({
+    data: {
+      claimText: `Claim ${seq} happens by the end of December 2026`,
+      slug: `re-claim-${seq}`,
+      authorId: user.id,
+      status: 'ACTIVE',
+      outcomeType: 'BINARY',
+      resolveByDatetime: new Date('2026-12-31T00:00:00.000Z'),
+      shareToken: `re-${seq}-${Date.now()}`,
+      ...over,
+    } as Parameters<typeof prisma.prediction.create>[0]['data'],
+  })
+}
+
+const row = (i: number, settled: boolean) => ({
+  sourceId: `outlet-${i}`,
+  sourceName: `Outlet ${i}`,
+  url: `https://example.com/${i}`,
+  stance: 0.5,
+  publishedAt: '2026-11-30T00:00:00.000Z',
+  settled,
+})
+
+/** A whole-pool push, the ordinary writer. */
+const push = (predictionId: string, probability: number, over: Partial<RecordEstimateInput> = {}) =>
+  recordEstimate({
+    predictionId,
+    origin: 'news-indexer',
+    probability,
+    ciLow: Math.max(1, probability - 10),
+    ciHigh: Math.min(99, probability + 10),
+    oracleSnapshot: { mean: probability, settled: false, articlesUsed: 2, sources: [row(1, false), row(2, false)] },
+    meanEvidenceAgeDays: 1,
+    now: NOW,
+    ...over,
+  })
+
+/** The same push with a pin that every row of the pool backs. */
+const pushPin = (predictionId: string, probability: number, now = NOW) =>
+  push(predictionId, probability, {
+    settled: true,
+    oracleSnapshot: { mean: probability, settled: true, articlesUsed: 2, sources: [row(1, true), row(2, true)] },
+    now,
+  })
+
+const forecast = (id: string) => prisma.prediction.findUniqueOrThrow({ where: { id } })
+const snapshots = (predictionId: string) =>
+  prisma.contextSnapshot.findMany({ where: { predictionId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
+const lastSnapshot = async (predictionId: string) => (await snapshots(predictionId)).at(-1)
+
+describe('recordEstimate on a real database', () => {
+  beforeEach(() => vi.mocked(notifySettled).mockClear())
+
+  it('stores the number, the band and the snapshot that explains them', async () => {
+    const { id } = await makeForecast()
+    await push(id, 62)
+
+    expect(await forecast(id)).toMatchObject({ confidence: 62, aiCiLow: 52, aiCiHigh: 72, settled: false, awaitingAiResolution: false })
+    expect(await lastSnapshot(id)).toMatchObject({
+      kind: 'evidence',
+      origin: 'news-indexer',
+      externalProbability: 62,
+      publishedProbability: 62,
+      publishCause: 'evidence',
+      articlesUsed: 2,
+      evidenceAt: new Date('2026-11-30T00:00:00.000Z'),
+      // Filled by the database trigger, never by the app.
+      oracleSettled: false,
+      oracleMean: 62,
+    })
+  })
+
+  it('a latched forecast keeps its pin until another backed pin or a human clear', async () => {
+    const { id } = await makeForecast()
+    await push(id, 70)
+    await pushPin(id, 97)
+    expect(await forecast(id)).toMatchObject({ confidence: 97, settled: true, settledAt: NOW, awaitingAiResolution: true })
+    expect(await lastSnapshot(id)).toMatchObject({ publishedProbability: 97, publishCause: 'pin', oracleSettled: true })
+    expect(notifySettled).toHaveBeenCalledTimes(1)
+
+    // An unpinned pool: the row records it, the page does not move.
+    const pinned = await forecast(id)
+    await push(id, 60)
+    expect(await forecast(id)).toMatchObject({
+      confidence: 97, aiCiLow: pinned.aiCiLow, aiCiHigh: pinned.aiCiHigh, settled: true, awaitingAiResolution: true,
+    })
+    expect(await lastSnapshot(id)).toMatchObject({
+      externalProbability: 60, publishedProbability: 97, publishCause: 'held', meta: { latchHold: { pool: 60, pin: 97 } },
+    })
+    expect(notifySettled).toHaveBeenCalledTimes(1)
+
+    // A backed pin on the other side replaces it, and pages again.
+    const later = new Date('2026-12-02T00:00:00.000Z')
+    await pushPin(id, 3, later)
+    expect(await forecast(id)).toMatchObject({ confidence: 3, settled: true, settledAt: later })
+    expect(notifySettled).toHaveBeenCalledTimes(2)
+
+    // The newest pin is the one that holds now.
+    await push(id, 55)
+    expect(await forecast(id)).toMatchObject({ confidence: 3, settled: true })
+
+    await clearSettledLatch(id, 'admin-1', later)
+    await push(id, 55)
+    expect(await forecast(id)).toMatchObject({ confidence: 55, settled: false, settledAt: null, settledClearedBy: 'admin-1' })
+    expect(await lastSnapshot(id)).toMatchObject({ publishedProbability: 55, publishCause: 'evidence' })
+  })
+
+  it('a pin from a single-run fallback publishes its number and does not latch', async () => {
+    const { id } = await makeForecast()
+    await push(id, 97, {
+      settled: true,
+      oracleSnapshot: { mean: 97, settled: true, articlesUsed: 2, sources: [row(1, true), row(2, true)] },
+      meanEvidenceAgeDays: undefined,
+    })
+    expect(await forecast(id)).toMatchObject({ confidence: 97, settled: false, settledAt: null })
+    expect(await lastSnapshot(id)).toMatchObject({ publishCause: 'evidence' })
+  })
+
+  it('an abstention is recorded and leaves the published estimate standing', async () => {
+    const { id } = await makeForecast()
+    await push(id, 94)
+    await push(id, 0, { probability: null, ciLow: null, ciHigh: null, insufficientData: true, insufficientReason: 'all_off_topic', poolSize: 2 })
+
+    expect(await forecast(id)).toMatchObject({ confidence: 94, aiCiLow: 84, aiCiHigh: 99, awaitingAiResolution: true })
+    expect(await lastSnapshot(id)).toMatchObject({
+      insufficientData: true, externalProbability: null, publishedProbability: null, publishCause: null,
+      meta: { abstain: { reason: 'all_off_topic', poolSize: 2 } },
+    })
+  })
+
+  it('measures a material change from the last material write, so small moves add up', async () => {
+    const { id } = await makeForecast()
+    for (const p of [50, 52, 53, 54]) await push(id, p)
+    expect((await snapshots(id)).map((s) => [s.externalProbability, s.materialChange])).toEqual([
+      [50, true], [52, false], [53, true], [54, false],
+    ])
+  })
+
+  it('analyze replaces the text and drops only its stale translations; an empty summary touches neither', async () => {
+    const { id } = await makeForecast({ detailsText: 'Old text' })
+    const translate = (fieldName: string) =>
+      prisma.predictionTranslation.create({ data: { predictionId: id, fieldName, language: 'he', translatedText: 'x' } })
+    await translate('claimText')
+    await translate('detailsText')
+    const left = async () => (await prisma.predictionTranslation.findMany({ where: { predictionId: id } })).map((t) => t.fieldName).sort()
+
+    await push(id, 60, { origin: 'analyze', summary: '' })
+    expect((await forecast(id)).detailsText).toBe('Old text')
+    expect(await left()).toEqual(['claimText', 'detailsText'])
+
+    await push(id, 61, { origin: 'analyze', summary: 'New text' })
+    expect(await forecast(id)).toMatchObject({ detailsText: 'New text', contextUpdatedAt: NOW })
+    expect(await left()).toEqual(['claimText'])
+  })
+
+  it('writes nothing at all when the forecast row cannot be updated', async () => {
+    const { id } = await makeForecast()
+    await push(id, 40)
+    await prisma.$executeRaw`
+      CREATE FUNCTION re_test_refuse() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused by test'; END $$`
+    await prisma.$executeRaw`
+      CREATE TRIGGER re_test_refuse BEFORE UPDATE ON predictions FOR EACH ROW EXECUTE FUNCTION re_test_refuse()`
+    try {
+      await expect(push(id, 80)).rejects.toThrow(/refused by test/)
+    } finally {
+      await prisma.$executeRaw`DROP TRIGGER re_test_refuse ON predictions`
+      await prisma.$executeRaw`DROP FUNCTION re_test_refuse()`
+    }
+    expect((await snapshots(id)).map((s) => s.externalProbability)).toEqual([40])
+    expect((await forecast(id)).confidence).toBe(40)
+  })
+})
