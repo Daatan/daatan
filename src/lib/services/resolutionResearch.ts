@@ -119,7 +119,8 @@ export function extractKeyTerms(claimText: string, resolveByDatetime: Date): str
   ])
   const year = resolveByDatetime.getFullYear()
   const terms = claimText
-    .replace(/[^\w\s]/g, ' ')
+    // Letters of any script: \w is ASCII only and cut "Erdoğmuş" to "Erdo".
+    .replace(/[^\p{L}\p{M}\p{N}_\s]/gu, ' ')
     .split(/\s+/)
     .filter(w => w.length > 2 && !stopwords.has(w.toLowerCase()))
     .join(' ')

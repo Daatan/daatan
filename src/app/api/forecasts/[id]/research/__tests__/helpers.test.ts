@@ -41,6 +41,15 @@ describe('extractKeyTerms', () => {
     expect(result).not.toContain(',')
   })
 
+  it.each([
+    ['Yağız Kaan Erdoğmuş will become a top 10 player', 'Yağız Kaan Erdoğmuş become top player 2026'],
+    ['OpenAI will confirm its chip, Jalapeño, is used', 'OpenAI confirm chip Jalapeño used 2026'],
+    ['Биткоин превысит 200 тысяч долларов', 'Биткоин превысит 200 тысяч долларов 2026'],
+    ['נתניהו ינצח בבחירות', 'נתניהו ינצח בבחירות 2026'],
+  ])('keeps letters outside a-z whole: %s', (claim, expected) => {
+    expect(extractKeyTerms(claim, resolveDate)).toBe(expected)
+  })
+
   it('filters out very short words (≤2 chars)', () => {
     const result = extractKeyTerms('AI is a big deal in tech', resolveDate)
     const words = result.split(' ')
