@@ -215,7 +215,7 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     params: { temperature: 0, reasoningBudget: 512 },
     note:
       'Prompt v4 and this model go together: on gemini-2.5-flash v4 calls events that can happen on any day (a declaration of war, leaving NATO) scheduled, on 51 of 251 production claims in both runs. Thinking capped because the call is cut off at 15 s: default thinking took up to 15.9 s and 22.2 s, 512 up to 9.3 s, with the same score on the labelled claims.',
-    eval: '258 production claims plus 23 labelled ones, offline (daatan#1763)',
+    eval: 'scripts/eval-temporal-classifier.ts, plus a comparison on all active claims (daatan#1763)',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-23: 17/23 labelled claims, against 15-16 for 2.5-flash on v3' },
   },
   relation_typer: { params: { temperature: 0 } },
