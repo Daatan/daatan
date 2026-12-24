@@ -11,6 +11,7 @@
 # What it ensures:
 #   - Docker Engine + compose plugin, and the Google Cloud CLI (skipped when present: the
 #     platform base startup script and Ubuntu's GCE image already provide them);
+#   - containers cannot reach the VM's metadata server (systemd/daatan-block-metadata.service);
 #   - /home/ubuntu/app, the path every deploy/backup script and the AWS boxes use, so the
 #     compose project (and its `app_default` network) is named exactly as on AWS;
 #   - /etc/hosts maps this environment's hostnames to 127.0.0.1, so the deploy's own health
@@ -76,6 +77,20 @@ if ! command -v docker >/dev/null 2>&1 || ! docker compose version >/dev/null 2>
 fi
 systemctl enable --now docker >/dev/null 2>&1 || true
 echo "   ✅ $(docker --version) / compose $(docker compose version --short)"
+
+# ── Containers off the metadata server (Daatan/platform#58) ────────────────────
+BLOCK_UNIT=daatan-block-metadata.service
+BLOCK_SRC="$(dirname "${BASH_SOURCE[0]}")/systemd/$BLOCK_UNIT"
+if ! cmp -s "$BLOCK_SRC" "/etc/systemd/system/$BLOCK_UNIT"; then
+    install -m 0644 "$BLOCK_SRC" "/etc/systemd/system/$BLOCK_UNIT"
+    systemctl daemon-reload
+fi
+systemctl enable "$BLOCK_UNIT" >/dev/null 2>&1
+# restart, not start: the unit stays "active" even if something removed the rule.
+systemctl restart "$BLOCK_UNIT"
+iptables -C DOCKER-USER -d 169.254.169.254/32 -p tcp -m tcp ! --dport 53 -j REJECT --reject-with icmp-port-unreachable ||
+    { echo "❌ the metadata server is still open to containers"; exit 1; }
+echo "   ✅ containers cannot reach the metadata server"
 
 # ── Google Cloud CLI (Secret Manager reads, Artifact Registry token) ───────────
 if ! command -v gcloud >/dev/null 2>&1; then

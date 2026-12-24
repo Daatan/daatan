@@ -186,6 +186,9 @@ What else differs from staging:
   sets `ALLOW_TINY_DB_BACKUP` or a stop timer for production.
 - `deploy-on-vm.sh` checks the VM's name with the metadata server: `production` runs only on
   `daatan-prod`, `staging` only on `daatan-staging`.
+- **Containers cannot reach the VM's metadata server** (platform#58): `vm-bootstrap.sh` installs
+  `infra/gcp/systemd/daatan-block-metadata.service` on staging and production. The host still
+  reaches it. A container that needs Google access gets its own credential.
 - **Scheduled host jobs.** On AWS, EventBridge runs these over SSM; here they are systemd timers.
   `vm-bootstrap.sh production` installs the units from `infra/gcp/systemd/` through
   `install-host-jobs.sh`:
