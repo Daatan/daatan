@@ -52,6 +52,10 @@ updates:
       interval: "weekly"
     open-pull-requests-limit: 3
     ignore:
+      # A major version of the database extension or a server is a deliberate upgrade (#2682).
+      - dependency-name: "*"
+        update-types:
+          - "version-update:semver-major"
       # Our own images, built here and tagged locally on the host.
       - dependency-name: "daatan-app"
       - dependency-name: "daatan-selfhost-app"
