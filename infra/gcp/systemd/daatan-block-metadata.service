@@ -1,0 +1,16 @@
+# Containers must not reach the VM's metadata server: it hands out the VM account's token, which
+# reads this environment's secrets and backups (Daatan/platform#58). The host still reaches it.
+# Port 53 stays open: the same address is the VM's DNS server. vm-bootstrap.sh installs this.
+[Unit]
+Description=Keep containers off the metadata server (platform#58)
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'iptables -C DOCKER-USER -d 169.254.169.254/32 -p tcp -m tcp ! --dport 53 -j REJECT --reject-with icmp-port-unreachable 2>/dev/null || iptables -I DOCKER-USER -d 169.254.169.254/32 -p tcp -m tcp ! --dport 53 -j REJECT --reject-with icmp-port-unreachable'
+ExecStop=/bin/sh -c 'iptables -D DOCKER-USER -d 169.254.169.254/32 -p tcp -m tcp ! --dport 53 -j REJECT --reject-with icmp-port-unreachable || true'
+
+[Install]
+WantedBy=multi-user.target

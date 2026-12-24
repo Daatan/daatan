@@ -29,7 +29,8 @@ const TIMERS = [
   'daatan-disk-check.timer',
   'daatan-health-check.timer',
 ]
-const units = readdirSync(UNIT_DIR).sort()
+// daatan-block-metadata.service is not a scheduled job: vm-bootstrap.sh installs it itself.
+const units = readdirSync(UNIT_DIR).filter((u) => u !== 'daatan-block-metadata.service').sort()
 
 const dirs: string[] = []
 afterEach(() => {
