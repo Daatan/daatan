@@ -28,9 +28,9 @@ updates:
           - "minor"
           - "patch"
 
-  # Base images are digest-pinned (node:24-bookworm-slim@sha256:…, platform#40);
-  # this keeps the digest fresh. Major runtime bumps are a deliberate upgrade,
-  # not a weekly PR.
+  # Base images are digest-pinned (platform#40); this keeps them fresh. Pin a full version:
+  # under a tag that never changes, one closed PR stops every later update (#2099).
+  # Major runtime bumps are a deliberate upgrade, not a weekly PR.
   - package-ecosystem: "docker"
     directory: "/"
     schedule:

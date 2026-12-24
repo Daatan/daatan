@@ -1,0 +1,44 @@
+name: Image scan
+
+# Known vulnerabilities in the Docker images this repo pins by digest: the Node base, Postgres,
+# nginx and certbot. The pinned Postgres sat three minor releases behind for six months with
+# critical findings and nothing said so (daatan#2678). The table is in the run's summary;
+# Telegram hears only about a critical finding or a scan that failed.
+
+on:
+  schedule:
+    - cron: '53 5 * * 1' # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-scan
+  cancel-in-progress: true
+
+jobs:
+  scan:
+    name: Scan pinned images
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Scan
+        run: node scripts/image-scan.mjs "$RUNNER_TEMP/alert.txt" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Alert via Telegram
+        if: ${{ !cancelled() }}
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          [ -s "$RUNNER_TEMP/alert.txt" ] || exit 0
+          curl -sS --fail -o /dev/null -X POST "https://api.telegram.org/bot${BOT_TOKEN}/sendMessage" \
+            --data-urlencode "chat_id=${CHAT_ID}" \
+            --data-urlencode "text=$(cat "$RUNNER_TEMP/alert.txt")
+          ${RUN_URL}" \
+            -d "disable_web_page_preview=true"
