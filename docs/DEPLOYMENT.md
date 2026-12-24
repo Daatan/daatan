@@ -449,7 +449,7 @@ Both images carry the same tags.
 
 ```
 manifests ──► builder  ──► runner      (production app image, ~700 MB)
-          └──► migrations              (Prisma CLI and its dependencies, ~600 MB)
+          └──► migrations              (Prisma CLI and its dependencies, ~850 MB)
 ```
 
 - **`manifests`**: copies `package.json` / `package-lock.json` with the root version pinned to `0.0.0`, so the per-commit version bump doesn't invalidate `builder`'s `npm ci` layer (daatan#1992)
