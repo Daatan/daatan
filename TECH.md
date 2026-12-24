@@ -115,14 +115,14 @@ Production and staging run on **two independent boxes**, both GCE VMs in `europe
 
 | Container | Image | Port | Purpose |
 |-----------|-------|------|---------|
-| `daatan-nginx` | `nginx:alpine` | 80, 443 | Reverse proxy, SSL termination |
+| `daatan-nginx` | `nginx`, alpine build, pinned in the compose files | 80, 443 | Reverse proxy, SSL termination |
 | `daatan-app` | `daatan-app:<tag>` (prod host) | 3000 (internal) | Production Next.js app |
 | `daatan-app-new` / `daatan-app-staging-new` | same image as the target | 3000 (internal) | Blue/green candidate, only while `scripts/blue-green-deploy.sh` runs |
 | `daatan-app-staging` | `daatan-app:staging-*` (staging host) | 3000 (internal) | Staging Next.js app |
 | `daatan-app-next` | `daatan-app:next-latest` (staging host) | 3000 (internal) | NEXT testbed (`next.daatan.com`), staging DB |
-| `daatan-postgres` | `pgvector/pgvector:pg16` (prod host) | 5432 (internal) | Production PostgreSQL (DB: `daatan`) |
-| `daatan-postgres-staging` | `pgvector/pgvector:pg16` (staging host) | 5432 (internal) | Staging PostgreSQL (DB: `daatan_staging`) |
-| `daatan-certbot` | `certbot/certbot` (prod and staging, HTTP-01; the AWS prod box used `certbot/dns-route53`) | - | SSL certificate renewal |
+| `daatan-postgres` | `pgvector/pgvector`, Postgres 16 on Debian 12, pinned (prod host) | 5432 (internal) | Production PostgreSQL (DB: `daatan`) |
+| `daatan-postgres-staging` | `pgvector/pgvector`, same pin as prod (staging host) | 5432 (internal) | Staging PostgreSQL (DB: `daatan_staging`) |
+| `daatan-certbot` | `certbot/certbot`, pinned in the compose files (HTTP-01) | - | SSL certificate renewal |
 
 ### Volumes
 
@@ -715,7 +715,7 @@ Auth pages are rendered without the sidebar: `Sidebar` returns `null` on `/auth/
 ### SSL/TLS
 
 - **Provider:** Let's Encrypt
-- **Certificates:** Per-hostname (`daatan.com`, `elections.daatan.com` on prod; `staging.daatan.com`, `next.daatan.com` on staging — see the `ssl_certificate` paths in `infra/nginx/`). On the GCE VMs they renew over HTTP-01 through nginx's `/.well-known/acme-challenge/` (`docker-compose.prod.gcp.yml`); the AWS prod box renewed via DNS-01 (`certbot/dns-route53`, using the EC2 role's Route 53 permissions)
+- **Certificates:** Per-hostname (`daatan.com`, `elections.daatan.com` on prod; `staging.daatan.com`, `next.daatan.com` on staging — see the `ssl_certificate` paths in `infra/nginx/`). On the GCE VMs they renew over HTTP-01 through nginx's `/.well-known/acme-challenge/` (`docker-compose.prod.yml`); the AWS prod box renewed via DNS-01 (`certbot/dns-route53`, using the EC2 role's Route 53 permissions)
 - **Renewal:** Automatic via Certbot (every 12 hours check) — no fixed expiry date to track here, since it auto-renews. `.github/workflows/cert-expiry.yml` watches the served leaf cert daily and alerts Telegram if renewal has actually failed; when TLS breaks, check the *authenticator* (e.g. DNS-01 IAM permissions), not a cached expiry.
 
 To manually renew:

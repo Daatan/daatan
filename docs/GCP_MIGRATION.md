@@ -178,8 +178,9 @@ What else differs from staging:
   its names. daatan.com sends HSTS with `includeSubDomains`, so browsers do not let users click
   through a bad certificate. The certificates are issued on the VM by DNS-01 before the flip
   (platform#74, step 1g); the AWS ones are never copied.
-- `docker-compose.prod.gcp.yml` logs nginx and postgres through `gcplogs`. It runs
-  `certbot/certbot`, which renews over HTTP-01 webroot, instead of AWS's `certbot/dns-route53`.
+- `docker-compose.prod.gcp.yml` logs nginx and postgres through `gcplogs`. Certbot
+  (`certbot/certbot`, set in `docker-compose.prod.yml`) renews over HTTP-01 webroot; AWS used
+  `certbot/dns-route53`.
 - `gce-deploy` ships `docker-compose.prod*.yml`, `nginx-prod-ssl.conf` and
   `refuse-downgrade.sh`. It sets `REFUSE_DOWNGRADE=1` (blue-green Phase 4a, against the running
   container) unless the caller passes `refuse-downgrade: false`, as a rollback will. It never
@@ -401,7 +402,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | **Done:** the EC2 path with `curl -f`, the host name anywhere else. Both run from timers on the VM (`daatan-disk-check`, `daatan-health-check`) |
 | EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | Deleted from `terraform/` (daatan#2566) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Turned on by hand in the cutover window |
 | EventBridge staging stop, 03 UTC | Deleted from `terraform/` | **Done:** systemd timer |
-| Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | **Done:** HTTP-01 through nginx, as on staging (`docker-compose.prod.gcp.yml`) |
+| Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | **Done:** HTTP-01 through nginx, as on staging |
 
 **CI / GitHub Actions.** These use the AWS OIDC role `AWS_ROLE_ARN`:
 

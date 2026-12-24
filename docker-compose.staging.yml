@@ -1,6 +1,6 @@
 services:
   nginx:
-    image: nginx:alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     container_name: daatan-nginx
     restart: unless-stopped
     # daatan-edge carries only nginx and the app's service alias; the blue-green swap
@@ -232,7 +232,7 @@ services:
         max-buffer-size: 4m
 
   certbot:
-    image: certbot/certbot
+    image: certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
     container_name: daatan-certbot
     volumes:
       - ./certbot/www:/var/www/certbot
