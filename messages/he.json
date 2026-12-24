@@ -773,6 +773,8 @@
     "labelResolved": "תחזיות שהוכרעו",
     "labelAll": "כל התחזיות",
     "resultsCount": "{count} תוצאות",
+    "showMore": "הצג עוד (נותרו {count})",
+    "showMoreError": "לא ניתן לטעון תחזיות נוספות. נסו שוב.",
     "noResults": "אין תוצאות עבור «{query}»",
     "noResultsHint": "נסו חיפוש אחר או נקו את הסינון.",
     "empty": "אין תחזיות עדיין",

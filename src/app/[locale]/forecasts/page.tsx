@@ -67,13 +67,14 @@ export async function generateMetadata({ params, searchParams }: Props): Promise
 export default async function LocaleForecastsPage({ params, searchParams }: Props) {
   const { locale } = await params
   const page = parsePageParam((await searchParams).page)
-  const [{ predictions, totalPages }, topicCounts] = await Promise.all([getFeedPage(page), getOpenTopicCounts()])
+  const [{ predictions, total, totalPages }, topicCounts] = await Promise.all([getFeedPage(page), getOpenTopicCounts()])
   if (isPageOutOfRange(page, totalPages)) notFound()
 
   const t = await getTranslations({ locale, namespace: 'forecastsFeed' })
   return (
     <ForecastFeed
       initialPredictions={predictions}
+      initialTotal={total}
       topicCounts={topicCounts}
       pagination={
         <PaginationLinks

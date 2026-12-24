@@ -39,7 +39,7 @@ function FeedLoading() {
  * instead of a self-fetch through the API route.
  */
 async function getInitialFeed() {
-  const { predictions } = await listForecasts({
+  const { predictions, total } = await listForecasts({
     where: { status: 'ACTIVE', isPublic: true },
     orderBy: { createdAt: 'desc' },
     page: 1,
@@ -47,12 +47,13 @@ async function getInitialFeed() {
     isCuSort: false,
     sortOrder: 'desc',
   })
-  return enrichPredictions(predictions, {
+  const enriched = enrichPredictions(predictions, {
     page: 1,
     limit: 20,
     sortOrder: 'desc',
     isCuSort: false,
   })
+  return { predictions: enriched, total }
 }
 
 export default async function FeedPage({
@@ -63,8 +64,8 @@ export default async function FeedPage({
   // Only SSR the default view (no filter params) — this is what crawlers hit.
   // Custom-filter URLs are less SEO-critical and the client handles them.
   const hasCustomParams = hasFeedViewParams(await searchParams)
-  const [initialPredictions, topicCounts] = await Promise.all([
-    hasCustomParams ? [] : getInitialFeed(),
+  const [initialFeed, topicCounts] = await Promise.all([
+    hasCustomParams ? { predictions: [], total: 0 } : getInitialFeed(),
     getOpenTopicCounts(),
   ])
 
@@ -81,7 +82,7 @@ export default async function FeedPage({
     <>
       <JsonLd data={websiteJsonLd} />
       <Suspense fallback={<FeedLoading />}>
-        <ForecastFeed initialPredictions={initialPredictions} topicCounts={topicCounts} />
+        <ForecastFeed initialPredictions={initialFeed.predictions} initialTotal={initialFeed.total} topicCounts={topicCounts} />
       </Suspense>
     </>
   )

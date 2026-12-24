@@ -183,7 +183,9 @@ export async function listForecasts(query: ListForecastsQuery) {
         options: { orderBy: { displayOrder: 'asc' } },
         _count: { select: { commitments: true } },
       },
-      orderBy: query.orderBy,
+      // Many forecasts share a deadline; without a unique tiebreaker a row can repeat on the next
+      // page or be missed on both.
+      orderBy: [query.orderBy, { id: 'desc' }],
       skip: query.isCuSort ? 0 : (query.page - 1) * query.limit,
       take: query.isCuSort ? 200 : query.limit,
     }),

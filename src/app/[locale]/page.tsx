@@ -33,7 +33,7 @@ function FeedLoading() {
 
 export default async function LocaleHomePage() {
   const topicCountsPromise = getOpenTopicCounts()
-  const { predictions } = await listForecasts({
+  const { predictions, total } = await listForecasts({
     where: { status: 'ACTIVE', isPublic: true },
     orderBy: { createdAt: 'desc' },
     page: 1,
@@ -50,7 +50,7 @@ export default async function LocaleHomePage() {
 
   return (
     <Suspense fallback={<FeedLoading />}>
-      <ForecastFeed initialPredictions={initialPredictions} topicCounts={await topicCountsPromise} />
+      <ForecastFeed initialPredictions={initialPredictions} initialTotal={total} topicCounts={await topicCountsPromise} />
     </Suspense>
   )
 }

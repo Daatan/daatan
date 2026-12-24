@@ -379,7 +379,7 @@ describe('/api/forecasts', () => {
 
             expect(vi.mocked(prisma.prediction.findMany)).toHaveBeenCalledTimes(1)
             const call = vi.mocked(prisma.prediction.findMany).mock.calls[0][0] as any
-            expect(call.orderBy).toEqual({ resolveByDatetime: 'asc' })
+            expect(call.orderBy).toEqual([{ resolveByDatetime: 'asc' }, { id: 'desc' }])
         })
 
         it('adds trigram-matched predictions and tags to the search OR-clause', async () => {

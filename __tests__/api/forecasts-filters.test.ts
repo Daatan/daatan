@@ -125,7 +125,7 @@ describe('GET /api/forecasts - Status Filters', () => {
 
     expect(mockFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        orderBy: { resolveByDatetime: 'asc' },
+        orderBy: [{ resolveByDatetime: 'asc' }, { id: 'desc' }],
       })
     )
   })
@@ -136,7 +136,7 @@ describe('GET /api/forecasts - Status Filters', () => {
 
     expect(mockFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        orderBy: { createdAt: 'desc' },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       })
     )
   })

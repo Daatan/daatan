@@ -15,6 +15,7 @@ import { createClientLogger } from '@/lib/client-logger'
 import { TopicFilter } from '@/components/feed/TopicFilter'
 import { useRememberedTopics } from '@/components/feed/useRememberedTopics'
 import {
+  FEED_FETCH_SIZE,
   defaultSortOrder,
   feedApiUrl,
   feedHref,
@@ -34,6 +35,8 @@ const viewKey = (view: FeedView) => feedHref('', view, [])
 interface ForecastFeedProps {
   /** The server-rendered default view (open, newest first, no search, no topics). */
   initialPredictions?: Prediction[]
+  /** How many forecasts the default view has in all, of which `initialPredictions` is the first part. */
+  initialTotal?: number
   /** Open forecasts per topic slug, for ordering the topic chips (daatan#2330). */
   topicCounts?: TopicCounts
   /** Server-rendered prev/next links for the SSR page (daatan#2027); they describe the default view only. */
@@ -44,7 +47,7 @@ interface ForecastFeedProps {
  * The forecast feed, one component for every URL that shows it: /, /he|ru|eo, /forecasts and
  * /he|ru|eo/forecasts (daatan#2414). The view lives in the URL of whichever path it is shown at.
  */
-export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination }: ForecastFeedProps) {
+export function ForecastFeed({ initialPredictions, initialTotal = 0, topicCounts = {}, pagination }: ForecastFeedProps) {
   const t = useTranslations('feed')
   const tf = useTranslations('forecastsFeed')
   const router = useRouter()
@@ -81,6 +84,12 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
   // The SSR page links stop describing the list once the client has fetched its own.
   const [showingSsrPage, setShowingSsrPage] = useState(ssrCoversUrl)
   const skipFirstFetch = useRef(ssrCoversUrl)
+  const [total, setTotal] = useState(ssrCoversUrl ? initialTotal : 0)
+  const [exhausted, setExhausted] = useState(false)
+  const [isLoadingMore, setIsLoadingMore] = useState(false)
+  const [loadMoreError, setLoadMoreError] = useState(false)
+  // Bumped on every view change, so a "Show more" answer for the previous view is dropped.
+  const viewSeq = useRef(0)
 
   useEffect(() => {
     if (skipFirstFetch.current) {
@@ -88,11 +97,16 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
       return
     }
     let cancelled = false
+    viewSeq.current += 1
 
     const fetchFeed = async () => {
       setIsLoading(true)
       setShowingSsrPage(false)
       setFetchError(null)
+      setTotal(0)
+      setExhausted(false)
+      setIsLoadingMore(false)
+      setLoadMoreError(false)
       try {
         const response = await fetch(feedApiUrl(view, selectedTags), { credentials: 'include', cache: 'no-store' })
         if (cancelled) return
@@ -100,6 +114,7 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
           const data = await response.json()
           if (cancelled) return
           setPredictions(data.predictions || [])
+          setTotal(data.pagination?.total ?? 0)
         } else {
           const errData = await response.json().catch(() => ({}))
           if (cancelled) return
@@ -122,6 +137,40 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
       cancelled = true
     }
   }, [view, selectedTags])
+
+  const loadMore = async () => {
+    const seq = viewSeq.current
+    setIsLoadingMore(true)
+    setLoadMoreError(false)
+    try {
+      // The page that holds the first forecast not shown yet. It may overlap what is shown (the
+      // server renders 20, and a card can leave the list), so known ids are dropped.
+      const page = Math.floor(predictions.length / FEED_FETCH_SIZE) + 1
+      const response = await fetch(feedApiUrl(view, selectedTags, page), { credentials: 'include', cache: 'no-store' })
+      if (!response.ok) throw new Error(`Failed to load more forecasts (${response.status})`)
+      const data = await response.json()
+      if (seq !== viewSeq.current) return
+      const rows: Prediction[] = data.predictions || []
+      const known = new Set(predictions.map((p) => p.id))
+      const added = rows.filter((p) => !known.has(p.id))
+      setPredictions((prev) => {
+        const shown = new Set(prev.map((p) => p.id))
+        return [...prev, ...added.filter((p) => !shown.has(p.id))]
+      })
+      setTotal(data.pagination?.total ?? 0)
+      setExhausted(rows.length < FEED_FETCH_SIZE || added.length === 0)
+    } catch (error) {
+      if (seq !== viewSeq.current) return
+      log.error({ err: error }, 'Error loading more forecasts')
+      setLoadMoreError(true)
+    }
+    setIsLoadingMore(false)
+  }
+
+  const removeCard = (id: string) => {
+    setPredictions((prev) => prev.filter((p) => p.id !== id))
+    setTotal((prev) => Math.max(0, prev - 1))
+  }
 
   const applyView = (next: FeedView) => {
     if (viewKey(next) === viewKey(view)) return
@@ -174,6 +223,9 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
     RESOLVED: tf('labelResolved'),
     ALL: tf('labelAll'),
   }
+
+  const showsPageLinks = showingSsrPage && !!pagination
+  const canLoadMore = !showsPageLinks && !exhausted && predictions.length < total
 
   const sortOrderLabel = view.sortOrder === 'asc' ? t('sortOrder.asc') : t('sortOrder.desc')
 
@@ -324,7 +376,7 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
                 </span>
               )}
             </h2>
-            <span className="text-sm text-gray-500">{tf('resultsCount', { count: predictions.length })}</span>
+            <span className="text-sm text-gray-500">{tf('resultsCount', { count: Math.max(total, predictions.length) })}</span>
           </div>
           <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
             {predictions.map((prediction) => (
@@ -332,11 +384,19 @@ export function ForecastFeed({ initialPredictions, topicCounts = {}, pagination 
                 key={prediction.id}
                 prediction={prediction}
                 showModerationControls={true}
-                onMutated={(id) => setPredictions((prev) => prev.filter((p) => p.id !== id))}
+                onMutated={removeCard}
               />
             ))}
           </div>
-          {showingSsrPage && pagination}
+          {showsPageLinks && pagination}
+          {canLoadMore && (
+            <div className="flex flex-col items-center gap-2 pt-2">
+              {loadMoreError && <p role="alert" className="text-sm text-red-400">{tf('showMoreError')}</p>}
+              <Button variant="outline" onClick={loadMore} loading={isLoadingMore} disabled={isLoadingMore}>
+                {tf('showMore', { count: total - predictions.length })}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </div>
