@@ -66,7 +66,7 @@
     "empty_ACTIVE": "No active forecasts",
     "emptyDesc_ACTIVE": "There are no active forecasts at the moment. Check back soon!",
     "empty_CLOSING_SOON": "No forecasts closing soon",
-    "emptyDesc_CLOSING_SOON": "All current forecasts have plenty of time left. Check back later!",
+    "emptyDesc_CLOSING_SOON": "There are no active forecasts at the moment. Check back soon!",
     "empty_PENDING": "No forecasts awaiting resolution",
     "emptyDesc_PENDING": "All active forecasts are still in their prediction phase. Check back once their deadlines pass!",
     "empty_RESOLVED": "No resolved forecasts",
