@@ -66,6 +66,8 @@ describe('GET /api/forecasts - Status Filters', () => {
   it('filters Closing Soon as ACTIVE with resolveByDatetime range', async () => {
     vi.useFakeTimers()
     vi.setSystemTime(new Date('2026-02-18T12:00:00Z'))
+    // The first query finds the 6th nearest deadline; one inside the week keeps the 7-day window.
+    mockFindMany.mockResolvedValueOnce([{ resolveByDatetime: new Date('2026-02-20T12:00:00Z') }])
 
     const request = new NextRequest('http://localhost/api/forecasts?status=ACTIVE&closingSoon=true')
     await GET(request)
@@ -83,7 +85,7 @@ describe('GET /api/forecasts - Status Filters', () => {
     )
 
     // Verify the date range is within 7 days
-    const whereArg = mockFindMany.mock.calls[0][0].where
+    const whereArg = mockFindMany.mock.calls[1][0].where
     const lte = whereArg.resolveByDatetime.lte as Date
     const gte = whereArg.resolveByDatetime.gte as Date
     expect(lte.getTime() - gte.getTime()).toBeLessThanOrEqual(7 * 24 * 60 * 60 * 1000)

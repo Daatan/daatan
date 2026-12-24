@@ -24,6 +24,30 @@ const log = createLogger('api-forecasts')
 
 const SEARCH_CANDIDATE_CAP = 2000
 
+const CLOSING_SOON_DAYS = 7
+const CLOSING_SOON_MIN = 6
+
+/**
+ * Deadlines that count as "closing soon": the next 7 days, stretched when needed to reach the
+ * 6 nearest forecasts matching `where`. Deadlines cluster at month and year ends, so a fixed
+ * window was empty most of the time. It runs to the end of the 6th forecast's UTC day, so
+ * forecasts due on the same day are never split.
+ */
+async function closingSoonWindow(where: Record<string, unknown>): Promise<{ gte: Date; lte?: Date }> {
+  const gte = new Date()
+  const [nth] = await prisma.prediction.findMany({
+    where: { ...where, resolveByDatetime: { gte } },
+    orderBy: { resolveByDatetime: 'asc' },
+    skip: CLOSING_SOON_MIN - 1,
+    take: 1,
+    select: { resolveByDatetime: true },
+  })
+  if (!nth) return { gte } // fewer than 6 left: show them all
+  const weekEnd = new Date(gte.getTime() + CLOSING_SOON_DAYS * 24 * 60 * 60_000)
+  const nthDayEnd = new Date(nth.resolveByDatetime)
+  nthDayEnd.setUTCHours(23, 59, 59, 999)
+  return { gte, lte: nthDayEnd > weekEnd ? nthDayEnd : weekEnd }
+}
 
 // GET /api/predictions - List predictions (public, with optional session for user context)
 export async function GET(request: NextRequest) {
@@ -134,9 +158,7 @@ export async function GET(request: NextRequest) {
     }
 
     if (closingSoon && query.status === 'ACTIVE') {
-      const sevenDaysFromNow = new Date()
-      sevenDaysFromNow.setDate(sevenDaysFromNow.getDate() + 7)
-      where.resolveByDatetime = { lte: sevenDaysFromNow, gte: new Date() }
+      where.resolveByDatetime = await closingSoonWindow(where)
     }
 
     const isCuSort = query.sortBy === 'cu'

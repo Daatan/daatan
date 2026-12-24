@@ -60,7 +60,7 @@ List predictions. Public; optional session for user-context fields. Every listin
 | `sortBy` | enum | `newest` (relevance when `q` is set) | `newest`, `deadline`, `cu`, `updated` |
 | `sortOrder` | enum | `desc` | `asc`, `desc` |
 | `resolvedOnly` | bool | false | |
-| `closingSoon` | bool | false | Within 7 days |
+| `closingSoon` | bool | false | With `status=ACTIVE`: due within 7 days, or the 6 nearest matching the other filters if fewer are (plus any due the same UTC day as the 6th) |
 
 **Response** `{ predictions: [...], pagination: { page, limit, total, totalPages } }`
 

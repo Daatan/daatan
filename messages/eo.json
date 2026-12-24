@@ -66,7 +66,7 @@
     "empty_ACTIVE": "Neniu aktiva prognozo",
     "emptyDesc_ACTIVE": "Nuntempe ne estas aktivaj prognozoj. Revenu baldaŭ!",
     "empty_CLOSING_SOON": "Neniu prognozo baldaŭ fermiĝos",
-    "emptyDesc_CLOSING_SOON": "Ĉiuj nunaj prognozoj havas sufiĉe da tempo restanta. Revenu poste!",
+    "emptyDesc_CLOSING_SOON": "Nuntempe ne estas aktivaj prognozoj. Revenu baldaŭ!",
     "empty_PENDING": "Neniu prognozo atendas solvon",
     "emptyDesc_PENDING": "Ĉiuj aktivaj prognozoj ankoraŭ estas en sia prognoza fazo. Revenu kiam iliaj limdatoj pasos!",
     "empty_RESOLVED": "Neniu solvita prognozo",
