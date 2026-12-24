@@ -3,8 +3,8 @@
 # Restore Secrets to AWS Secrets Manager from Local Files
 # Used to refresh secrets after local changes (e.g. rotating API keys in .env).
 #
-# (The former `daatan-deploy-key-<env>` SSH secret is gone — EC2 bootstrap clones
-# over HTTPS with `daatan-github-token`; see Daatan/docs#122.)
+# (The former `daatan-deploy-key-<env>` and `daatan-github-token` secrets are gone; see
+# Daatan/docs#122 and Daatan/platform#76.)
 #
 # Usage:
 #   ./scripts/restore_secrets.sh staging

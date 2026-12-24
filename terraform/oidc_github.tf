@@ -54,7 +54,7 @@ resource "aws_iam_role" "github_actions" {
 # AWS + OpenRouter spend report (.github/workflows/cost-report.yml). Cost Explorer
 # has no resource-level permissions (Resource must be "*"); the SSM grant is scoped
 # to exactly the one parameter the report reads, matching the narrow-scoping
-# convention used elsewhere in this file and in iam_ssm.tf.
+# convention used elsewhere in this file.
 resource "aws_iam_role_policy" "github_actions_cost_report" {
   name = "daatan-github-cost-report"
   role = aws_iam_role.github_actions.id
@@ -88,8 +88,8 @@ resource "aws_iam_role_policy" "github_actions_cost_report" {
         Resource = "arn:aws:ssm:eu-central-1:${data.aws_caller_identity.current.account_id}:parameter/daatan/prod/secrets/OPENROUTER_API_KEY"
       },
       {
-        # SecureString decryption with the AWS-managed aws/ssm key — same scoped
-        # pattern as aws_iam_role_policy.app_secrets_read in secrets_ssm.tf.
+        # SecureString decryption with the AWS-managed aws/ssm key, scoped to it and to
+        # SSM as the calling service.
         Effect   = "Allow"
         Action   = ["kms:Decrypt"]
         Resource = data.aws_kms_key.ssm.arn

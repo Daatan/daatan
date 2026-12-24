@@ -53,58 +53,9 @@ resource "aws_ssm_parameter" "app_secrets" {
   }
 }
 
-# Read + decrypt, scoped to this environment's secret path, plus the shared path
-# (`/daatan/shared/secrets/*` — values like ORACLE_API_KEY that must be byte-for-byte
-# identical across both envs and retro's oracle-api.service, see docs/SECRETS.md's
-# "shared secrets are copied, not referenced" note). The shared path is the one
-# deliberate exception to "staging cannot read prod's secrets and vice versa" — both
-# envs' roles get read access to it, because both need the same value. Its parameter
-# is created manually (`aws ssm put-parameter`), not by Terraform: a `for_each` here
-# would make both staging's and prod's state try to own the same physical resource.
-#
-# Attached via the read-only role lookup below, not aws_iam_role.ec2_role: each backend
-# owns its own `aws_iam_role.ec2_role`, but the managed resource only resolves to
-# whichever state you're applying from, while this policy is applied for both envs.
-# Looking the role up by name grants the environment the config is applied for.
-#
-# NOTE: `var.environment` defaults to "prod". Applying from the staging state without
-# `-var environment=staging` would attach the policy to the *prod* role from the staging
-# state file. Always pass the var explicitly.
-data "aws_iam_role" "app_ec2_role" {
-  name = "daatan-ec2-role-${var.environment}"
-}
-
-resource "aws_iam_role_policy" "app_secrets_read" {
-  name = "daatan-app-secrets-read"
-  role = data.aws_iam_role.app_ec2_role.id
-
-  policy = jsonencode({
-    Version = "2012-10-17"
-    Statement = [
-      {
-        Effect = "Allow"
-        Action = ["ssm:GetParameter", "ssm:GetParameters"]
-        Resource = [
-          "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/daatan/${var.environment}/secrets/*",
-          "arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/daatan/shared/secrets/*",
-        ]
-      },
-      {
-        # SecureString decryption with the AWS-managed aws/ssm key. Scoped to that key,
-        # and further constrained to SSM as the calling service, so this grant cannot be
-        # used to decrypt anything else in the account.
-        Effect   = "Allow"
-        Action   = ["kms:Decrypt"]
-        Resource = data.aws_kms_key.ssm.arn
-        Condition = {
-          StringEquals = {
-            "kms:ViaService" = "ssm.${var.aws_region}.amazonaws.com"
-          }
-        }
-      }
-    ]
-  })
-}
+# The EC2 role's read grant on these paths (`daatan-app-secrets-read`) went with the role
+# (Daatan/platform#76). The app stopped reading the parameters in Daatan/platform#108; the cost
+# report workflows still read OPENROUTER_API_KEY through the GitHub Actions role (oidc_github.tf).
 
 data "aws_kms_key" "ssm" {
   key_id = "alias/aws/ssm"
