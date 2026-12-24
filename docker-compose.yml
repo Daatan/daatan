@@ -49,7 +49,7 @@ services:
     # Pinned by digest — see docs/DATABASE_COLLATION.md. The mutable :pg16 tag
     # silently changed glibc/ICU on a rebuild and corrupted text btree indexes.
     # Bump deliberately, then REINDEX + verify.
-    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
+    image: pgvector/pgvector:1.0.0-pg16-bookworm@sha256:074426f828739ebf16d1f67451d784117337662be1b699f255346cfbfbb7f281
     container_name: daatan-postgres
     restart: unless-stopped
     # Expose port for local development access
