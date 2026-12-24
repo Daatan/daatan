@@ -115,7 +115,7 @@ services:
     # glibc/ICU on an upstream rebuild, which corrupted text btree indexes via a
     # collation-version mismatch (slug/username lookups returned 0 rows).
     # Change this digest deliberately, then REINDEX + verify. See docs/DATABASE_COLLATION.md
-    image: pgvector/pgvector:pg16@sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff
+    image: pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f
     container_name: daatan-postgres
     restart: unless-stopped
     # Query audit 2026-09-05. The image ships stock defaults (128 MB shared_buffers,

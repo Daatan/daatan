@@ -64,9 +64,12 @@ WHERE p.slug IS NOT NULL
 
 1. **The postgres image is pinned by digest** in `docker-compose.yml`,
    `docker-compose.prod.yml`, and `docker-compose.staging.yml`:
-   `pgvector/pgvector:pg16@sha256:7d400e340efb42f4d8c9c12c6427adb253f726881a9985d2a471bf0eed824dff`
-   (glibc 2.36 / Debian 12 / PostgreSQL 16.13). A pinned digest cannot silently
+   `pgvector/pgvector:0.8.7-pg16-bookworm@sha256:484e838076e04939d27d3e176e91c86eea96236126023be8d3059761122e579f`
+   (glibc 2.36 / Debian 12 / PostgreSQL 16.16 / pgvector 0.8.7). A pinned digest cannot silently
    swap glibc/ICU, so the collation cannot drift underneath the data.
+
+   Take the next digest from a tag with `bookworm` in its name. The plain `pg16` tag moved to
+   Debian 13 in December 2026: another glibc, so another sort order.
 
 2. **When you deliberately bump the digest** (security patches, PG upgrade),
    treat collation as part of the migration:
