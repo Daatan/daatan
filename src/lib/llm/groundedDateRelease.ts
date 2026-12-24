@@ -4,6 +4,7 @@ import { llmService } from './index'
 import { STAGES } from './registry'
 import { groundedDateReleaseSchema } from './schemas'
 import { forStage } from './stageModels'
+import { DAY_MS } from '@/lib/time'
 
 const log = createLogger('grounded-date-release')
 
@@ -32,7 +33,6 @@ export type DroppedRelease = { event: string; date: string; release: 'open' | 'u
 const CHECK = STAGES.grounded_date_release
 /** Caps the whole call. The stage's `timeoutMs` reaches only the Google leg's own timer. */
 const CHECK_TIMEOUT_MS = CHECK.timeoutMs ?? 5_000
-const DAY_MS = 86_400_000
 
 /** A date further out than this is not checked, since checking costs the author the call's time.
  *  The next edition lands well inside it: a monthly index or CPI 8–31 days out, a quarterly GDP

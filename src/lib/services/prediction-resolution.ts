@@ -46,6 +46,7 @@ interface ResolutionOptions {
  * Resolve a prediction: update its status and compute Brier-based ΔRS for each commitment.
  *
  * Brier ΔRS: brierScore = (p − outcome)², rsChange = round((0.25 − BS) × 100)
+ * 0.25 is the Brier score of a 50/50 answer, so a stake that says nothing earns 0.
  * BINARY:          p = (confidence + 100) / 200
  * MULTIPLE_CHOICE: p = confidence / 100
  *

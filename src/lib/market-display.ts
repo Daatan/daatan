@@ -6,6 +6,7 @@
  */
 
 import { bidiIsolate } from '@/lib/utils/bidi'
+import { DAY_MS } from '@/lib/time'
 
 /** The probability to show for a raw market price, honoring the inverted flag. */
 export function marketDisplayProbability(raw: number, inverted: boolean): number {
@@ -74,7 +75,6 @@ export function latestMarketReading(
  * the mismatch and the divergence alert turns one-sided (see marketDivergenceBound).
  */
 export const MARKET_DEADLINE_TOLERANCE_DAYS = 3
-const MS_PER_DAY = 86_400_000
 
 type DateLike = string | Date | null | undefined
 
@@ -89,7 +89,7 @@ export function marketDeadlineDeltaDays(marketEndDate: DateLike, claimDeadline: 
   const end = toMs(marketEndDate)
   const deadline = toMs(claimDeadline)
   if (end === null || deadline === null) return null
-  return (end - deadline) / MS_PER_DAY
+  return (end - deadline) / DAY_MS
 }
 
 /**
@@ -100,7 +100,7 @@ export function marketDeadlineDeltaDays(marketEndDate: DateLike, claimDeadline: 
  */
 export function isStaleMarketEndDate(marketEndDate: DateLike, nowMs: number = Date.now()): boolean {
   const end = toMs(marketEndDate)
-  return end !== null && nowMs - end > MARKET_DEADLINE_TOLERANCE_DAYS * MS_PER_DAY
+  return end !== null && nowMs - end > MARKET_DEADLINE_TOLERANCE_DAYS * DAY_MS
 }
 
 /** 'later' / 'earlier' when the market resolves more than the tolerance away from our deadline, else null. */

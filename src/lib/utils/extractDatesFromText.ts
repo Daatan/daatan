@@ -1,3 +1,5 @@
+import { DAY_MS } from '@/lib/time'
+
 /**
  * Regex-based extraction of explicit calendar dates from claim text, used to
  * cross-check `resolveByDatetime` at forecast creation (daatan#1404 — this is
@@ -51,7 +53,6 @@ const DAY_MONTH_YEAR_RE = new RegExp(
   'gi',
 )
 
-const ONE_DAY_MS = 24 * 60 * 60 * 1000
 
 /** UTC end-of-day instant for (year, monthIndex 0-11, day), or null if the combo isn't a real calendar date. */
 function endOfUtcDay(year: number, monthIndex: number, day: number): Date | null {
@@ -66,7 +67,7 @@ function endOfUtcDay(year: number, monthIndex: number, day: number): Date | null
  * missing/undefined trigger (the bare-ISO-date case) is treated like "by".
  */
 function boundaryForTrigger(trigger: string | undefined, namedDate: Date): Date {
-  return trigger?.toLowerCase() === 'before' ? new Date(namedDate.getTime() - ONE_DAY_MS) : namedDate
+  return trigger?.toLowerCase() === 'before' ? new Date(namedDate.getTime() - DAY_MS) : namedDate
 }
 
 /**

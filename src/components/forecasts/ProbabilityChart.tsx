@@ -19,6 +19,7 @@ import {
 import { communityProbability } from '@/lib/forecast-math'
 import { intlLocale } from '@/lib/utils/date'
 import { ArticleDotsView, ExpandChartButton, type AiLinePoint } from '@/components/forecasts/ArticleDotsView'
+import { DAY_MS } from '@/lib/time'
 
 type ChartSnapshot = {
   createdAt: string
@@ -120,7 +121,6 @@ const fmtDateTime = (ts: number, locale: string) =>
 const fmtHour = (ts: number, locale: string) =>
   new Date(ts).toLocaleTimeString(intlLocale(locale), { hour: 'numeric' })
 
-const DAY_MS = 86_400_000
 /** A plain click on the plot opens the expanded view, but only once this long has passed
  *  without a second click — a double-click keeps meaning "reset zoom". */
 export const EXPAND_CLICK_DELAY_MS = 300

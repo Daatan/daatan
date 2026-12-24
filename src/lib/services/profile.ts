@@ -4,8 +4,8 @@ import { withDisplayHeadlines } from '@/lib/services/headline-revisions'
 import type { Prediction } from '@/components/forecasts/ForecastCard'
 import { ORACUL_SOURCE } from '@/lib/services/ai-source'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
+import { peerScoreWeight } from '@/lib/forecast-math'
 
-const DECAY = 0.95
 export const PAGE_SIZE = 20
 
 export type ProfileTab = 'created' | 'participated' | 'resolved'
@@ -238,7 +238,7 @@ export async function loadProfileScores({
   for (const row of weightedPeerRows) {
     if (!row.prediction.resolvedAt || row.peerScore === null) continue
     const days = (now - row.prediction.resolvedAt.getTime()) / 86_400_000
-    const w = DECAY ** (days / 30)
+    const w = peerScoreWeight(days)
     wpSum += row.peerScore * w
     wpTotal += w
   }

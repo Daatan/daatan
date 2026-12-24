@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client'
+import { DAY_MS } from '@/lib/time'
 
 /**
  * Which forecasts still take in news evidence (daatan#2122).
@@ -19,7 +20,6 @@ import type { Prisma } from '@prisma/client'
  */
 export const PENDING_EVIDENCE_GRACE_DAYS = 60
 
-const DAY_MS = 86_400_000
 
 function graceCutoff(now: Date): Date {
   return new Date(now.getTime() - PENDING_EVIDENCE_GRACE_DAYS * DAY_MS)
