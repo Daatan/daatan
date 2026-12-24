@@ -48,7 +48,7 @@ describe('/api/forecasts sort parameters', () => {
             await GET(request)
 
             const findManyCall = vi.mocked(prisma.prediction.findMany).mock.calls[0][0] as any
-            expect(findManyCall.orderBy).toEqual({ createdAt: 'desc' })
+            expect(findManyCall.orderBy).toEqual([{ createdAt: 'desc' }, { id: 'desc' }])
         })
 
         it('uses explicit sortOrder for newest sort', async () => {
@@ -60,7 +60,7 @@ describe('/api/forecasts sort parameters', () => {
             await GET(request)
 
             const findManyCall = vi.mocked(prisma.prediction.findMany).mock.calls[0][0] as any
-            expect(findManyCall.orderBy).toEqual({ createdAt: 'asc' })
+            expect(findManyCall.orderBy).toEqual([{ createdAt: 'asc' }, { id: 'desc' }])
         })
 
         it('uses explicit sortOrder for deadline sort', async () => {
@@ -72,7 +72,7 @@ describe('/api/forecasts sort parameters', () => {
             await GET(request)
 
             const findManyCall = vi.mocked(prisma.prediction.findMany).mock.calls[0][0] as any
-            expect(findManyCall.orderBy).toEqual({ resolveByDatetime: 'desc' })
+            expect(findManyCall.orderBy).toEqual([{ resolveByDatetime: 'desc' }, { id: 'desc' }])
         })
 
         it('uses updatedAt for updated sort (desc default)', async () => {
@@ -84,7 +84,7 @@ describe('/api/forecasts sort parameters', () => {
             await GET(request)
 
             const findManyCall = vi.mocked(prisma.prediction.findMany).mock.calls[0][0] as any
-            expect(findManyCall.orderBy).toEqual({ updatedAt: 'desc' })
+            expect(findManyCall.orderBy).toEqual([{ updatedAt: 'desc' }, { id: 'desc' }])
         })
 
         it('uses explicit sortOrder for updated sort', async () => {
@@ -96,7 +96,7 @@ describe('/api/forecasts sort parameters', () => {
             await GET(request)
 
             const findManyCall = vi.mocked(prisma.prediction.findMany).mock.calls[0][0] as any
-            expect(findManyCall.orderBy).toEqual({ updatedAt: 'asc' })
+            expect(findManyCall.orderBy).toEqual([{ updatedAt: 'asc' }, { id: 'desc' }])
         })
 
         it('sorts by CU in memory (desc default)', async () => {

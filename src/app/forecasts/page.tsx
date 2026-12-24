@@ -34,7 +34,7 @@ export async function generateMetadata({ searchParams }: Props): Promise<Metadat
 
 export default async function ForecastsPage({ searchParams }: Props) {
   const page = parsePageParam((await searchParams).page)
-  const [{ predictions, totalPages }, topicCounts] = await Promise.all([getFeedPage(page), getOpenTopicCounts()])
+  const [{ predictions, total, totalPages }, topicCounts] = await Promise.all([getFeedPage(page), getOpenTopicCounts()])
   if (isPageOutOfRange(page, totalPages)) notFound()
 
   const t = await getTranslations('forecastsFeed')
@@ -57,6 +57,7 @@ export default async function ForecastsPage({ searchParams }: Props) {
       <JsonLd data={itemListJsonLd} />
       <ForecastFeed
         initialPredictions={predictions}
+        initialTotal={total}
         topicCounts={topicCounts}
         pagination={
           <PaginationLinks

@@ -773,6 +773,8 @@
     "labelResolved": "Solvitaj prognozoj",
     "labelAll": "Ĉiuj prognozoj",
     "resultsCount": "{count} rezultoj",
+    "showMore": "Montri pli (restas {count})",
+    "showMoreError": "Ne eblis ŝargi pliajn prognozojn. Provu denove.",
     "noResults": "Neniu rezulto por «{query}»",
     "noResultsHint": "Provu alian serĉon aŭ forigu la filtron.",
     "empty": "Ankoraŭ neniuj prognozoj",

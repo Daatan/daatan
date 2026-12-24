@@ -128,4 +128,61 @@ describe('ForecastFeed view (daatan#2414)', () => {
     expect(screen.getByRole('link', { name: messages.feed.filters.needsReview })).toHaveAttribute('href', '/admin/approvals')
     expect(screen.queryByRole('button', { name: messages.feed.filters.needsReview })).not.toBeInTheDocument()
   })
+
+  describe('Show more', () => {
+    const rows = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => ({ id: `f${from + i}` }))
+    const reply = (predictions: { id: string }[], total: number) => ({ ok: true, json: async () => ({ predictions, pagination: { total } }) })
+    const more = (left: number) => screen.findByRole('button', { name: `Show more (${left} left)` })
+    const cards = () => screen.getAllByTestId('prediction-card')
+
+    it('adds the next page until everything is shown', async () => {
+      params = { status: 'CLOSING_SOON' }
+      mockFetch.mockResolvedValueOnce(reply(rows(0, 50), 77)).mockResolvedValueOnce(reply(rows(50, 77), 77))
+      render(feed())
+      fireEvent.click(await more(27))
+      await waitFor(() => expect(cards()).toHaveLength(77))
+      expect(feedCalls().at(-1)).toBe('/api/forecasts?limit=50&page=2&status=ACTIVE&closingSoon=true&sortOrder=asc')
+      expect(screen.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument()
+      expect(screen.getByText('77 results')).toBeInTheDocument()
+    })
+
+    it('continues the server-rendered home list without repeating its cards', async () => {
+      mockFetch.mockResolvedValueOnce(reply(rows(0, 50), 60))
+      render(feed({ initialPredictions: rows(0, 20) as unknown as Prediction[], initialTotal: 60, pagination: undefined }))
+      fireEvent.click(await more(40))
+      await waitFor(() => expect(cards()).toHaveLength(50))
+      expect(feedCalls()).toEqual(['/api/forecasts?limit=50&status=ACTIVE&sortOrder=desc'])
+      expect(await more(10)).toBeInTheDocument()
+    })
+
+    it('leaves the server-rendered page links alone', () => {
+      render(feed({ initialTotal: 60 }))
+      expect(screen.getByTestId('pagination')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Show more/ })).not.toBeInTheDocument()
+    })
+
+    it('keeps the list and offers a retry when loading more fails', async () => {
+      params = { status: 'ALL' }
+      mockFetch.mockResolvedValueOnce(reply(rows(0, 50), 60)).mockResolvedValueOnce({ ok: false, status: 500 })
+      render(feed())
+      fireEvent.click(await more(10))
+      expect(await screen.findByRole('alert')).toHaveTextContent(messages.forecastsFeed.showMoreError)
+      expect(cards()).toHaveLength(50)
+      expect(await more(10)).toBeEnabled()
+    })
+
+    it('drops an answer that arrives after the filter changed', async () => {
+      params = { status: 'ALL' }
+      let answer: (v: unknown) => void = () => {}
+      mockFetch.mockResolvedValueOnce(reply(rows(0, 50), 60)).mockReturnValueOnce(new Promise((r) => { answer = r }))
+      render(feed())
+      fireEvent.click(await more(10))
+      mockFetch.mockResolvedValueOnce(reply(rows(100, 103), 3))
+      fireEvent.click(pill(messages.feed.filters.resolved))
+      await waitFor(() => expect(cards()).toHaveLength(3))
+      answer(reply(rows(50, 60), 60))
+      await new Promise((r) => setTimeout(r, 0))
+      expect(cards()).toHaveLength(3)
+    })
+  })
 })

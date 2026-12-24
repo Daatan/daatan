@@ -61,8 +61,12 @@ export function feedHref(pathname: string, view: FeedView, tags: string[]): stri
 }
 
 /** The /api/forecasts request for a view. */
-export function feedApiUrl(view: FeedView, tags: string[]): string {
-  let url = '/api/forecasts?limit=50'
+/** Forecasts per API request; "Show more" adds the next page of this size. */
+export const FEED_FETCH_SIZE = 50
+
+export function feedApiUrl(view: FeedView, tags: string[], page = 1): string {
+  let url = `/api/forecasts?limit=${FEED_FETCH_SIZE}`
+  if (page > 1) url += `&page=${page}`
   if (view.status === 'ACTIVE') url += '&status=ACTIVE'
   else if (view.status === 'PENDING') url += '&status=PENDING'
   else if (view.status === 'RESOLVED') url += '&resolvedOnly=true'
