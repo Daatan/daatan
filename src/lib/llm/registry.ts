@@ -158,13 +158,14 @@ export interface StageEntry {
 /**
  * The replacement for `gemini-2.5-flash` and `gemini-2.5-pro`, which Vertex serves until
  * 2027-03-31 (daatan#1763). Stages move one by one, each after its eval passed on this model
- * (2026-12-22); the chain default moves last. `gemini-3.5-flash-lite` failed the moderation
- * and rules-direction evals. Not moved yet, and why: `context_summary` answers
- * NO_RELEVANT_FACTS three times as often (9 against 3 of 16); `topic_suggest` takes 50-55 s of
- * its 60 s; `headline`
- * turns "by December 31, 2031" into "by 2032" twice as often (6 against 3 of 40) and takes
- * p50 11 s against 3 s; `translation_check` was tried on 3 cases only; the other stages on the
- * chain default have no eval on it.
+ * (from 2026-12-22); the chain default moves last. `gemini-3.5-flash-lite` failed the moderation
+ * and rules-direction evals. Measured and not moved (2026-12-24, daatan#1763): `express_topic`
+ * writes the query in the article's language more often, which changes the articles found;
+ * `translation_check` runs past its 15 s on 2-3% of calls (2.5-flash: none) and flags sound
+ * translations when its thinking is capped; `translation_grounded` takes p50 13 s / p90 22 s of
+ * its 20 s; `claim_compound` misses more real compounds; `backfill_rules` adds conditions the
+ * claim does not have; `topic_suggest` takes 50-55 s of its 60 s. No eval on it yet:
+ * `guess_chances`, `ai_estimate`, `search_query`, `retro_event_judge`, `retro_event_check`.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
 
@@ -186,10 +187,34 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/check-moderation-regression.ts',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: all cases pass' },
   },
-  tags: { params: { temperature: 0 } },
-  prediction_extract: { params: { temperature: 0 } },
-  translation: { params: { temperature: 0 } },
-  translation_detect: { params: { temperature: 0 } },
+  tags: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'On 168 active claims (daatan#1763, 2026-12-24): never a claim without a tag on either model, and 2.6 tags a claim against 2.3 on 2.5-flash. One claim shares no tag between the two. p50 1.9 s / p90 2.9 s, against 1.7 / 3.7 s; default thinking took p50 3.2 s.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 168 claims, see the note' },
+  },
+  prediction_extract: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'On 55 articles (daatan#1763, 2026-12-24), with the prompt that names the date: p50 2.7 s / p90 3.8 s, against 8.0 / 17.2 s on 2.5-flash.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 55 articles, see the note' },
+  },
+  translation: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'On 150 texts into Hebrew and Russian (daatan#1763, 2026-12-24): translation_check on either model flags 3-5 of them, against 5 on 2.5-flash, and p50 is 1.7 s against 4.0 s. One Hebrew place name came out half in Latin letters once in two runs (300 texts); 2.5-flash broke another word the same way once in 150.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 150 texts, see the note' },
+  },
+  translation_detect: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0 },
+    note:
+      "On the originals of 48 non-English forecasts (daatan#1763, 2026-12-24): every answer parses and translation_check flags none. 2.5-flash returned broken JSON for 3 and named the wrong party in 1 (ישר as Yisrael). No thinking cap: at 512 it spells Eisenkot as Eizenkot in 3 of 7 texts, without a cap in 0-1. p50 6.0-6.7 s, against 4.8 s.",
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 48 originals, see the note' },
+  },
   translation_check: {
     params: { temperature: 0 },
     timeoutMs: 15_000,
@@ -208,7 +233,14 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     params: { temperature: 0, reasoningBudget: 0 },
     note: 'Thinking off for the query extraction (daatan#1890).',
   },
-  context_summary: { params: { temperature: 0 } },
+  context_summary: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 1024 },
+    note:
+      "Prompt v3 and this model go together: on v2, 3.8-flash adds statements that something has not happened which no article makes. On the 22 updates run in production in 60 days and 50 claims with their latest pool articles (daatan#1763, 2026-12-24), v3 answers NO_RELEVANT_FACTS for 9 and 11 of 72 in two runs, against 8 on 2.5-flash with v2. The \"9 against 3 of 16\" of 2026-12-22 came from inputs without article snippets. The cap is for the reader, who waits for the text: p50 2.6 s, against 7-9 s.",
+    eval: 'scripts/eval-context-summary.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 72 cases, see the note' },
+  },
   ai_estimate: { params: { temperature: 0 } },
   temporal_classifier: {
     primary: NEXT_GEMINI,
@@ -218,7 +250,13 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/eval-temporal-classifier.ts, plus a comparison on all active claims (daatan#1763)',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-23: 17/23 labelled claims, against 15-16 for 2.5-flash on v3' },
   },
-  relation_typer: { params: { temperature: 0 } },
+  relation_typer: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'On 119 production pairs (daatan#1763, 2026-12-24) it agrees with 2.5-flash on 89. Read one by one, most of the other 30 are 2.5-flash taking a likely link for a logical one; all 50 pairs confirmed as unrelated stay unrelated, against 46. Without the cap it misses real implications.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 119 pairs, see the note' },
+  },
   backfill_rules: { params: { temperature: 0 } },
   research_queries: {
     primary: NEXT_GEMINI,
@@ -251,7 +289,14 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/eval-grounded-date-release.ts',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: 94/98 (2.5-flash 96/98); the two extra misses are a year out, past the 100-day gate' },
   },
-  headline: { params: { temperature: 0 }, eval: 'scripts/check-headline-tense.ts' },
+  headline: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'On 168 active claims (daatan#1763, 2026-12-24): of 88 claims with an end-of-year deadline it shortens 30 to a bare "by 2026", which reads as "before 2026"; 2.5-flash does that to 77. The guards reject 3-5 headlines, against 4-6. Its slow tail needs the 20 s in headline.ts: at 10 s it lost 5 and 2 headlines in two runs, at 20 s none.',
+    eval: 'scripts/check-headline-tense.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 168 claims, see the note' },
+  },
   rules_direction: {
     primary: NEXT_GEMINI,
     params: { temperature: 0 },

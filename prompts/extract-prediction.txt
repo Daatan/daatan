@@ -1,6 +1,7 @@
 Extract a structured prediction from the following text.
 If a resolution date is not explicitly mentioned, infer the most logical one based on the context.
 If the text contains multiple predictions, focus on the most prominent one.
+Today's date: {{todayDate}}
 
 Required JSON structure:
 {

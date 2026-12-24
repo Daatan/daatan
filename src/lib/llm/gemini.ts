@@ -82,7 +82,7 @@ export async function suggestTags(claim: string, details?: string) {
 
 export async function extractPrediction(text: string) {
   const template = await getPromptTemplate('extract-prediction')
-  const prompt = fillPrompt(template, { text })
+  const prompt = fillPrompt(template, { text, todayDate: new Date().toISOString().slice(0, 10) })
 
   try {
     const result = await llmService.generateContent({

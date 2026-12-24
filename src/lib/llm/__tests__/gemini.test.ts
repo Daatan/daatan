@@ -26,6 +26,7 @@ vi.mock('../bedrock-prompts', () => ({
 }))
 
 import { extractPrediction } from '../gemini'
+import { fillPrompt } from '../bedrock-prompts'
 
 describe('Gemini LLM Integration (via llmService)', () => {
   it('extracts prediction from text successfully', async () => {
@@ -40,5 +41,15 @@ describe('Gemini LLM Integration (via llmService)', () => {
     expect(result.outcomeOptions).toContain('Yes')
 
     expect(generateContentMock).toHaveBeenCalledTimes(1)
+  })
+
+  it("names today's date in the prompt, or the model guesses the year of a deadline (#1763)", async () => {
+    vi.useFakeTimers({ now: new Date('2026-12-24T10:00:00Z') })
+    try {
+      await extractPrediction('Bitcoin will reach $100k by July')
+      expect(fillPrompt).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ todayDate: '2026-12-24' }))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })

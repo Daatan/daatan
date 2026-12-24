@@ -15,9 +15,9 @@ describe('forStage / stageModel read the model registry (daatan#2287)', () => {
   })
 
   it("a stage without its own primary runs on the chain's Google model", () => {
-    expect(stageModel('tags')).toBe('gemini-2.5-flash')
+    expect(stageModel('guess_chances')).toBe('gemini-2.5-flash')
     expect(stageModel('research_verdict')).toBe('gemini-3.8-flash')
-    expect(stageModelSource('tags')).toBe('registry')
+    expect(stageModelSource('guess_chances')).toBe('registry')
   })
 })
 

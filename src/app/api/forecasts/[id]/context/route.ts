@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { Prisma } from '@prisma/client'
 import { apiError, handleRouteError } from '@/lib/api-error'
 import { withAuth, type RouteContext } from '@/lib/api-middleware'
-import { getPromptTemplate, fillPrompt } from '@/lib/llm/bedrock-prompts'
+import { buildContextPrompt, usableSummary } from '@/lib/llm/contextSummary'
 import { llmService } from '@/lib/llm'
 import { oracleSearch, type SearchResult } from '@/lib/services/oracleSearch'
 import { guessChances } from '@/lib/llm/expressPrediction'
@@ -12,7 +12,6 @@ import { getArticleMetaByUrl } from '@/lib/services/forecast-sources'
 import { enrichOracleSources, stanceToPercent, stanceStdToPercent } from '@/lib/services/oracle-snapshot'
 import { addArticlesToPool, articleIdsByUrl, claimArticlesForExtraction, failClaimedArticles } from '@/lib/services/evidence-pool'
 import { resolvePooledEstimate, type ResolvedPoolEstimate, type SingleRunEstimate } from '@/lib/services/pooled-estimate'
-import { isSelfReferentialContext } from '@/lib/forecast-seo'
 import { createLogger } from '@/lib/logger'
 import { prisma } from '@/lib/prisma'
 import { aiResearchEnabled } from '@/lib/capabilities'
@@ -58,17 +57,6 @@ export const CONTEXT_SEARCH_WIDE_WINDOW_DAYS = 30
 // (daatan#1757): the point of Update Context is sources the index does *not* already hold.
 // Lower this to trade non-indexed sources for latency — every top-up is a SERP round trip.
 export const CONTEXT_SEARCH_MIN_RESULTS = DEFAULT_MAX_ARTICLES
-
-
-/**
- * The summary to store, or '' when this run found nothing to say about the claim: the model
- * answered with the prompt's marker, or described its inputs instead of the world. An empty
- * summary leaves the text on the page as it was (daatan#2243).
- */
-function usableSummary(text: string): string {
-    const summary = text.trim()
-    return summary.includes('NO_RELEVANT_FACTS') || isSelfReferentialContext(summary) ? '' : summary
-}
 
 /** Raw Next.js 15 context where params is a Promise. Used for direct exports. */
 type RawRouteContext = {
@@ -215,24 +203,8 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
             publishedDate: article.publishedDate || null,
         }))
 
-        const articlesText = searchResults
-            .map((article: SearchResult, i: number) => {
-                return `[Article ${i + 1}]\nTitle: ${article.title}\nSource: ${article.source || 'Unknown'}\nPublished: ${article.publishedDate || 'Unknown'}\nSnippet: ${article.snippet}\n`
-            })
-            .join('\n')
-
         // 2. Query LLM to summarize new context
-        const currentYear = new Date().getFullYear()
-        const template = await getPromptTemplate('update-context')
-        const changeInstruction = prediction.detailsText
-            ? `\nText now on the page:\n"${prediction.detailsText}"\n\nKeep what is still true in it and add the new developments.\n`
-            : ''
-        const prompt = fillPrompt(template, {
-            claimText: prediction.claimText,
-            articlesText,
-            currentYear,
-            changeInstruction,
-        })
+        const prompt = await buildContextPrompt(prediction.claimText, prediction.detailsText, searchResults)
 
         // 3. AI probability + LLM summary — run concurrently (both need only searchResults)
         // llmMs and oracleMs are both measured from t1 (same start), not sequentially.
