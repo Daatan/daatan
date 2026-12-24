@@ -479,6 +479,7 @@ Most hit an `/api/cron/*` (or admin) endpoint on the app; all also allow manual 
 | `relation-typer.yml` | 11:37 daily | `/api/cron/relation-typer` — types forecast pairs into `question_relations` |
 | `cost-report.yml` | 12:00 daily | Daily cost report (Telegram). The only writer of the OpenRouter usage history (Actions cache `or-usage-ledger-*`) that all three cost reports diff against (`scripts/openrouter-usage.py`, #2269) |
 | `seo-report.yml` | Mon 06:00 | Weekly SEO report |
+| `image-scan.yml` | Mon 05:53 | Known vulnerabilities in the digest-pinned Docker images (`scripts/image-scan.mjs`, Trivy, system packages only). Table in the run summary; Telegram only for a critical finding or a failed scan |
 | `retry-pool-extractions.yml` | Mon 06:30 | `/api/admin/evidence-pool/retry` — drain stuck pool rows |
 | `cost-report-weekly.yml` | Mon 12:00 | Weekly cost report; OpenRouter over the last ~7 days, span stated |
 | `llm-waste-report.yml` | Mon 12:30 | Weekly LLM waste report |
