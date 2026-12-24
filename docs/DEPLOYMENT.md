@@ -49,7 +49,7 @@ git push -u origin feat/my-feature
 Create a PR targeting `main`. When merged:
 - CI builds **two** Docker images in parallel with the tests and pushes them to Artifact Registry as `sha-<commit>`; once the tests pass, `deploy-staging` adds `X.Y.Z`:
   - the production-slim app image
-  - the full-node_modules migrations image (same tags, in its own repository `daatan-migrations`)
+  - the migrations image, Prisma CLI only (same tags, in its own repository `daatan-migrations`)
 - The staging environment is updated automatically, pulling the images **by digest**
 - This is the only build of that commit: a later `v*` tag ships these exact images
 - Monitor: https://staging.daatan.com/api/health
@@ -448,14 +448,14 @@ Both images carry the same tags.
 ### Dockerfile Stages
 
 ```
-manifests ──► builder  ──► runner      (slim production app image, ~200MB)
-                       └──► migrations  (full node_modules for prisma CLI, ~700MB)
+manifests ──► builder  ──► runner      (production app image, ~700 MB)
+          └──► migrations              (Prisma CLI and its dependencies, ~600 MB)
 ```
 
 - **`manifests`**: copies `package.json` / `package-lock.json` with the root version pinned to `0.0.0`, so the per-commit version bump doesn't invalidate `builder`'s `npm ci` layer (daatan#1992)
 - **`builder`**: Full build environment — `npm ci`, Prisma generate, Next.js build
 - **`runner`**: Slim production image — only `.next/standalone`, static files, and runtime node_modules
-- **`migrations`**: `FROM builder`, removes `.next/public` — retains full `node_modules` for `prisma migrate deploy`
+- **`migrations`**: the Prisma CLI for `prisma migrate deploy`, installed by npm from our lock file cut down to the few packages it needs. It does not depend on `builder`, so it needs no Next.js build
 
 **Gotcha: dot-prefixed `public/` paths 404 in standalone mode.** Next.js's
 `output: 'standalone'` static file server refuses to serve any `public/`

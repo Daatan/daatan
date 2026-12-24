@@ -12,5 +12,5 @@ npm-debug.log*
 .npm
 .eslintcache
 # google-github-actions/auth writes its credential config into the workspace, and the image
-# builds use `.` as context (the migrations target keeps the whole tree). Daatan/platform#71.
+# builds use `.` as context (the builder copies the whole tree). Daatan/platform#71.
 gha-creds-*.json

@@ -588,9 +588,8 @@ echo "[+${SECONDS}s] 🗄️ Phase 5: Running Prisma migrations via dedicated mi
 if [ "$SCHEMA_UP_TO_DATE" = 1 ]; then
     echo "✅ No pending migrations (Phase 4b) — skipping migrate deploy"
 else
-    # The migrations container is built from the builder stage and has full node_modules,
-    # so prisma CLI and all transitive deps (@prisma/dev, effect, pathe, etc.) are always
-    # available — no missing-module errors regardless of Prisma version.
+    # The migrations image has the prisma CLI and all its transitive deps as npm resolves them
+    # from our lock file (the `migrations` stage in the Dockerfile), so none is copied by hand.
     echo "   Image: $MIGRATIONS_IMAGE"
     docker run --rm \
         --network "$NETWORK" \
