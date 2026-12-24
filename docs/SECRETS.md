@@ -37,22 +37,16 @@ on the host, not in the app: one Secret Manager secret per key, assembled into `
 ## AWS (for the record)
 
 The SSM parameters `/daatan/<env>/secrets/*` and `/daatan/shared/secrets/*`
-(`terraform/secrets_ssm.tf`) still exist. Nothing in daatan reads them any more. They go with the
+(`terraform/secrets_ssm.tf`) still exist. The app does not read them any more; the cost report workflows still read
+`OPENROUTER_API_KEY` through `daatan-github-actions-prod` (`terraform/oidc_github.tf`). They go with the
 AWS teardown. The IAM notes below describe the AWS account as it was.
 
 ## Who can read what
 
-| Role | Scope |
-|---|---|
-| `daatan-ec2-role-<env>` | `daatan-env-<env>`, `daatan-github-token`, `/daatan/<env>/secrets/*`, and `/daatan/shared/secrets/*` |
-| `truthmachine-ec2-role` (retro) | `daatan/*`, `openclaw/*` — **wildcards, wider than it needs** |
-| `news-indexer-ec2-role` | `news-indexer-env`, `daatan-github-token*` |
-| `openclaw-ec2-role` | `openclaw/*` |
-
-Staging cannot read prod. That is the boundary that matters and it holds (the shared path is
-the one deliberate exception — both envs read the same value there). (Until
-2026-07-10 the **prod** role could read `daatan-env-staging` via a hardcoded ARN in
-`terraform/iam_ssm.tf`; removed.)
+No EC2 role is left to read a secret (Daatan/platform#76): `daatan-ec2-role-<env>` and
+`truthmachine-ec2-role` go on Mark's go of 2026-12-24, `news-indexer-ec2-role` went the same day.
+The one Daatan role that still reads a Secrets Manager secret is the alert Lambda's, on
+`daatan-env-prod` (`terraform/telegram_alerts.tf`). The legacy `openclaw-ec2-role` is not Daatan's.
 
 ## Known problems, not yet fixed
 
@@ -70,9 +64,6 @@ the one deliberate exception — both envs read the same value there). (Until
   blobs at deploy time. Since #2519 the daatan app reads no SSM parameter at all, so a new value
   goes into the bundles the deploy reads (Google Secret Manager `daatan-env-*` for daatan,
   see the top of this page); the SSM copy only keeps the human-facing record.
-- **`truthmachine-ec2-role` has `daatan/*` and `openclaw/*` wildcards.** It can read
-  `openclaw/github-pat` and `openclaw/gcp-service-account-key`, which the Oracul does not
-  use. Narrow to the paths it reads. Its role is not managed by Terraform at all.
 - **Five `openclaw/*` secrets are duplicated into `us-east-1`** and are free to diverge.
   Pick an authoritative region and delete the rest.
 - **`openclaw/*` is a legacy namespace.** The code/docs rename to `daatan` deliberately

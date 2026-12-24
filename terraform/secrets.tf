@@ -20,29 +20,8 @@ resource "aws_secretsmanager_secret_version" "env_vars" {
   }
 }
 
-# `daatan-deploy-key-<env>` (SSH deploy key) was removed 2026-08-21 (Daatan/docs#122):
-# ec2.tf user_data clones over HTTPS with `daatan-github-token`, CI deploys via
-# OIDC + SSM, and CloudTrail showed zero GetSecretValue on either key in 90 days.
-# The secrets were `state rm`'d and scheduled for deletion with a 30-day window.
-
-# GitHub Token for HTTPS clone (replaces SSH deploy key approach)
-# Store a GitHub PAT with repo read access in AWS Console after applying
-resource "aws_secretsmanager_secret" "github_token" {
-  name        = "daatan-github-token"
-  description = "GitHub Personal Access Token for cloning the daatan repo via HTTPS"
-
-  recovery_window_in_days = 0
-
-  tags = {
-    Name = "daatan-github-token"
-  }
-}
-
-resource "aws_secretsmanager_secret_version" "github_token" {
-  secret_id     = aws_secretsmanager_secret.github_token.id
-  secret_string = "Please update this manually with a GitHub PAT (repo read scope)"
-
-  lifecycle {
-    ignore_changes = [secret_string]
-  }
-}
+# `daatan-deploy-key-<env>` (SSH deploy key) was removed 2026-08-21 (Daatan/docs#122), and
+# `daatan-github-token` (the PAT the EC2 boxes cloned with) on Mark's go of 2026-12-24
+# (Daatan/platform#76): no box is left to read it. Its config had `recovery_window_in_days = 0`, so a
+# Terraform destroy would have been final. Schedule it for deletion with a 30-day window through the
+# API first; the next targeted apply then only drops it from the state.
