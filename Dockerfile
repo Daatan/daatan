@@ -1,7 +1,9 @@
+# Node base: name the full version, not only `24`. Dependabot opens one PR per version name, so
+# under a tag that never changes, one closed PR stops every later digest update (#2099).
 # package.json / package-lock.json with the root version pinned to 0.0.0. Every
 # commit bumps the version (repo rule), so copying the real files would change the
 # npm ci layer's key on every build; these change only with a real dependency change.
-FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS manifests
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS manifests
 WORKDIR /m
 COPY package.json package-lock.json ./
 RUN node -e ' \
@@ -14,7 +16,7 @@ RUN node -e ' \
   }'
 
 # Build stage
-FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS builder
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS builder
 
 # Install OpenSSL for Prisma during build
 RUN apt-get update && apt-get install -y --no-install-recommends openssl libssl-dev && rm -rf /var/lib/apt/lists/*
@@ -73,7 +75,7 @@ RUN rm -rf .next public
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # Production stage
-FROM node:24-bookworm-slim@sha256:c86ecead9e55a5210ac1727de38a4ca840bf03dcaf34dc9749addbf383b1920c AS runner
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS runner
 
 # Install OpenSSL for Prisma and wget for health checks
 RUN apt-get update && apt-get install -y --no-install-recommends openssl wget && rm -rf /var/lib/apt/lists/*
