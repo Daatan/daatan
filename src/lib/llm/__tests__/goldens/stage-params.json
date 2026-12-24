@@ -58,9 +58,10 @@
   {
     "stage": "context_summary",
     "file": "app/api/forecasts/[id]/context/route.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 1024
     }
   },
   {
@@ -105,9 +106,10 @@
   {
     "stage": "headline",
     "file": "lib/llm/headline.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
@@ -122,19 +124,21 @@
   {
     "stage": "prediction_extract",
     "file": "lib/llm/gemini.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: predictionSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
     "stage": "relation_typer",
     "file": "lib/services/relation-typer.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: relationTyperSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
@@ -216,10 +220,11 @@
   {
     "stage": "tags",
     "file": "lib/llm/gemini.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: suggestTagsSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
@@ -245,9 +250,10 @@
   {
     "stage": "translation",
     "file": "lib/services/translation.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
@@ -264,7 +270,7 @@
   {
     "stage": "translation_detect",
     "file": "lib/services/translation.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "temperature": 0
     }

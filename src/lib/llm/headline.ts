@@ -25,7 +25,8 @@ const log = createLogger('headline')
 // 360-375px, and 80 wrapped to three. The `prediction.headline` column is VarChar(80).
 export const HEADLINE_MAX_CHARS = 60
 export const HEADLINE_MAX_WORDS = 12
-const HEADLINE_TIMEOUT_MS = 10_000
+// 10 s lost 2-5 of 168 headlines on gemini-3.8-flash, whose slow tail is longer (#1763).
+const HEADLINE_TIMEOUT_MS = 20_000
 // The polarity retry runs 8-19s on prod (thinking on the longer prompt), so 10s threw away
 // correct retries (#1831). Every caller is background or batch work, so the wait is unseen.
 const HEADLINE_RETRY_TIMEOUT_MS = 40_000
