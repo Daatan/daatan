@@ -34,20 +34,6 @@ export default defineConfig({
         'next.config.js',
         'postcss.config.js',
       ],
-      thresholds: {
-        global: {
-          statements: 80,
-          branches: 75,
-          functions: 80,
-          lines: 80,
-        },
-        'src/lib/services/**': {
-          statements: 75,
-          branches: 60,
-          functions: 75,
-          lines: 75,
-        }
-      }
     },
     env: {
       TZ: 'UTC',

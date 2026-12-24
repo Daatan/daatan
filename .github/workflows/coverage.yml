@@ -1,0 +1,46 @@
+name: Coverage report
+
+# Which code the unit tests never run (Daatan/platform#111, daatan#2540). Weekly and
+# by hand; the table is in the run's summary. It is a report: it has no threshold and
+# nothing waits for it. A failing test turns the run red but the table is still written.
+
+on:
+  schedule:
+    - cron: '37 2 * * 1' # Mondays, clear of the daily crons
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: coverage
+  cancel-in-progress: true
+
+jobs:
+  coverage:
+    name: Unit test coverage
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+
+      - name: Install dependencies
+        uses: ./.github/actions/install-deps
+
+      - name: Run the unit tests with coverage
+        env:
+          DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
+          NEXTAUTH_SECRET: "dummy-secret-for-build-long-enough-32-chars-!!"
+          SKIP_ENV_VALIDATION: 1
+        # Coverage slows every test down; the default 5 s limit is for a run without it.
+        run: npx vitest run --coverage --coverage.reporter=json-summary --coverage.reportOnFailure --testTimeout=20000
+
+      - name: Write the summary
+        if: ${{ !cancelled() }}
+        run: node scripts/coverage-table.mjs coverage/coverage-summary.json >> "$GITHUB_STEP_SUMMARY"
