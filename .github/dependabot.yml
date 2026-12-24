@@ -41,6 +41,23 @@ updates:
         update-types:
           - "version-update:semver-major"
 
+  # Images the compose files run: Postgres, nginx, certbot, pinned by version and digest
+  # (daatan#2678: Postgres fell three minor releases behind with nobody told). One PR per image.
+  # Majors are proposed too: a new Postgres minor may arrive only in images of the newest
+  # pgvector, and the `-pg16-bookworm` part of the tag keeps Postgres 16 and Debian 12.
+  # A pgvector PR needs the REINDEX steps in docs/DATABASE_COLLATION.md; never merge it unread.
+  - package-ecosystem: "docker-compose"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 3
+    ignore:
+      # Our own images, built here and tagged locally on the host.
+      - dependency-name: "daatan-app"
+      - dependency-name: "daatan-selfhost-app"
+      - dependency-name: "daatan-selfhost-migrate"
+      - dependency-name: "daatan/daatan*"
+
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:

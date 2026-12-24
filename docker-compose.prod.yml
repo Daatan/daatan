@@ -1,6 +1,6 @@
 services:
   nginx:
-    image: nginx:alpine
+    image: nginx:1.31.11-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8
     container_name: daatan-nginx
     restart: unless-stopped
     # daatan-edge carries only nginx and the app's service alias; the blue-green swap
@@ -167,15 +167,15 @@ services:
         mode: non-blocking
         max-buffer-size: 4m
 
-  # Certbot for SSL renewal — uses DNS challenge via Route53 (requires daatan-ec2-role-prod IAM permissions)
+  # Certbot for SSL renewal: HTTP-01 through nginx's /.well-known/acme-challenge/ (certbot/www).
+  # The image is set here, not in docker-compose.prod.gcp.yml: Dependabot skips file names with
+  # two suffixes, so a pin there would never be updated.
   certbot:
-    image: certbot/dns-route53
+    image: certbot/certbot:v5.12.1@sha256:413b8d8eecba42541b89c2e0fa9bcc858ac110447371a7f4fd79b789283344dc
     container_name: daatan-certbot
     # Without this the container dies permanently on every instance reboot and
     # cert renewal silently stops (found during the 2026-07-16 t3.medium resize).
     restart: unless-stopped
-    environment:
-      - AWS_DEFAULT_REGION=eu-central-1
     volumes:
       - ./certbot/www:/var/www/certbot
       - ./certbot/conf:/etc/letsencrypt
