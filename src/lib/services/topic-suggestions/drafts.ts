@@ -11,6 +11,7 @@ import { scheduleBornTrueCheck } from '@/lib/services/bornTrueCheck'
 import { translatePredictionToAllLocales } from '@/lib/services/translation'
 import { withRetry } from '@/lib/utils/retry'
 import type { OpenForecast, TopicSuggestion } from './suggest'
+import { DAY_MS } from '@/lib/time'
 
 const log = createLogger('topic-drafts')
 
@@ -32,7 +33,6 @@ export const MAX_DRAFTS_SHOWN = 60
  */
 export const EXPIRY_HORIZON_DAYS = 3
 export const EXPIRED_DRAFT_NOTE = 'Topic draft expired before approval'
-const DAY_MS = 86_400_000
 
 /**
  * The run's own recent drafts, as forecasts the model must not ask again. Without them a

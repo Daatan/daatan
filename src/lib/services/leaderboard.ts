@@ -5,12 +5,9 @@ import { ensureTagRatingsSeeded } from '@/lib/services/tag-ratings'
 import { SCORING_SYSTEMS, type SortBy, type ScoringContext } from '@/lib/services/scoring-systems'
 import { ORACUL_SOURCE } from '@/lib/services/ai-source'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
+import { peerScoreWeight } from '@/lib/forecast-math'
 
 export type { SortBy }
-
-// Metaculus-style exponential decay: weight = 0.95^(days/30).
-// A prediction resolved 30 days ago counts as 95% of one resolved today.
-const DECAY = 0.95
 
 // The Daatan account (#2301) authors forecasts but never commits, so it is not a forecaster and
 // would only sit mid-table at the default RS. `username: { not }` alone would also drop the
@@ -180,7 +177,7 @@ export const getLeaderboard = async (limit: number, sortBy: SortBy, tagSlug?: st
   for (const row of weightedPeerRows) {
     if (!row.prediction.resolvedAt) continue
     const days = (now - row.prediction.resolvedAt.getTime()) / 86_400_000
-    const w = DECAY ** (days / 30)
+    const w = peerScoreWeight(days)
     const entry = wpAccum.get(row.userId!) ?? { wSum: 0, wTotal: 0, count: 0 }
     entry.wSum += row.peerScore! * w
     entry.wTotal += w

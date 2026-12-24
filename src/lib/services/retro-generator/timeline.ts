@@ -1,3 +1,5 @@
+import { DAY_MS } from '@/lib/time'
+
 /**
  * The dates a retro simulation stands on (daatan#2217).
  *
@@ -24,7 +26,6 @@ export const MAX_EVENT_LEAD_DAYS = 30
 /** How much earlier than the event day a report may set the cutoff. */
 export const EARLY_REPORT_TOLERANCE_DAYS = 1
 
-const DAY_MS = 86_400_000
 
 export interface RetroTimeline {
   eventDate: Date

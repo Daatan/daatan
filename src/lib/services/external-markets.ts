@@ -6,6 +6,7 @@ import { notifyMarketClosedWhileOpen, notifyMarketDivergence } from '@/lib/servi
 import { marketDivergenceBound, marketDivergenceGap } from '@/lib/market-display'
 import type { ExternalMarket, MarketProvider as MarketProviderEnum } from '@prisma/client'
 import { Prisma } from '@prisma/client'
+import { DAY_MS } from '@/lib/time'
 
 const log = createLogger('external-markets')
 
@@ -57,7 +58,6 @@ const MAX_MARKETS_PER_EVENT = 2
  *  Soft by design — it re-ranks rather than dropping candidates. */
 const DEADLINE_GRACE_DAYS = 45
 const DEADLINE_DECAY_DAYS = 365
-const MS_PER_DAY = 86_400_000
 
 /** Words that carry no search signal — articles, prepositions, conjunctions, and
  *  the boilerplate verbs/qualifiers common in forecast claims. */
@@ -1102,7 +1102,7 @@ export function deadlineWeight(
   deadline: Date | null | undefined,
 ): number {
   if (!endDate || !deadline) return 1
-  const gapDays = Math.abs(endDate.getTime() - deadline.getTime()) / MS_PER_DAY
+  const gapDays = Math.abs(endDate.getTime() - deadline.getTime()) / DAY_MS
   const over = Math.max(0, gapDays - DEADLINE_GRACE_DAYS)
   return 1 / (1 + over / DEADLINE_DECAY_DAYS)
 }

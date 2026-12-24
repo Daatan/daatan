@@ -18,3 +18,10 @@ export function communityProbability(commits: { cuCommitted: number }[]): number
   const mean = commits.reduce((sum, c) => sum + stakeProbability(c.cuCommitted), 0) / commits.length
   return Math.round(mean * 100)
 }
+
+/**
+ * Weight of a peer score in the time-weighted average: 0.95 for every 30 days since the
+ * forecast resolved. After Metaculus's decay; 0.95 was chosen with the feature (2026-04-28)
+ * and never tuned. The methodology page prints the same formula.
+ */
+export const peerScoreWeight = (daysSinceResolution: number): number => 0.95 ** (daysSinceResolution / 30)

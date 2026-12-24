@@ -1,4 +1,5 @@
 import { glideBand, quotePoolWrite, type GlideDirection } from '@/lib/services/evidence-glide'
+import { DAY_MS } from '@/lib/time'
 
 /**
  * Replay of the published-number math on exported rows (daatan#2538): recompute what
@@ -8,7 +9,6 @@ import { glideBand, quotePoolWrite, type GlideDirection } from '@/lib/services/e
  * file.
  */
 
-const DAY_MS = 86_400_000
 
 /** One exported row. Dates are ISO strings; `scripts/replay-glide-export.sql` writes them. */
 export interface ReplayRow {

@@ -1,4 +1,5 @@
 import { isDeadlineDivergent } from '@/lib/utils/deadline-divergence'
+import { DAY_MS } from '@/lib/time'
 
 /**
  * The published number of an open-ended forecast as a function of current state
@@ -21,8 +22,6 @@ export const PIN_HIGH = 97
  *  power-law interpolation (0^c stays 0 for all c>0, only jumping to 1 exactly
  *  at c=0), so a pool of exactly 0%/100% is nudged a hair inside the range. */
 const P_EPSILON = 0.001
-
-const DAY_MS = 86_400_000
 
 export type GlideDirection = 'ARRIVAL' | 'SURVIVAL'
 

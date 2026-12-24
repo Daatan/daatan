@@ -8,8 +8,9 @@
  * together.
  */
 
+import { DAY_MS } from '@/lib/time'
+
 const HOUR_MS = 60 * 60 * 1000
-export const DAY_MS = 24 * HOUR_MS
 
 /** Below this the axis labels collide and a stray click-drag reads as a zoom to nothing. */
 export const MIN_ZOOM_MS = 6 * HOUR_MS

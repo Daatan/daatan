@@ -15,14 +15,16 @@ import { MAX_ARTICLE_DOTS, type ArticleDotRow } from '@/lib/article-dots'
 
 const log = createLogger('context-service')
 
-/** AI-estimate level (0–100) at or above which a crossing fires a Telegram alert. */
+/** AI-estimate level (0–100) at or above which a crossing fires a Telegram alert. Chosen by
+ *  hand (2026-07-02) after a forecast sat at 82 for two weeks past its outcome; not measured. */
 const HIGH_CONFIDENCE_THRESHOLD = 80
 
 /** Symmetric band outside which a forecast is added to the "Awaiting Resolution"
  *  tab (alongside deadline-passed PENDING ones) without touching `status` — an
  *  ACTIVE forecast stays ACTIVE, so staking stays open and the news-indexer keeps
  *  re-evaluating it. Level-based, not sticky: recomputed on every confidence
- *  write, so it clears the moment a later read lands back inside the band. */
+ *  write, so it clears the moment a later read lands back inside the band.
+ *  10 and 90 were chosen by hand (2026-07-09), not measured. */
 const AWAITING_AI_RESOLUTION_LOW = 10
 const AWAITING_AI_RESOLUTION_HIGH = 90
 
@@ -166,13 +168,6 @@ export function applyAwaitingDismissal(
   return { awaitingAiResolution: false, keepDismissal: true }
 }
 
-async function readAwaitingDismissal(predictionId: string): Promise<AwaitingDismissal | null> {
-  return prisma.prediction.findUnique({
-    where: { id: predictionId },
-    select: { awaitingDismissedAt: true, awaitingDismissedConfidence: true },
-  })
-}
-
 /** A latched pin is announced only at the extremes the Oracul's pin publishes
  *  (settlement_stance ≈ 97/3) — a latch whose published number sits elsewhere is
  *  not a resolution candidate worth a message (daatan#1845). */
@@ -233,18 +228,21 @@ export function settledAlertFacts(oracleSnapshot: unknown, probability: number):
   }
 }
 
-interface PreviousConfidence {
+interface PreviousConfidence extends AwaitingDismissal {
   confidence: number | null
   claimText: string
   slug: string | null
   settled: boolean
 }
 
-/** Snapshot the prediction's confidence (plus notification fields) before a write. */
+/** The prediction's published state before a write: number, latch, dismissal, alert fields. */
 async function readPreviousConfidence(predictionId: string): Promise<PreviousConfidence | null> {
   return prisma.prediction.findUnique({
     where: { id: predictionId },
-    select: { confidence: true, claimText: true, slug: true, settled: true },
+    select: {
+      confidence: true, claimText: true, slug: true, settled: true,
+      awaitingDismissedAt: true, awaitingDismissedConfidence: true,
+    },
   })
 }
 
@@ -465,64 +463,108 @@ export type PublishCause = 'evidence' | 'clock' | 'pin' | 'held'
  * - The write produced no number (an abstention, a run with no probability): nothing new
  *   was published, so both fields are null and readers skip the row as they always did.
  */
-async function publishedAfterWrite(args: {
-  predictionId: string
+function publishedAfterWrite(args: {
   wroteNumber: number | null
   held: boolean
   kind: string
   pin: boolean
-  prev: PreviousConfidence | null
-  /** The number a held write leaves on the page, when the caller already knows it. */
-  standing?: number | null
-}): Promise<{ probability: number | null; cause: PublishCause | null }> {
+  /** The number a held write leaves on the page. */
+  standing: number | null
+}): { probability: number | null; cause: PublishCause | null } {
   if (args.wroteNumber !== null) {
     return { probability: args.wroteNumber, cause: args.pin ? 'pin' : args.kind === 'clock' ? 'clock' : 'evidence' }
   }
-  if (args.held) {
-    const standing =
-      args.standing !== undefined
-        ? args.standing
-        : ((args.prev ?? (await readPreviousConfidence(args.predictionId)))?.confidence ?? null)
-    return { probability: standing, cause: standing === null ? null : 'held' }
-  }
+  if (args.held) return { probability: args.standing, cause: args.standing === null ? null : 'held' }
   return { probability: null, cause: null }
 }
 
-/**
- * Persist one AI-estimate write — any origin — as a ContextSnapshot plus a
- * consistent Prediction update, in a single transaction.
- *
- * Invariants (uniform across origins, unlike the five pre-funnel writers):
- * - the snapshot always carries `origin`, `articlesUsed`, and its probability;
- * - `confidence` and `aiCiLow/aiCiHigh` move atomically — both written (with
- *   `awaitingAiResolution` recomputed), both cleared on an abstention whose reason
- *   says the prior number is itself unsupportable, or both left alone (the ordinary
- *   abstention, and any run that produced no number);
- * - the settled latch and all notifications are decided here, per origin policy.
- */
-export async function recordEstimate(input: RecordEstimateInput) {
-  const policy = ORIGIN_POLICY[input.origin]
-  const now = input.now ?? new Date()
+/** What a write needs to know about the forecast. `loadEstimateState` reads it. */
+export interface EstimateState {
+  /** Null when the write carries no number, or the prediction is gone. */
+  prev: PreviousConfidence | null
+  /** The pool number of the last evidence write recorded as a material change. */
+  lastEvidence: number | null
+  /** Set only when this write's number would glide. */
+  glideTarget: Awaited<ReturnType<typeof readGlideTarget>>
+  /** The number a latched forecast is held at, read only when this write may be held. */
+  heldPin: number | null
+}
 
-  const willNotify = policy.notifyOnCrossing && !input.insufficientData && input.probability !== null
-  const carriesNumber = !input.insufficientData && input.probability !== null
-  const prev = carriesNumber ? await readPreviousConfidence(input.predictionId) : null
+export interface EstimateDecision {
+  prediction: Prisma.PredictionUpdateInput
+  snapshot: Prisma.ContextSnapshotUncheckedCreateInput
+  /** This write replaces the user-facing text, so its translations go. */
+  rewritesUserText: boolean
+  latchWrite: boolean
+  alert:
+    | { kind: 'settled'; probability: number; facts: SettledAlertFacts; sideChanged: boolean }
+    | { kind: 'crossing'; probability: number | null; pinned: boolean; backed: boolean; sideChanged: boolean }
+    | null
+  /** Log lines that explain the decision. */
+  notes: Array<{ fields: Record<string, unknown>; message: string }>
+}
+
+/** Does this run carry a number? An abstention may arrive with one, which is not published. */
+function carriedNumber(input: RecordEstimateInput): number | null {
+  return input.insufficientData ? null : input.probability
+}
+
+/**
+ * What the write's own settlement claim is worth.
+ *
+ * `pinned`: settlement is honored only where the origin may carry it, so a clock or creation
+ * write claiming `settled` cannot buy its way into the band or the alert. `backed`: the pool
+ * carries the claim (daatan#1525). `latchWrite`: only a whole-pool aggregate may set the latch
+ * (daatan#2558). When the aggregate is unavailable the caller falls back to its single run, a
+ * handful of new articles whose own `settled` passes the share bar easily: two such runs of 15
+ * and 13 articles latched a forecast whose pool of 2,260 never pinned. `meanEvidenceAgeDays` is
+ * passed on the pool outcome only, which is how the glide tells the two apart too.
+ */
+function settlementClaim(input: RecordEstimateInput) {
+  const pinned = ORIGIN_POLICY[input.origin].canSettle && input.settled === true
+  const backing = pinned
+    ? settlementBacking(input.oracleSnapshot)
+    : { settling: 0, total: 0, outlets: 0, backed: false }
+  return { pinned, backing, latchWrite: pinned && backing.backed && input.meanEvidenceAgeDays !== undefined }
+}
+
+async function loadEstimateState(input: RecordEstimateInput): Promise<EstimateState> {
+  const { predictionId } = input
+  const carriesNumber = carriedNumber(input) !== null
+  const evidenceNumber = carriesNumber && ORIGIN_POLICY[input.origin].kind === 'evidence'
+  const prev = carriesNumber ? await readPreviousConfidence(predictionId) : null
+  const last = evidenceNumber ? await getLatestEvidenceEstimate(predictionId) : null
+  // Not `!pinned`: an origin that may not latch (republish) can still carry a pool that
+  // asserts settlement, and that number is a pin, not an estimate to decay.
+  const mayGlide = evidenceNumber && input.meanEvidenceAgeDays !== undefined && input.settled !== true
+  return {
+    prev,
+    lastEvidence: last?.externalProbability ?? null,
+    glideTarget: mayGlide ? await readGlideTarget(predictionId) : null,
+    heldPin: prev?.settled === true && !settlementClaim(input).latchWrite ? await getHeldPinProbability(predictionId) : null,
+  }
+}
+
+/**
+ * Everything one AI-estimate write stores and announces, from the run and the forecast's
+ * state. Pure: no database, no clock, no message, so any write can be replayed in a test.
+ * `recordEstimate` below documents the invariants.
+ */
+export function decideEstimateWrite(input: RecordEstimateInput, state: EstimateState, now: Date): EstimateDecision {
+  const policy = ORIGIN_POLICY[input.origin]
+  const { prev, glideTarget, heldPin } = state
+  const notes: EstimateDecision['notes'] = []
+  const poolNumber = carriedNumber(input)
 
   // `materialChange` and `evidenceAt` are recorded for the estimate series only: did this
   // write move at least EVIDENCE_ANCHOR_PTS from the last such write, and when was the
   // evidence behind it published. Nothing is published from them since daatan#2525.
-  let materialChange = true
-  let evidenceAt: Date | null = null
-  if (policy.kind === 'evidence' && !input.insufficientData && input.probability !== null) {
-    const last = await getLatestEvidenceEstimate(input.predictionId)
-    materialChange = last === null || Math.abs(input.probability - last.externalProbability) >= EVIDENCE_ANCHOR_PTS
-    evidenceAt = evidencePublishedAt(input.sources, input.oracleSnapshot)
-  }
+  const evidenceNumber = policy.kind === 'evidence' ? poolNumber : null
+  const materialChange =
+    evidenceNumber === null || state.lastEvidence === null || Math.abs(evidenceNumber - state.lastEvidence) >= EVIDENCE_ANCHOR_PTS
+  const evidenceAt = evidenceNumber !== null ? evidencePublishedAt(input.sources, input.oracleSnapshot) : null
 
-  // Settlement is honored only where the origin may carry it (the same
-  // policy.canSettle the sticky latch obeys) — a clock or creation write
-  // claiming `settled` must not buy its way into the band or the alert.
-  const pinned = policy.canSettle && input.settled === true
+  const { pinned, backing, latchWrite } = settlementClaim(input)
 
   // daatan#2525: an open-ended forecast publishes its pool glided by the pool's own evidence
   // age (`glideFromEvidenceAge`), the same function the daily requote calls, so the two
@@ -530,34 +572,15 @@ export async function recordEstimate(input: RecordEstimateInput) {
   // `externalProbability` on the snapshot stays the raw pool. A settlement pin is never
   // glided. `quotePoolWrite` states the two cases with no glide: a passed horizon with newer
   // evidence publishes the raw pool, and a pool with no dated row leaves the standing number.
-  let glide: EvidenceGlideResult | null = null
-  let held = false
-  let glideTarget: Awaited<ReturnType<typeof readGlideTarget>> = null
-  if (
-    policy.kind === 'evidence' &&
-    !input.insufficientData &&
-    input.probability !== null &&
-    input.meanEvidenceAgeDays !== undefined &&
-    // Not `!pinned`: an origin that may not latch (republish) can still carry a pool that
-    // asserts settlement, and that number is a pin, not an estimate to decay.
-    input.settled !== true
-  ) {
-    glideTarget = await readGlideTarget(input.predictionId)
-    if (glideTarget !== null) {
-      ;({ glide, held } = quotePoolWrite(glideTarget, input.probability, input.meanEvidenceAgeDays, now))
-      if (held) {
-        log.info(
-          {
-            predictionId: input.predictionId,
-            origin: input.origin,
-            pool: input.probability,
-            evidenceAgeDays: input.meanEvidenceAgeDays,
-            standing: glideTarget.confidence,
-          },
-          'evidence write held: the pool has no dated row to glide by, published estimate stands (daatan#2525)',
-        )
-      }
-    }
+  const { glide, held }: { glide: EvidenceGlideResult | null; held: boolean } =
+    glideTarget !== null && poolNumber !== null
+      ? quotePoolWrite(glideTarget, poolNumber, input.meanEvidenceAgeDays ?? null, now)
+      : { glide: null, held: false }
+  if (held) {
+    notes.push({
+      fields: { pool: input.probability, evidenceAgeDays: input.meanEvidenceAgeDays, standing: glideTarget?.confidence },
+      message: 'evidence write held: the pool has no dated row to glide by, published estimate stands (daatan#2525)',
+    })
   }
   const publishedProbability = glide !== null ? glide.p : input.probability
   const publishedBand =
@@ -569,101 +592,86 @@ export async function recordEstimate(input: RecordEstimateInput) {
           glide.p,
         )
       : { aiCiLow: input.ciLow ?? null, aiCiHigh: input.ciHigh ?? null }
-  const backing = pinned
-    ? settlementBacking(input.oracleSnapshot)
-    : { settling: 0, total: 0, outlets: 0, backed: false }
   if (pinned && !backing.backed) {
     // Visible from day one rather than inferred later: this is the rate at which the
     // Oracul claims settlement on a pool that does not carry it (daatan#1525).
-    log.info(
-      { predictionId: input.predictionId, origin: input.origin, ...backing },
-      'settlement pin rejected: pool does not back the claim, latch not written',
-    )
+    notes.push({ fields: backing, message: 'settlement pin rejected: pool does not back the claim, latch not written' })
   }
-  // Only a whole-pool aggregate may set the latch (daatan#2558). When the aggregate is
-  // unavailable the caller falls back to its single run, a handful of new articles whose
-  // own `settled` passes the share bar easily: two such runs of 15 and 13 articles latched
-  // a forecast whose pool of 2,260 never pinned. `meanEvidenceAgeDays` is passed on the
-  // pool outcome only, which is how the glide above already tells the two apart.
-  const fromPoolAggregate = input.meanEvidenceAgeDays !== undefined
-  if (pinned && backing.backed && !fromPoolAggregate) {
-    log.info(
-      { predictionId: input.predictionId, origin: input.origin, ...backing },
-      'settlement latch not written: the estimate is a single-run fallback, not a pool aggregate (daatan#2558)',
-    )
+  if (pinned && backing.backed && !latchWrite) {
+    notes.push({
+      fields: backing,
+      message: 'settlement latch not written: the estimate is a single-run fallback, not a pool aggregate (daatan#2558)',
+    })
   }
-  // Deliberately the *truthy* test, not `pinned`'s strict one: this mirrors the
-  // condition the latch spread below actually uses, so the post-write check can
-  // never disagree with the write it is checking (daatan#1498).
-  const latchWrite = pinned && backing.backed && fromPoolAggregate
 
   // A latched forecast keeps its pin (daatan#2558). The Oracul decides the pin again on
   // every recompute, so an unpinned pool used to take a latched forecast off 97 or 3 and
   // back: 8 times on 5 forecasts in 30 days, 6 of them on pins that matched the outcome.
   // Only another backed pin moves the number now (the newest one wins, either side), and
   // only `clearSettledLatch` releases it.
-  const heldByLatch = carriesNumber && !latchWrite && prev?.settled === true
-  const heldPin = heldByLatch ? await getHeldPinProbability(input.predictionId) : null
+  const heldByLatch = poolNumber !== null && !latchWrite && prev?.settled === true
   const heldTarget = heldByLatch ? (heldPin ?? prev?.confidence ?? null) : null
   if (heldByLatch) {
-    log.info(
-      { predictionId: input.predictionId, origin: input.origin, pool: input.probability, pin: heldPin, standing: prev?.confidence ?? null },
-      'estimate write held: the forecast is latched and this write is not a backed pin (daatan#2558)',
-    )
+    notes.push({
+      fields: { pool: input.probability, pin: heldPin, standing: prev?.confidence ?? null },
+      message: 'estimate write held: the forecast is latched and this write is not a backed pin (daatan#2558)',
+    })
   }
 
-  // An abstention leaves the published estimate alone unless its reason condemns it
-  // (daatan#1473) — `{}` here is the same "this run produced no number" no-op the
-  // `probability === null` branch below takes, so needle, band and awaitingAiResolution
-  // all stay consistent with each other rather than being half-cleared.
-  const estimateFields: Prisma.PredictionUpdateInput = input.insufficientData
-    ? abstentionClearsEstimate(input.insufficientReason)
-      ? { confidence: null, aiCiLow: null, aiCiHigh: null, awaitingAiResolution: false }
-      : {}
-    : (heldByLatch ? heldTarget : publishedProbability) !== null && !held
-      ? await (async () => {
-          const number = (heldByLatch ? heldTarget : publishedProbability) as number
-          // A latched forecast stays a resolution candidate whatever its current number:
-          // the latch is one-way, so only a resolution or a human clear/dismissal may take
-          // it out of the queue. Re-deriving the flag from the bare level dropped it on the
-          // next unpinned write — one latch sat outside the queue for three months that way.
-          const latched = latchWrite || prev?.settled === true
-          const computed = latched || isAwaitingAiResolution(number, pinned, backing.backed)
-          // Only a write that would put the forecast INTO the queue can be overridden
-          // by a standing dismissal, so that is the only time the extra read is paid.
-          const dismissal = computed ? await readAwaitingDismissal(input.predictionId) : null
-          const applied = applyAwaitingDismissal(computed, number, dismissal, latchWrite && prev?.settled !== true)
-          return {
-            confidence: number,
-            awaitingAiResolution: applied.awaitingAiResolution,
-            // A held write keeps the standing band, unless it restores the pin on a forecast
-            // that drifted before the hold existed: that band described the drifted number.
-            ...(heldByLatch
-              ? number === prev?.confidence
-                ? {}
-                : { aiCiLow: null, aiCiHigh: null }
-              : publishedBand),
-            ...(applied.keepDismissal || !dismissal?.awaitingDismissedAt
-              ? {}
-              : { awaitingDismissedAt: null, awaitingDismissedConfidence: null }),
-          }
-        })()
-      : {}
-  // Record what the page shows once this transaction commits, and why (daatan#2525). The
+  const estimateFields = decideEstimateFields()
+
+  /** The published number, band and queue flag this write sets; `{}` leaves them alone. */
+  function decideEstimateFields(): Prisma.PredictionUpdateInput {
+    // An abstention leaves the published estimate alone unless its reason condemns it
+    // (daatan#1473) — `{}` here is the same "this run produced no number" no-op the
+    // null-number branch below takes, so needle, band and awaitingAiResolution
+    // all stay consistent with each other rather than being half-cleared.
+    if (input.insufficientData) {
+      return abstentionClearsEstimate(input.insufficientReason)
+        ? { confidence: null, aiCiLow: null, aiCiHigh: null, awaitingAiResolution: false }
+        : {}
+    }
+    const number = heldByLatch ? heldTarget : publishedProbability
+    if (number === null || held) return {}
+    // A latched forecast stays a resolution candidate whatever its current number:
+    // the latch is one-way, so only a resolution or a human clear/dismissal may take
+    // it out of the queue. Re-deriving the flag from the bare level dropped it on the
+    // next unpinned write — one latch sat outside the queue for three months that way.
+    const latched = latchWrite || prev?.settled === true
+    const computed = latched || isAwaitingAiResolution(number, pinned, backing.backed)
+    // Only a write that would put the forecast INTO the queue can be overridden
+    // by a standing dismissal.
+    const dismissal = computed ? prev : null
+    const applied = applyAwaitingDismissal(computed, number, dismissal, latchWrite && prev?.settled !== true)
+    return {
+      confidence: number,
+      awaitingAiResolution: applied.awaitingAiResolution,
+      // A held write keeps the standing band, unless it restores the pin on a forecast
+      // that drifted before the hold existed: that band described the drifted number.
+      ...(heldByLatch
+        ? number === prev?.confidence
+          ? {}
+          : { aiCiLow: null, aiCiHigh: null }
+        : publishedBand),
+      ...(applied.keepDismissal || !dismissal?.awaitingDismissedAt
+        ? {}
+        : { awaitingDismissedAt: null, awaitingDismissedConfidence: null }),
+    }
+  }
+
+  // Record what the page shows once this write commits, and why (daatan#2525). The
   // row's own `externalProbability` is the raw pool, which is not what is published on a
   // glided or held write: scoring that value scored a number no reader saw.
-  const published = await publishedAfterWrite({
-    predictionId: input.predictionId,
+  const published = publishedAfterWrite({
     wroteNumber: !heldByLatch && typeof estimateFields.confidence === 'number' ? estimateFields.confidence : null,
     held: held || heldByLatch,
-    standing: heldByLatch ? heldTarget : undefined,
+    standing: heldByLatch ? heldTarget : (prev?.confidence ?? null),
     kind: policy.kind,
     pin: latchWrite,
-    prev,
   })
 
   const rewritesUserText = policy.touchesUserContext && Boolean(input.summary)
-  const predictionData: Prisma.PredictionUpdateInput = {
+  const prediction: Prisma.PredictionUpdateInput = {
     ...estimateFields,
     ...(latchWrite ? { settled: true, settledAt: now } : {}),
     ...(policy.touchesUserContext ? { contextUpdatedAt: now } : {}),
@@ -706,70 +714,42 @@ export async function recordEstimate(input: RecordEstimateInput) {
       ? ({ ...abstainMeta, ...poolMeta, ...glideMeta, ...latchHoldMeta } as Prisma.InputJsonValue)
       : undefined
 
-  const ops: Prisma.PrismaPromise<unknown>[] = [
-    prisma.contextSnapshot.create({
-      data: {
-        predictionId: input.predictionId,
-        kind: policy.kind,
-        origin: input.origin,
-        summary: input.summary ?? '',
-        sources: input.sources ?? [],
-        externalProbability: input.probability,
-        externalReasoning: input.externalReasoning ?? null,
-        oracleSnapshot: input.oracleSnapshot ?? undefined,
-        insufficientData: input.insufficientData ?? false,
-        meta: input.meta ?? computedMeta ?? undefined,
-        articlesUsed: articlesUsedOf(input.oracleSnapshot),
-        materialChange,
-        evidenceAt,
-        publishedProbability: published.probability,
-        publishCause: published.cause,
-        // `?? undefined`, not `?? null`: an omitted `engine` must leave the column's
-        // DB default ('v1') in force rather than overwriting it with an explicit NULL
-        // (daatan#1617) — same convention `oracleSnapshot` above already uses.
-        engine: input.engine ?? undefined,
-        schemaVersion: input.schemaVersion ?? undefined,
-      },
-    }),
-  ]
-  let predictionOpIndex = -1
-  if (Object.keys(predictionData).length > 0) {
-    predictionOpIndex = ops.length
-    ops.push(prisma.prediction.update({ where: { id: input.predictionId }, data: predictionData }))
-  }
-  if (rewritesUserText) {
-    // This write overwrites the English summary — cached he/ru/eo translations
-    // are now stale; dropping them makes SSR fall back until re-translation.
-    ops.push(prisma.predictionTranslation.deleteMany({
-      where: { predictionId: input.predictionId, fieldName: 'detailsText' },
-    }))
+  return {
+    prediction,
+    snapshot: {
+      predictionId: input.predictionId,
+      kind: policy.kind,
+      origin: input.origin,
+      summary: input.summary ?? '',
+      sources: input.sources ?? [],
+      externalProbability: input.probability,
+      externalReasoning: input.externalReasoning ?? null,
+      oracleSnapshot: input.oracleSnapshot ?? undefined,
+      insufficientData: input.insufficientData ?? false,
+      meta: input.meta ?? computedMeta ?? undefined,
+      articlesUsed: articlesUsedOf(input.oracleSnapshot),
+      materialChange,
+      evidenceAt,
+      publishedProbability: published.probability,
+      publishCause: published.cause,
+      // `?? undefined`, not `?? null`: an omitted `engine` must leave the column's
+      // DB default ('v1') in force rather than overwriting it with an explicit NULL
+      // (daatan#1617) — same convention `oracleSnapshot` above already uses.
+      engine: input.engine ?? undefined,
+      schemaVersion: input.schemaVersion ?? undefined,
+    },
+    rewritesUserText,
+    latchWrite,
+    alert: decideAlert(),
+    notes,
   }
 
-  const results = await prisma.$transaction(ops)
-  const snapshot = results[0]
-  // The latch and `confidence` ride the SAME update, in the same transaction as the
-  // snapshot — so a settlement-asserting write that leaves `settled` false means the
-  // two diverged inside one statement, which the source says cannot happen. It did:
-  // 24 predictions hold 1,036 settlement-asserting snapshots with the latch unset,
-  // and no log line from that era survived to say how (daatan#1498). The update
-  // already returns the row it wrote, so checking it costs nothing and turns the next
-  // occurrence into a dated, attributable record instead of archaeology.
-  if (latchWrite && (results[predictionOpIndex] as { settled?: boolean } | undefined)?.settled !== true) {
-    log.error(
-      {
-        predictionId: input.predictionId,
-        origin: input.origin,
-        probability: input.probability,
-        snapshotId: (snapshot as ContextSnapshot).id,
-      },
-      'settlement latch did not stick: asked for settled=true and the row came back false (daatan#1498)',
-    )
-  }
-  // A held write published nothing, so it has no crossing to announce.
-  if (willNotify && !held && !heldByLatch) {
+  function decideAlert(): EstimateDecision['alert'] {
+    // A held write published nothing, so it has no crossing to announce.
+    if (!policy.notifyOnCrossing || poolNumber === null || held || heldByLatch) return null
     // Edge-triggered settled alert (daatan#1845): the latch flipping false → true is
     // the event, so it fires whatever the previous number was — the 80-crossing alert
-    // below stays silent for a forecast already above 80 and for every NO pin.
+    // stays silent for a forecast already above 80 and for every NO pin.
     const newlyLatched = latchWrite && prev !== null && prev.settled !== true
     // A backed pin on the other side of a latched forecast replaces the held number, and
     // pages like a new latch: the Oracul now asserts the opposite outcome (daatan#2558).
@@ -778,28 +758,75 @@ export async function recordEstimate(input: RecordEstimateInput) {
       prev !== null &&
       prev.settled === true &&
       prev.confidence !== null &&
-      input.probability !== null &&
-      prev.confidence >= 50 !== input.probability >= 50
-    if (sideChanged) {
-      log.warn(
-        { predictionId: input.predictionId, origin: input.origin, from: prev?.confidence, to: input.probability },
-        'settlement pin changed side on a latched forecast (daatan#2558)',
-      )
-    }
-    const facts = (newlyLatched || sideChanged) && input.probability !== null
-      ? settledAlertFacts(input.oracleSnapshot, input.probability)
-      : null
-    if (facts && prev) {
-      notifySettled(
-        { id: input.predictionId, claimText: prev.claimText, slug: prev.slug },
-        input.probability as number,
-        facts,
-      )
-    } else {
-      notifyIfCrossedHighConfidence(input.predictionId, prev, publishedProbability, pinned, backing.backed)
-    }
+      prev.confidence >= 50 !== poolNumber >= 50
+    const facts = newlyLatched || sideChanged ? settledAlertFacts(input.oracleSnapshot, poolNumber) : null
+    return facts
+      ? { kind: 'settled', probability: poolNumber, facts, sideChanged }
+      : { kind: 'crossing', probability: publishedProbability, pinned, backed: backing.backed, sideChanged }
   }
-  return snapshot as ContextSnapshot
+}
+
+/**
+ * Persist one AI-estimate write — any origin — as a ContextSnapshot plus a
+ * consistent Prediction update, in a single transaction.
+ *
+ * Reads the forecast's state, lets `decideEstimateWrite` decide, then writes and notifies.
+ *
+ * Invariants (uniform across origins, unlike the five pre-funnel writers):
+ * - the snapshot always carries `origin`, `articlesUsed`, and its probability;
+ * - `confidence` and `aiCiLow/aiCiHigh` move atomically — both written (with
+ *   `awaitingAiResolution` recomputed), both cleared on an abstention whose reason
+ *   says the prior number is itself unsupportable, or both left alone (the ordinary
+ *   abstention, and any run that produced no number);
+ * - the settled latch and all notifications are decided per origin policy.
+ */
+export async function recordEstimate(input: RecordEstimateInput) {
+  const { predictionId, origin } = input
+  const state = await loadEstimateState(input)
+  const decision = decideEstimateWrite(input, state, input.now ?? new Date())
+  for (const { fields, message } of decision.notes) log.info({ predictionId, origin, ...fields }, message)
+
+  const ops: Prisma.PrismaPromise<unknown>[] = [prisma.contextSnapshot.create({ data: decision.snapshot })]
+  let predictionOpIndex = -1
+  if (Object.keys(decision.prediction).length > 0) {
+    predictionOpIndex = ops.length
+    ops.push(prisma.prediction.update({ where: { id: predictionId }, data: decision.prediction }))
+  }
+  if (decision.rewritesUserText) {
+    // This write overwrites the English summary — cached he/ru/eo translations
+    // are now stale; dropping them makes SSR fall back until re-translation.
+    ops.push(prisma.predictionTranslation.deleteMany({ where: { predictionId, fieldName: 'detailsText' } }))
+  }
+
+  const results = await prisma.$transaction(ops)
+  const snapshot = results[0] as ContextSnapshot
+  // The latch and `confidence` ride the SAME update, in the same transaction as the
+  // snapshot — so a settlement-asserting write that leaves `settled` false means the
+  // two diverged inside one statement, which the source says cannot happen. It did:
+  // 24 predictions hold 1,036 settlement-asserting snapshots with the latch unset,
+  // and no log line from that era survived to say how (daatan#1498). The update
+  // already returns the row it wrote, so checking it costs nothing and turns the next
+  // occurrence into a dated, attributable record instead of archaeology.
+  if (decision.latchWrite && (results[predictionOpIndex] as { settled?: boolean } | undefined)?.settled !== true) {
+    log.error(
+      { predictionId, origin, probability: input.probability, snapshotId: snapshot.id },
+      'settlement latch did not stick: asked for settled=true and the row came back false (daatan#1498)',
+    )
+  }
+
+  const { alert } = decision
+  if (alert?.sideChanged) {
+    log.warn(
+      { predictionId, origin, from: state.prev?.confidence, to: input.probability },
+      'settlement pin changed side on a latched forecast (daatan#2558)',
+    )
+  }
+  if (alert?.kind === 'settled' && state.prev) {
+    notifySettled({ id: predictionId, claimText: state.prev.claimText, slug: state.prev.slug }, alert.probability, alert.facts)
+  } else if (alert?.kind === 'crossing') {
+    notifyIfCrossedHighConfidence(predictionId, state.prev, alert.probability, alert.pinned, alert.backed)
+  }
+  return snapshot
 }
 
 /**

@@ -1,5 +1,7 @@
 import { prisma } from '@/lib/prisma'
 
+/** The most one pairing can move a rating. The usual chess value, chosen with the feature
+ *  (2026-04-27) and never tuned on our own data. */
 const K = 32
 
 interface EloInput {

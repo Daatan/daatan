@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
-import { DAY_MS, MIN_ZOOM_MS, presetApplies, presetDomain, tickTimestamps, zoomTo } from '../chart-zoom'
+import { MIN_ZOOM_MS, presetApplies, presetDomain, tickTimestamps, zoomTo } from '../chart-zoom'
+import { DAY_MS } from '@/lib/time'
 
 const full: [number, number] = [0, 40 * DAY_MS]
 

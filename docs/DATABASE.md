@@ -219,6 +219,8 @@ The central table (`Prediction`). Field groups:
 Every AI-estimate write, from any path, is one `ContextSnapshot` row written by
 **`recordEstimate`** (`src/lib/services/context.ts` — the single writer since
 v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
+What a write stores and announces is decided by the pure `decideEstimateWrite` in the same
+file; `recordEstimate` reads the state, writes and notifies.
 
 | column | meaning |
 |---|---|

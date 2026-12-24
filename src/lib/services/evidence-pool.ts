@@ -12,6 +12,7 @@ import { parseIngestResolutionResponse, parsePoolAggregateResponse, parseRetract
 import { createLogger } from '@/lib/logger'
 import { withQuestionQuantity } from './question-quantity'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
+import { DAY_MS } from '@/lib/time'
 
 const log = createLogger('evidence-pool')
 
@@ -327,7 +328,6 @@ export const LEGACY_NULL_REASON = 'oracle_null'
  */
 export const STALE_PUBLISHED_REJECT_DAYS = 365
 export const STALE_PUBLISHED_WARN_DAYS = 180
-const DAY_MS = 86_400_000
 
 /** How far before `claimCreatedAt` the article was published, in whole days —
  *  `null` when either side is missing or `publishedAt` doesn't parse. */

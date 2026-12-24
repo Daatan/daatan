@@ -13,6 +13,7 @@ import { findNearForecasts, NEAR_FORECAST_MIN_SCORE } from '@/lib/services/retro
 import { formatDeadline, parsePublished } from '@/lib/services/retro-generator/timeline'
 import type { PoolReport } from '@/lib/services/retro-generator/types'
 import { loadRecentTopicDrafts } from './drafts'
+import { DAY_MS } from '@/lib/time'
 
 const log = createLogger('topic-suggestions')
 
@@ -61,7 +62,6 @@ export const NON_EVENT_WORDING = /\b(?:ceases?|remains?|continues?|expires?|cons
  * 55 s) would pass that after ~20 s of loading and clustering.
  */
 export const RUN_BUDGET_MS = 100_000
-const DAY_MS = 86_400_000
 
 export interface SuggestOptions {
   days: number
