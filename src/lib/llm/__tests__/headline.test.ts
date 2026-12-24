@@ -6,7 +6,7 @@ const updateMany = vi.fn()
 vi.mock('@/lib/prisma', () => ({ prisma: { prediction: { updateMany: (...a: unknown[]) => updateMany(...a) } } }))
 
 import {
-  generateHeadline, generateAndStoreHeadline, polarityMatches, yearsNotInClaim,
+  generateHeadline, generateAndStoreHeadline, polarityMatches, yearsNotInClaim, sayEndOfYear,
   HEADLINE_MAX_CHARS, HEADLINE_MAX_WORDS,
 } from '../headline'
 import { PROMPTS } from '../bedrock-prompts'
@@ -46,6 +46,25 @@ describe('yearsNotInClaim (#2644)', () => {
     ['Aliyah will exceed 25,000 by December 31, 2026', 'Aliyah will exceed 25,000 by 2030', ['2030']],
   ])('%s → %s', (claim, headline, expected) => {
     expect(yearsNotInClaim(claim, headline)).toEqual(expected)
+  })
+})
+
+describe('sayEndOfYear (#2644)', () => {
+  it.each([
+    ['The FDA will approve a drug by December 31, 2027.', 'FDA will approve a drug by 2027', 'FDA will approve a drug by end of 2027'],
+    ['The FDA will approve a drug by the end of 2027.', 'FDA will approve a drug by 2027', 'FDA will approve a drug by end of 2027'],
+    // Not an end-of-year deadline, or a different year: left alone.
+    ['Gold will top $3,000 by June 1, 2027', 'Gold will top $3000 by 2027', 'Gold will top $3000 by 2027'],
+    ['X will ship by December 31, 2027, before the 2028 vote', 'X will ship by 2028', 'X will ship by 2028'],
+    ['X will win the title by December 31, 2027', 'X will win the title by 2027-28', 'X will win the title by 2027-28'],
+    ['X will ship by December 31, 2027', 'X will ship by end of 2027', 'X will ship by end of 2027'],
+  ])('%s: %s → %s', (claim, headline, expected) => {
+    expect(sayEndOfYear(claim, headline)).toBe(expected)
+  })
+  it('keeps the short form when the longer one would not fit the card', () => {
+    const headline = 'Congress will pass settler violence sanctions bill by 2027'
+    expect(headline.length + 'end of '.length).toBeGreaterThan(HEADLINE_MAX_CHARS)
+    expect(sayEndOfYear('Congress will pass a bill by December 31, 2027', headline)).toBe(headline)
   })
 })
 
@@ -92,6 +111,13 @@ describe('generateHeadline', () => {
     const retryPrompt: string = generateContent.mock.calls[1][0].prompt
     expect(retryPrompt).toContain(`Your previous headline "Next Israeli PM won't serve full term" was rejected`)
     expect(retryPrompt.trim().endsWith('Headline:')).toBe(true)
+  })
+
+  it('says "by end of" the year for an end-of-year deadline (#2644)', async () => {
+    generateContent.mockResolvedValueOnce({ text: 'US FDA will approve psilocybin drug by 2027' })
+    expect(await generateHeadline('The US FDA will approve a psilocybin-based drug by December 31, 2027.'))
+      .toBe('US FDA will approve psilocybin drug by end of 2027')
+    expect(generateContent).toHaveBeenCalledTimes(1)
   })
 
   it('retries once when the headline names a year the claim does not (#2644)', async () => {

@@ -293,7 +293,7 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 512 },
     note:
-      'On 168 active claims (daatan#1763, 2026-12-24): of 88 claims with an end-of-year deadline it shortens 30 to a bare "by 2026", which reads as "before 2026"; 2.5-flash does that to 77. The guards reject 3-5 headlines, against 4-6. Its slow tail needs the 20 s in headline.ts: at 10 s it lost 5 and 2 headlines in two runs, at 20 s none.',
+      'On 168 active claims (daatan#1763, 2026-12-24): of 88 claims with an end-of-year deadline it shortens 30 to a bare "by 2026", which reads as "before 2026"; 2.5-flash does that to 77 (since #2644 the prompt and `sayEndOfYear` say "by end of 2026": 35 bare of 100 became 4). The guards reject 3-5 headlines, against 4-6. Its slow tail needs the 20 s in headline.ts: at 10 s it lost 5 and 2 headlines in two runs, at 20 s none.',
     eval: 'scripts/check-headline-tense.ts',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 168 claims, see the note' },
   },

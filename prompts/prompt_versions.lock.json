@@ -138,9 +138,9 @@
       "schema_chars": 429
     },
     "headline": {
-      "version": "v1",
-      "hash": "27ad1d085cc516d6",
-      "chars": 1938,
+      "version": "v2",
+      "hash": "5de9093f11511644",
+      "chars": 1945,
       "schema": null,
       "schema_hash": null,
       "schema_chars": null

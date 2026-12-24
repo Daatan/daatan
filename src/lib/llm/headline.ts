@@ -66,6 +66,19 @@ export function yearsNotInClaim(claim: string, headline: string): string[] {
   return [...new Set(yearsIn(headline))].filter((y) => !known.has(y))
 }
 
+/**
+ * "by December 31, 2027" shortened to "by 2027" reads as "before 2027", a year early (#2644).
+ * Says "by end of 2027" instead, when the claim's deadline is the end of that year and the
+ * longer form still fits the card.
+ */
+export function sayEndOfYear(claim: string, headline: string): string {
+  const fixed = headline.replace(/\b(by) ((?:19|20)\d{2})(?![-–/\d])/gi, (whole, by: string, year: string) => {
+    const endsThen = new RegExp(`\\b(?:Dec(?:ember|\\.)? 31(?:st)?,? |31(?:st)? Dec(?:ember|\\.)? |end of )${year}\\b`, 'i')
+    return endsThen.test(claim) ? `${by} end of ${year}` : whole
+  })
+  return tooLong(fixed) ? headline : fixed
+}
+
 /** Leading emoji marker (the "🤖 " on bot forecasts), kept on the headline too. */
 const LEADING_EMOJI = /^([\p{Emoji_Presentation}\p{Extended_Pictographic}]+)\s*/u
 
@@ -166,6 +179,7 @@ export async function generateHeadline(claimText: string): Promise<string | null
       log.warn({ claim, headline }, 'headline: names a year the claim does not, discarded')
       return ''
     }
+    headline = sayEndOfYear(claim, headline)
     return emoji ? `${emoji} ${headline}` : headline
   } catch (err) {
     log.warn({ err, claim }, 'headline: generation failed')
