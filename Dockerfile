@@ -65,13 +65,37 @@ COPY . .
 RUN --mount=type=cache,target=/app/.next/cache \
     npm run build 2>&1 || (echo "Build failed!" && cat .next/build-error.log 2>/dev/null && exit 1)
 
-# Migrations stage — has the full node_modules from builder so prisma CLI
-# and ALL its transitive deps (@prisma/dev, effect, pathe, etc.) are always
-# available without hand-copying individual packages.
-# Run as a short-lived container during deploy (docker run --rm), not as a
-# long-running service. This is the Docker equivalent of a Kubernetes init container.
-FROM builder AS migrations
-RUN rm -rf .next public
+# Migrations stage — the Prisma CLI with everything it loads, and nothing else of the app.
+# Runs as a short-lived container during deploy (docker run --rm), and on self-hosted installs
+# also `npx prisma db seed` for admins (docs/SELF_HOSTING.md §4e). The demo seed needs src/ and
+# runs from a source checkout only. npm resolves the packages from our own
+# lock file cut down to the ones named here, so transitive deps (@prisma/dev, effect, pathe, …)
+# arrive by themselves at the locked versions (docs/PRISMA_MIGRATE_DEPLOY_DEPS.md).
+FROM node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS migrations
+RUN apt-get update && apt-get install -y --no-install-recommends openssl && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY --from=manifests /m/package.json /m/package-lock.json ./
+COPY prisma ./prisma/
+COPY prisma.config.ts ./
+RUN --mount=type=cache,target=/root/.npm node -e ' \
+  const fs = require("fs"); \
+  const keep = ["prisma", "tsx", "@prisma/client", "@prisma/adapter-pg", "pg"]; \
+  const pkg = JSON.parse(fs.readFileSync("package.json", "utf8")); \
+  const lock = JSON.parse(fs.readFileSync("package-lock.json", "utf8")); \
+  const all = { ...pkg.dependencies, ...pkg.devDependencies }; \
+  const dependencies = Object.fromEntries(keep.map((name) => { \
+    if (!all[name]) throw new Error(name + " is no longer in package.json"); \
+    return [name, all[name]]; \
+  })); \
+  for (const root of [pkg, lock.packages[""]]) { \
+    root.dependencies = dependencies; \
+    delete root.devDependencies; \
+    delete root.optionalDependencies; \
+  } \
+  pkg.scripts = { postinstall: "prisma generate" }; \
+  fs.writeFileSync("package.json", JSON.stringify(pkg, null, 2)); \
+  fs.writeFileSync("package-lock.json", JSON.stringify(lock, null, 2));' \
+  && npm install --no-audit --no-fund
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
 # Production stage
@@ -103,7 +127,7 @@ COPY --from=builder --chown=nodejs:nodejs /app/.next/static ./.next/static
 COPY --from=builder --chown=nodejs:nodejs /app/node_modules/.prisma ./node_modules/.prisma
 COPY --from=builder --chown=nodejs:nodejs /app/node_modules/@prisma ./node_modules/@prisma
 # Note: node_modules/prisma (CLI) and migration deps are NOT copied here.
-# Migrations now run in the dedicated migrations container which has full node_modules.
+# Migrations now run in the dedicated migrations container, which has its own.
 # Copy sharp for Next.js Image optimization (required in standalone mode)
 COPY --from=builder --chown=nodejs:nodejs /app/node_modules/sharp ./node_modules/sharp
 # Copy pg driver (used by @prisma/adapter-pg for database connections)

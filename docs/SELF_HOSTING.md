@@ -165,7 +165,7 @@ It runs in the `migrate` image (the one with the Prisma CLI and `tsx`; the slim 
 
 **Sign in once first, then run the seed** — it then just promotes your existing account. Pre-creating the account also works with OIDC (it links to an existing user by email), but **not** with Google: a pre-created row makes Google sign-in fail with `OAuthAccountNotLinked`.
 
-From a source checkout against a local database, the equivalent is `DATABASE_URL=... ADMIN_EMAIL=... npx prisma db seed` (Prisma 7 does not load `.env` for you). `SEED_DEMO_DATA=1` additionally inserts sample forecasts, bots and notifications — for a local dev database only, never a real install (it loads the bot registry, so it also needs the app env, e.g. `SKIP_ENV_VALIDATION=1`).
+From a source checkout against a local database, the equivalent is `DATABASE_URL=... ADMIN_EMAIL=... npx prisma db seed` (Prisma 7 does not load `.env` for you). `SEED_DEMO_DATA=1` additionally inserts sample forecasts, bots and notifications — for a local dev database only, never a real install, and only from a source checkout: the `migrate` image has no `src/` (it loads the bot registry, so it also needs the app env, e.g. `SKIP_ENV_VALIDATION=1`).
 
 ---
 
