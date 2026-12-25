@@ -21,9 +21,10 @@
   {
     "stage": "ai_estimate",
     "file": "lib/services/ai-estimate.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
@@ -97,10 +98,11 @@
   {
     "stage": "guess_chances",
     "file": "lib/llm/expressPrediction.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: guessChancesSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {

@@ -165,7 +165,7 @@ export interface StageEntry {
  * translations when its thinking is capped; `translation_grounded` takes p50 13 s / p90 22 s of
  * its 20 s; `claim_compound` misses more real compounds; `backfill_rules` adds conditions the
  * claim does not have; `topic_suggest` takes 50-55 s of its 60 s. No eval on it yet:
- * `guess_chances`, `ai_estimate`, `search_query`.
+ * `search_query`.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
 
@@ -180,7 +180,13 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: check-express-polarity, -event-deadline, -brand-names and check-start-date' },
   },
   express_topic: { params: { temperature: 0 } },
-  guess_chances: { params: { temperature: 0 } },
+  guess_chances: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'Moved for speed and the retirement date, not accuracy (daatan#1763, 2026-12-25, approved by Mark). On 55 resolved forecasts Brier 0.269 and 0.258 in two runs, against 0.265 and 0.262 on 2.5-flash; always saying 50% gives 0.25. Single numbers move by 15-17 points on average. No answer on 7 of 138 against 23-26; p50 5.1-5.3 to 2.5 s, p90 9.5-11.9 to 4.5-4.8 s. The cases had article titles without snippets.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: 55 resolved forecasts, see the note' },
+  },
   moderation: {
     primary: NEXT_GEMINI,
     params: { temperature: 0 },
@@ -241,7 +247,13 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/eval-context-summary.ts',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 72 cases, see the note' },
   },
-  ai_estimate: { params: { temperature: 0 } },
+  ai_estimate: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'Moved with guess_chances, for the same reasons. On 73 resolved forecasts Brier 0.360 against 0.343 on 2.5-flash (95% interval of the difference -0.03 to +0.06). p50 10 to 3.7 s, p90 19-20 to 5.8 s.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: 73 resolved forecasts, see the note' },
+  },
   temporal_classifier: {
     primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 512 },
