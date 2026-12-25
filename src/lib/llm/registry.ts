@@ -159,13 +159,22 @@ export interface StageEntry {
  * The replacement for `gemini-2.5-flash` and `gemini-2.5-pro`, which Vertex serves until
  * 2027-03-31 (daatan#1763). Stages move one by one, each after its eval passed on this model
  * (from 2026-12-22); the chain default moves last. `gemini-3.5-flash-lite` failed the moderation
- * and rules-direction evals. Measured and not moved (2026-12-24, daatan#1763): `express_topic`
- * writes the query in the article's language more often, which changes the articles found;
- * `translation_check` runs past its 15 s on 2-3% of calls (2.5-flash: none) and flags sound
- * translations when its thinking is capped; `translation_grounded` takes p50 13 s / p90 22 s of
- * its 20 s; `claim_compound` misses more real compounds; `backfill_rules` adds conditions the
- * claim does not have; `topic_suggest` takes 50-55 s of its 60 s. `search_query`
- * moved to `gemini-3.5-flash-lite` instead: see its note.
+ * and rules-direction evals.
+ * `express_topic` and `search_query` moved to `gemini-3.5-flash-lite` instead: see their notes.
+ *
+ * Still on 2.5-flash: neither model passed (3.8-flash 2026-12-24, 3.5-flash-lite 2026-12-25).
+ * - `translation_check`: 3.8-flash runs past its 15 s on 2-3% of calls (2.5-flash: none) and flags
+ *   sound translations when its thinking is capped. Flash-Lite takes 1 s and misses no planted
+ *   error, but flags sound translations (4 of 45 where 2.5-flash flags 1, a real error).
+ * - `translation_grounded`: 3.8-flash takes p50 13 s / p90 22 s of its 20 s. Flash-Lite leaves the
+ *   wrong party name in 5 of 20 retries, 2.5-flash in none (1 failed).
+ * - `claim_compound`: 3.8-flash misses more real compounds, Flash-Lite calls ordinary claims
+ *   compound (10 of 168 that neither other model does, in two runs).
+ * - `backfill_rules`: Flash-Lite changes the claim's meaning in 20 of 40, 2.5-flash in 11. Reading
+ *   3.8-flash's rules on 2026-12-24 found added conditions; the model that graded these counts puts
+ *   it at 11 too, but it is 3.8-flash itself.
+ * - `topic_suggest`: 3.8-flash takes 50-55 s of its 60 s. Flash-Lite takes 2-4 s and finds 0-2
+ *   questions in a week where 2.5-flash finds 5.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
 
@@ -179,7 +188,13 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/eval-express-grounded.ts, scripts/check-express-polarity.ts',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: check-express-polarity, -event-deadline, -brand-names and check-start-date' },
   },
-  express_topic: { params: { temperature: 0 } },
+  express_topic: {
+    primary: { provider: 'google', model: 'gemini-3.5-flash-lite' },
+    params: { temperature: 0 },
+    note:
+      "On 53 pasted articles (daatan#1763, 2026-12-25), each query run on news-indexer's own search and the top 15 articles graded blind by a model: 5.6 on the same story, against 4.9 and 4.6 in two runs on 2.5-flash. It writes the query in the article's language more often (17 of 55, against 7-8), and on the 28 non-Latin articles that costs nothing: 5.4 against 4.8-5.0. p50 0.7 s / p90 1.0 s, against 1.5 / 2.7 s.",
+    evalResult: { model: 'gemini-3.5-flash-lite', ref: 'daatan#1763, 2026-12-25: 53 articles, see the note' },
+  },
   guess_chances: {
     primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 512 },
