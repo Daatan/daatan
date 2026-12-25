@@ -152,7 +152,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { route: '/leaderboard', lastModified: new Date(),           frequency: 'daily'   as const, priority: 0.8, localized: false },
     { route: '/leaderboard/sources', lastModified: new Date(),   frequency: 'daily'   as const, priority: 0.7, localized: false },
     { route: '/activity', lastModified: new Date(),              frequency: 'daily'   as const, priority: 0.8, localized: false },
-    { route: '/tags',     lastModified: new Date(),              frequency: 'daily'   as const, priority: 0.6, localized: false },
+    { route: '/tags',     lastModified: new Date(),              frequency: 'daily'   as const, priority: 0.6, localized: true  },
     // "Who foresaw X?" hub (daatan#2217); its event pages are noindex and stay out of the sitemap.
     { route: '/who-foresaw', lastModified: new Date(),           frequency: 'weekly'  as const, priority: 0.6, localized: false },
     // Legal pages render English under /he and /ru and canonical to the EN page until they are
@@ -203,6 +203,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       changeFrequency: 'monthly' as const,
       priority: 0.6,
       alternates: { languages: localizedAlternates('/methodology') },
+    },
+    {
+      url: `${BASE_URL}/${locale}/tags`,
+      lastModified: new Date(),
+      changeFrequency: 'daily' as const,
+      priority: 0.5,
+      alternates: { languages: localizedAlternates('/tags') },
     },
     ...RETRO_PATHS.map((path) => ({
       url: `${BASE_URL}/${locale}${path}`,
@@ -278,13 +285,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     priority: 0.5,
   }))
 
-  // 6. Tag routes (no locale variants — English-only launch, matching profile routes)
-  const tagRoutes: MetadataRoute.Sitemap = tags.filter(isSitemapTag).map((t) => ({
-    url: `${BASE_URL}/tags/${t.slug}`,
-    lastModified: t.predictions[0]?.updatedAt ?? new Date(),
-    changeFrequency: 'daily' as const,
-    priority: 0.5,
-  }))
+  // 6. Tag routes, English plus he/ru (daatan#2213). Every locale lists the same forecasts, so
+  // one indexability threshold covers them all.
+  const tagRoutes: MetadataRoute.Sitemap = tags.filter(isSitemapTag).flatMap((t) =>
+    ['', ...SITEMAP_LOCALES.map((locale) => `/${locale}`)].map((prefix) => ({
+      url: `${BASE_URL}${prefix}/tags/${t.slug}`,
+      lastModified: t.predictions[0]?.updatedAt ?? new Date(),
+      changeFrequency: 'daily' as const,
+      priority: 0.5,
+      alternates: { languages: localizedAlternates(`/tags/${t.slug}`) },
+    })),
+  )
 
   // 7. Source pages on the public board, the only ones indexed (daatan#2337). Same URL as their
   // canonical and the board's links; no locale variants (one route, language by cookie).

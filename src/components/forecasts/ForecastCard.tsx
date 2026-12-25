@@ -35,7 +35,7 @@ import {
   PenLine,
 } from 'lucide-react'
 import { UserLink } from '@/components/UserLink'
-import { forecastHref } from '@/lib/forecast-href'
+import { forecastHref, localeHref } from '@/lib/forecast-href'
 import Speedometer from './Speedometer'
 import { useTopicLabel } from '@/components/feed/useTopicLabel'
 
@@ -505,7 +505,7 @@ export default function ForecastCard({
                 {prediction.tags.slice(0, 2).map((tag) => (
                   <Link
                     key={tag.name}
-                    href={tag.slug ? `/tags/${tag.slug}` : `/?tags=${encodeURIComponent(tag.name)}`}
+                    href={tag.slug ? localeHref(`/tags/${tag.slug}`, locale) : `/?tags=${encodeURIComponent(tag.name)}`}
                     prefetch={false}
                     title={t('filterByTagTooltip', { tag: topicLabel(tag.name) })}
                     className="relative z-2 px-2 py-0.5 bg-cobalt/10 text-cobalt-light hover:bg-cobalt/20 text-[10px] sm:text-xs lg:text-sm font-medium rounded-full border border-cobalt/20 transition-colors"

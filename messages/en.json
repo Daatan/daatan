@@ -790,7 +790,23 @@
     "subtitle": "Every topic with open forecasts. Pick one to see its forecasts.",
     "count": "{count, plural, one {# forecast} other {# forecasts}}",
     "empty": "No topics have open forecasts right now.",
-    "browseForecasts": "Browse all forecasts"
+    "browseForecasts": "Browse all forecasts",
+    "metaTitle": "Topics — Browse Forecasts by Tag",
+    "metaDescription": "Every topic with open forecasts on DAATAN — geopolitics, economics, technology and more. Pick a topic to see its community forecasts."
+  },
+  "tagPage": {
+    "title": "{name} forecasts",
+    "titlePage": "{name} forecasts — Page {page}",
+    "description": "{count, plural, =0 {Forecasts tagged \"{name}\" on Daatan.} one {Browse # community forecast tagged \"{name}\" on Daatan.} other {Browse # community forecasts tagged \"{name}\" on Daatan.}}",
+    "activeCount": "{count, plural, one {# active forecast} other {# active forecasts}}",
+    "emptyTitle": "No active forecasts are tagged \"{name}\" yet",
+    "emptyDescription": "Check back soon, or browse all open forecasts.",
+    "browse": "Browse forecasts",
+    "previous": "Previous",
+    "next": "Next",
+    "pageStatus": "Page {page} of {total}",
+    "home": "Home",
+    "forecasts": "Forecasts"
   },
   "expressForecast": {
     "inputLabel": "Create a forecast",

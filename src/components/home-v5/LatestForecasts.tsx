@@ -3,6 +3,7 @@ import { getTranslations } from 'next-intl/server'
 import { getRecentForecastLinks, getVisibleTagLinks, type ForecastLink, type TagLink } from '@/lib/services/crawl-links'
 import { createLogger } from '@/lib/logger'
 import { getTopicLabel } from '@/lib/topic-label'
+import { localeHref } from '@/lib/forecast-href'
 import { CONTAINER } from './ui'
 import type { HomeLinks } from './links'
 
@@ -66,7 +67,7 @@ export default async function LatestForecasts({
             <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
               {tags.map((tag) => (
                 <li key={tag.slug}>
-                  <Link href={`/tags/${tag.slug}`} className="block rounded-full border border-[#2c4f7c] px-3 py-[3px] text-sm leading-[1.4] text-(--hv5-accent-2) no-underline hover:bg-white/5">
+                  <Link href={localeHref(`/tags/${tag.slug}`, locale)} className="block rounded-full border border-[#2c4f7c] px-3 py-[3px] text-sm leading-[1.4] text-(--hv5-accent-2) no-underline hover:bg-white/5">
                     {topicLabel(tag.name)}
                   </Link>
                 </li>
@@ -76,7 +77,7 @@ export default async function LatestForecasts({
         )}
         <div className="mt-6 flex flex-wrap gap-x-7 gap-y-3 md:mt-8">
           <Link href={links.forecasts} className={TEXT_LINK}>{t('allForecasts')}</Link>
-          <Link href="/tags" className={TEXT_LINK}>{t('allTopics')}</Link>
+          <Link href={localeHref('/tags', locale)} className={TEXT_LINK}>{t('allTopics')}</Link>
         </div>
       </div>
     </section>

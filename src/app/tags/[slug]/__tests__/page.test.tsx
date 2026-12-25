@@ -18,10 +18,20 @@ vi.mock('@/lib/services/forecast', () => ({
   enrichPredictions: mockEnrichPredictions,
 }))
 vi.mock('next/navigation', () => ({ notFound: mockNotFound }))
-vi.mock('./TagFeed', () => ({ default: () => null }))
+vi.mock('next-intl/server', async () => {
+  const { createTranslator } = await import('next-intl')
+  const messages = { en: (await import('@/../messages/en.json')).default, he: (await import('@/../messages/he.json')).default }
+  return {
+    getLocale: async () => 'en',
+    getTranslations: async ({ locale, namespace }: { locale: 'en' | 'he'; namespace: string }) =>
+      createTranslator({ locale, messages: messages[locale], namespace: namespace as never }),
+  }
+})
+vi.mock('../TagFeed', () => ({ default: () => null }))
 vi.mock('@/components/JsonLd', () => ({ JsonLd: () => null }))
 
 import TagPage, { generateMetadata } from '../page'
+import { generateMetadata as localeMetadata } from '../../../[locale]/tags/[slug]/page'
 
 describe('tags/[slug] page', () => {
   beforeEach(() => {
@@ -77,7 +87,30 @@ describe('tags/[slug] page', () => {
     const metadata = await generateMetadata({ params, searchParams })
 
     expect(metadata.robots).toBeUndefined()
-    expect(metadata.alternates).toEqual({ canonical: 'https://daatan.com/tags/chess' })
+    expect(metadata.alternates?.canonical).toBe('https://daatan.com/tags/chess')
+    expect(metadata.alternates?.languages).toMatchObject({ he: 'https://daatan.com/he/tags/chess' })
+    expect(metadata.description).toBe('Browse 3 community forecasts tagged "Chess" on Daatan.')
+  })
+
+  it('localizes a locale tag page and self-canonicals it, page included (daatan#2213)', async () => {
+    mockGetTagBySlug.mockResolvedValue({ id: 't1', name: 'Politics', slug: 'politics', count: 30 })
+    mockGetVisibleCount.mockResolvedValue(30)
+
+    const metadata = await localeMetadata({
+      params: Promise.resolve({ locale: 'he', slug: 'politics' }),
+      searchParams: Promise.resolve({ page: '2' }),
+    })
+
+    expect(metadata.title).toBe('תחזיות: פוליטיקה — עמוד 2')
+    expect(metadata.alternates).toEqual({
+      canonical: 'https://daatan.com/he/tags/politics?page=2',
+      languages: {
+        'x-default': 'https://daatan.com/tags/politics?page=2',
+        en: 'https://daatan.com/tags/politics?page=2',
+        he: 'https://daatan.com/he/tags/politics?page=2',
+        ru: 'https://daatan.com/ru/tags/politics?page=2',
+      },
+    })
   })
 
   it('generateMetadata self-canonicals ?page=N (daatan#2449)', async () => {
@@ -86,7 +119,7 @@ describe('tags/[slug] page', () => {
 
     const metadata = await generateMetadata({ params, searchParams: Promise.resolve({ page: '2' }) })
 
-    expect(metadata.alternates).toEqual({ canonical: 'https://daatan.com/tags/chess?page=2' })
+    expect(metadata.alternates?.canonical).toBe('https://daatan.com/tags/chess?page=2')
     expect(metadata.openGraph).toMatchObject({ url: 'https://daatan.com/tags/chess?page=2' })
     expect(metadata.title).toBe('Chess forecasts — Page 2')
   })
@@ -97,7 +130,7 @@ describe('tags/[slug] page', () => {
 
     const metadata = await generateMetadata({ params, searchParams: Promise.resolve({ page }) })
 
-    expect(metadata.alternates).toEqual({ canonical: 'https://daatan.com/tags/chess' })
+    expect(metadata.alternates?.canonical).toBe('https://daatan.com/tags/chess')
     expect(metadata.title).toBe('Chess forecasts')
   })
 

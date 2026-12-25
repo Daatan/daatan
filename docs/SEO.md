@@ -173,6 +173,10 @@ It returns an empty sitemap unless `APP_ENV=production`, so staging is never sub
 - Tags with at least **3** public **ACTIVE** forecasts (`/tags/[slug]`), daily. The filter is
   `VISIBLE_TAG_PREDICTION_WHERE` plus `MIN_INDEXABLE_TAG_FORECASTS` in
   `src/lib/services/tag.ts` (daatan#2028, daatan#2379).
+  - Each has `/he|ru/tags/[slug]` variants with hreflang, listed under the same threshold, as is
+    `/he|ru/tags` (daatan#2213). The pages are `src/app/[locale]/tags`; their chrome and standard
+    topic names are translated, any other tag name shows as stored. `/eo/tags` exists and is
+    `noindex` like every `/eo` page.
   - The tag page uses the same threshold: below 3 it sets `noindex`.
     - It keeps `follow` while the page lists any forecast.
     - With none it sets `nofollow`.
@@ -252,7 +256,8 @@ through the sitemap. `src/lib/services/crawl-links.ts` (every reader wrapped in
 
 - `RelatedForecasts` — on a forecast page, other public forecasts sharing a tag
 - `LatestForecasts` — recent forecasts and top topics on home-v5
-- `/tags` — the tag index page (also in the sitemap)
+- `/tags` and `/he|ru|eo/tags` — the tag index pages (also in the sitemap, except `eo`). Tag links
+  on cards, the forecast page and home-v5 keep the reader's locale (`localeHref`)
 - `PaginationLinks` — prev/next links on paginated lists (renders nothing for one page)
 
 Each `?page=N` (N ≥ 2) of `/forecasts` and `/tags/<slug>` is its own page with a self-canonical

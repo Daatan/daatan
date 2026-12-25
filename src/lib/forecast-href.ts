@@ -10,6 +10,10 @@ import { locales } from '@/i18n/config'
  * untranslated (noindex) page.
  */
 export function forecastHref(slugOrId: string, locale: string): string {
-  const path = `/forecasts/${slugOrId}`
+  return localeHref(`/forecasts/${slugOrId}`, locale)
+}
+
+/** `path` under the reader's locale prefix, for routes that have a `/[locale]` twin. */
+export function localeHref(path: string, locale: string): string {
   return locale !== 'en' && (locales as readonly string[]).includes(locale) ? `/${locale}${path}` : path
 }
