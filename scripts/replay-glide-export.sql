@@ -30,6 +30,7 @@ SELECT json_build_object(
   'at', coalesce(g.glide->>'at', to_char(g."createdAt", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')),
   'direction', coalesce(g.glide->>'direction', p.claim_direction::text),
   'claimDeadline', to_char(p.claim_deadline, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
+  'claimStart', g.glide->>'claimStart',
   'resolveByDatetime', to_char(p."resolveByDatetime", 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'),
   'tauLeadDays', p.tau_lead_days,
   'pool', (g.glide->>'pool')::numeric,

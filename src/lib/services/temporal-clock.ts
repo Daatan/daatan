@@ -179,6 +179,7 @@ interface RequoteCandidate {
   aiCiLow: number | null
   aiCiHigh: number | null
   claimDeadline: Date | null
+  claimStart: Date | null
   claimDirection: ClaimDirection | null
   claimArchetype: ClaimArchetype | null
   tauLeadDays: number | null
@@ -299,6 +300,7 @@ async function quoteCandidate(
     evidenceAgeDays: pool.meanEvidenceAgeDays,
     now,
     claimDeadline: c.claimDeadline!,
+    claimStart: c.claimStart,
     resolveByDatetime: c.resolveByDatetime,
     tauLeadDays: c.tauLeadDays ?? 0,
     direction,
@@ -736,6 +738,7 @@ export async function runRequote(opts: RunRequoteOptions): Promise<RequoteSummar
       aiCiLow: true,
       aiCiHigh: true,
       claimDeadline: true,
+      claimStart: true,
       claimDirection: true,
       claimArchetype: true,
       tauLeadDays: true,

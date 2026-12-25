@@ -70,6 +70,24 @@ describe('classifyClaim', () => {
     expect(result?.claimDeadline).toBeNull()
   })
 
+  it.each([
+    ['2026-12-01', '2026-12-01T00:00:00.000Z'],
+    [null, null],
+    ['next month', null],
+    // Not before the deadline (2026-12-31): a misreading, not a window.
+    ['2027-01-01', null],
+  ])('claim_start %s is stored as %s', async (claim_start, expected) => {
+    generateContent.mockResolvedValue({ text: JSON.stringify({ ...validRaw, claim_start }) } as never)
+    const result = await classifyClaim({ claimText: 'X', resolveByDatetime: new Date('2027-01-01') })
+    expect(result?.claimStart?.toISOString() ?? null).toBe(expected)
+  })
+
+  it('reads an answer without claim_start as no stated beginning', async () => {
+    generateContent.mockResolvedValue({ text: JSON.stringify(validRaw) } as never)
+    const result = await classifyClaim({ claimText: 'X', resolveByDatetime: new Date('2027-01-01') })
+    expect(result?.claimStart).toBeNull()
+  })
+
   it('rejects a date more than 30 years out', async () => {
     generateContent.mockResolvedValue({
       text: JSON.stringify({ ...validRaw, claim_deadline: '2099-01-01' }),

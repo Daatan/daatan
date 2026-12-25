@@ -35,11 +35,14 @@ Rules:
    Only nonzero when the claim's mechanism legally/physically requires it.
 6. confidence: 0-1, your confidence in the four fields ABOVE taken together.
 7. notes: one short sentence for a human auditor (why this archetype/direction).
+8. claim_start: the first day of the time period the CLAIM TEXT ITSELF states, as
+   an ISO date (YYYY-MM-DD). If the text states only an end date, or no time
+   period, null.
 
 Output JSON schema:
 {"claim_deadline": "YYYY-MM-DD" | null, "direction": "arrival"|"survival"|"none",
  "archetype": "diffuse"|"scheduled"|"threshold"|"none", "tau_lead_days": number,
- "confidence": number, "notes": string}
+ "confidence": number, "notes": string, "claim_start": "YYYY-MM-DD" | null}
 
 Platform resolution date: {{resolveByDatetime}}
 Today: {{currentDate}}

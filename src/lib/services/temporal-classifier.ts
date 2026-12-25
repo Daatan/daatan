@@ -10,7 +10,7 @@ import { forStage } from '@/lib/llm/stageModels'
 const log = createLogger('temporal-classifier')
 
 /** Bump whenever the prompt text materially changes, in the same change. */
-export const CLASSIFIER_VERSION = 'v4'
+export const CLASSIFIER_VERSION = 'v5'
 
 const CLASSIFY_TIMEOUT_MS = 15_000
 
@@ -43,6 +43,11 @@ export const temporalClassifierSchema: Schema = {
       type: SchemaType.STRING,
       description: 'One sentence for a human auditor',
     },
+    claim_start: {
+      type: SchemaType.STRING,
+      description: 'First day (YYYY-MM-DD) of the time period the claim text states, or null if it states none',
+      nullable: true,
+    },
   },
   required: ['direction', 'archetype', 'tau_lead_days', 'confidence', 'notes'],
 }
@@ -54,6 +59,7 @@ const rawClassificationSchema = z.object({
   tau_lead_days: z.number().int().nonnegative(),
   confidence: z.number().min(0).max(1),
   notes: z.string(),
+  claim_start: z.string().nullable().optional(),
 })
 
 export interface TemporalClassification {
@@ -61,6 +67,8 @@ export interface TemporalClassification {
   archetype: 'diffuse' | 'scheduled' | 'threshold' | 'none'
   /** Normalized to 23:59:59.999 UTC of the extracted day, or null. */
   claimDeadline: Date | null
+  /** Normalized to 00:00 UTC of the extracted day; null when the text states no beginning. */
+  claimStart: Date | null
   tauLeadDays: number
   confidence: number
   notes: string
@@ -90,6 +98,15 @@ function normalizeDeadline(raw: string | null | undefined): Date | null {
   const yearsOut = (date.getTime() - Date.now()) / (365 * 24 * 3600_000)
   if (yearsOut > 30 || yearsOut < -30) return null
   return date
+}
+
+/** 00:00 UTC of the extracted day. A start that is not before the deadline is a misreading. */
+function normalizeStart(raw: string | null | undefined, deadline: Date | null): Date | null {
+  const endOfDay = normalizeDeadline(raw)
+  if (!endOfDay) return null
+  const start = new Date(endOfDay)
+  start.setUTCHours(0, 0, 0, 0)
+  return deadline && start.getTime() >= deadline.getTime() ? null : start
 }
 
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
@@ -124,10 +141,12 @@ export async function classifyClaim(input: {
 
     const raw = rawClassificationSchema.parse(JSON.parse(response.text))
 
+    const claimDeadline = normalizeDeadline(raw.claim_deadline)
     return {
       direction: raw.direction,
       archetype: raw.archetype,
-      claimDeadline: normalizeDeadline(raw.claim_deadline),
+      claimDeadline,
+      claimStart: normalizeStart(raw.claim_start, claimDeadline),
       tauLeadDays: raw.tau_lead_days,
       confidence: raw.confidence,
       notes: raw.notes,
@@ -174,6 +193,7 @@ export async function classifyAndStoreTemporal(
     where: { id: input.id },
     data: {
       claimDeadline: result.claimDeadline,
+      claimStart: result.claimStart,
       claimDirection: DIRECTION_MAP[result.direction],
       claimArchetype: ARCHETYPE_MAP[result.archetype],
       tauLeadDays: result.tauLeadDays,
@@ -183,6 +203,7 @@ export async function classifyAndStoreTemporal(
         direction: result.direction,
         archetype: result.archetype,
         claimDeadline: result.claimDeadline?.toISOString() ?? null,
+        claimStart: result.claimStart?.toISOString() ?? null,
         tauLeadDays: result.tauLeadDays,
         confidence: result.confidence,
         notes: result.notes,

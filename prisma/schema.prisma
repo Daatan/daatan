@@ -460,6 +460,7 @@ model Prediction {
   // previous direction/deadline/archetype stay in place (and keep gliding) until
   // the reclassification lands.
   claimDeadline     DateTime?       @map("claim_deadline") // parsed from claim TEXT, not resolveByDatetime — they diverge
+  claimStart        DateTime?       @map("claim_start") // first day of the period the claim text states ("in January 2027"); null = none stated
   claimDirection    ClaimDirection? @map("claim_direction")
   claimArchetype    ClaimArchetype? @map("claim_archetype")
   tauLeadDays       Int?            @map("tau_lead_days")

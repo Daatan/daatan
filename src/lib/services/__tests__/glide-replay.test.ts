@@ -21,6 +21,7 @@ const expected = glideFromEvidenceAge({
   evidenceAgeDays: 10,
   now: new Date('2026-12-01T00:00:00.000Z'),
   claimDeadline: new Date('2026-12-31T00:00:00.000Z'),
+  claimStart: null,
   resolveByDatetime: new Date('2026-12-31T00:00:00.000Z'),
   tauLeadDays: 0,
   direction: 'ARRIVAL',
@@ -44,6 +45,11 @@ describe('replayRow', () => {
     // The row was written when the deadline was a month earlier.
     const r = replayRow(row({ published: 5, storedTEff: '2026-12-01T00:00:00.000Z' }))
     expect(r.verdict).toBe('forecast-edited')
+  })
+
+  it('prices a row with the window start stored in it', () => {
+    const r = replayRow(row({ claimStart: '2026-12-10T00:00:00.000Z', published: 60 }))
+    expect(r).toMatchObject({ recomputed: 60, c: 1, verdict: 'same' })
   })
 
   it('only prices a row that has no stored number', () => {

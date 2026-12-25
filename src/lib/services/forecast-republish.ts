@@ -66,6 +66,7 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
       claimText: true,
       claimDirection: true,
       claimDeadline: true,
+      claimStart: true,
       createdAt: true,
       claimArchetype: true,
       confidence: true,

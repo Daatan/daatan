@@ -442,6 +442,7 @@ async function readGlideTarget(predictionId: string) {
       claimArchetype: true,
       claimDirection: true,
       claimDeadline: true,
+      claimStart: true,
       tauLeadDays: true,
       resolveByDatetime: true,
       confidence: true,

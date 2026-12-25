@@ -19,6 +19,8 @@ export interface ReplayRow {
   at: string
   direction: GlideDirection
   claimDeadline: string
+  /** The window start stored with the row; absent when it was computed without one. */
+  claimStart?: string | null
   resolveByDatetime: string
   tauLeadDays?: number | null
   /** The raw pool estimate, 0-100. */
@@ -104,6 +106,7 @@ export function replayRow(row: ReplayRow, opts: ReplayOptions = {}): ReplayResul
     {
       claimDirection: row.direction,
       claimDeadline: new Date(row.claimDeadline),
+      claimStart: row.claimStart ? new Date(row.claimStart) : null,
       resolveByDatetime: new Date(row.resolveByDatetime),
       tauLeadDays: row.tauLeadDays ?? null,
       confidence: row.standing ?? null,

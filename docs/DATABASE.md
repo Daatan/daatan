@@ -161,6 +161,8 @@ The central table (`Prediction`). Field groups:
 - **Temporal-model metadata** (glide; retro `TEMPORAL_MODEL_PLAN.md`):
   `claimDeadline` (parsed from claim *text* — deliberately distinct from
   `resolveByDatetime`; the two diverging triggers the divergence rule),
+  `claimStart` (first day of the period the text states, 00:00 UTC; NULL when it states
+  only an end date, and on every row classified before v5, daatan#2695),
   `claimDirection` (ARRIVAL/SURVIVAL/NONE), `claimArchetype` (only DIFFUSE is
   priced), `tauLeadDays`, `classifierVersion/At/Output`. NULL
   `classifierVersion` = queued for the requote cron's self-heal pass (ACTIVE

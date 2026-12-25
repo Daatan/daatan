@@ -1137,7 +1137,7 @@
           ],
           "generationConfig": {
             "responseMimeType": "application/json",
-            "responseSchema": "sha256:06c11f32204a9ae1",
+            "responseSchema": "sha256:9a62c3e27defb21d",
             "temperature": 0,
             "thinkingConfig": {
               "thinkingBudget": 512
