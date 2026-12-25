@@ -30,6 +30,7 @@
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
+import { stageGeneration, type StageGeneration } from './lib/stage-generation'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -163,26 +164,25 @@ function selectPool(rows: FixtureRow[], limit = 12): FixtureRow[] {
 async function main() {
     const { PROMPTS, fillPrompt } = await import('../src/lib/llm/bedrock-prompts')
     const { researchSchema, queryGenerationSchema } = await import('../src/lib/llm/schemas')
-    const { stageModel } = await import('../src/lib/llm/stageModels')
     const { deadlineStatus, formatPoolContext, guardVerdict } = await import('../src/lib/services/resolutionResearch')
 
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID
     if (!project) throw new Error('Set GOOGLE_VERTEX_PROJECT_ID')
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
 
-    async function call(model: string, text: string, schema: unknown, temperature = 0, attempt = 0): Promise<Record<string, unknown>> {
+    async function call({ model, config }: StageGeneration, text: string, schema: unknown, attempt = 0): Promise<Record<string, unknown>> {
         const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
         const res = await fetch(url, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text }] }],
-                generationConfig: { temperature, responseMimeType: 'application/json', responseSchema: schema },
+                generationConfig: { ...config, responseMimeType: 'application/json', responseSchema: schema },
             }),
         })
         if ((res.status === 429 || res.status >= 500) && attempt < 4) {
             await new Promise((r) => setTimeout(r, 2000 * 2 ** attempt))
-            return call(model, text, schema, temperature, attempt + 1)
+            return call({ model, config }, text, schema, attempt + 1)
         }
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`)
         const body = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
@@ -209,8 +209,8 @@ async function main() {
             return { ...full, properties, required: (full.required ?? []).filter((k) => k !== 'conditions') }
         })()
         : full
-    const model = process.env.RESEARCH_MODEL || stageModel('research_verdict')
-    console.log(`resolution-research: ${model}, template ${templateFile ?? 'current'}, pool ${POOL}, schema ${SCHEMA}, guard ${GUARD ? 'on' : 'off'}, ${RUNS} runs per case\n`)
+    const verdict = await stageGeneration('research_verdict', process.env.RESEARCH_MODEL)
+    console.log(`resolution-research: ${verdict.model}, template ${templateFile ?? 'current'}, pool ${POOL}, schema ${SCHEMA}, guard ${GUARD ? 'on' : 'off'}, ${RUNS} runs per case\n`)
 
     const prompts = cases.map((c) => {
         const pool = selectPool(c.pool).map((r) => ({ ...r, claimsDetail: r.claims }))
@@ -235,7 +235,7 @@ async function main() {
     })
     if (process.env.DUMP === '1') console.log(`${prompts[0]}\n\n----\n`)
 
-    const runs = await Promise.all(prompts.map((p) => Promise.all(Array.from({ length: RUNS }, () => call(model, p, schema)))))
+    const runs = await Promise.all(prompts.map((p) => Promise.all(Array.from({ length: RUNS }, () => call(verdict, p, schema)))))
 
     let failed = 0
     cases.forEach((c, i) => {
@@ -260,13 +260,13 @@ async function main() {
     if (process.env.QUERIES !== '0') {
         const queryFile = process.env.QUERY_TEMPLATE_FILE
         const queryTemplate = queryFile ? readFileSync(queryFile, 'utf8') : PROMPTS['research-query-generation']
-        const queryModel = stageModel('research_queries')
+        const queries = await stageGeneration('research_queries')
         const queryCases = [
             { name: 'Texas', claim: fx.claimText, rules: fx.resolutionRules, created: fx.created, deadline: fx.deadline },
             { name: 'Georgia', claim: GA_CLAIM, rules: GA_RULES, ...GA_DATES },
         ]
-        console.log(`\nresearch-query-generation: ${queryModel}, template ${queryFile ?? 'current'}, ${RUNS} runs per case\n`)
-        const queryRuns = await Promise.all(queryCases.map((c) => Promise.all(Array.from({ length: RUNS }, () => call(queryModel, fillPrompt(queryTemplate, {
+        console.log(`\nresearch-query-generation: ${queries.model}, template ${queryFile ?? 'current'}, ${RUNS} runs per case\n`)
+        const queryRuns = await Promise.all(queryCases.map((c) => Promise.all(Array.from({ length: RUNS }, () => call(queries, fillPrompt(queryTemplate, {
             claimText: c.claim,
             resolutionRules: c.rules,
             forecastStartStr: c.created,
