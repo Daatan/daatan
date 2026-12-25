@@ -5,8 +5,8 @@
  *
  * Sends each case in src/lib/llm/__tests__/rulesDirection.cases.ts (taken from the
  * #1802 audit of live forecasts) to the model ensureRulesDirection() uses: Vertex
- * Gemini, `stageModel('rules_direction')` (LLM_STAGE_MODELS, else the registry),
- * with the same schema and temperature. For an `inverted` verdict it re-checks the
+ * Gemini, the `rules_direction` stage's model and parameters (registry.ts),
+ * with the same schema. For an `inverted` verdict it re-checks the
  * returned `fixedRules`, as the app does, and prints them.
  *
  * A case passes when every run's verdict matches `expected`, and every inverted case
@@ -21,6 +21,7 @@
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
+import { stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 
@@ -28,9 +29,8 @@ async function main() {
     const { getPromptTemplate, fillPrompt } = await import('../src/lib/llm/bedrock-prompts')
     const { RULES_DIRECTION_CASES } = await import('../src/lib/llm/__tests__/rulesDirection.cases')
     const { rulesDirectionSchema } = await import('../src/lib/llm/schemas')
-    const { stageModel } = await import('../src/lib/llm/stageModels')
 
-    const model = process.env.RULES_MODEL || stageModel('rules_direction')
+    const { model, config } = await stageGeneration('rules_direction', process.env.RULES_MODEL)
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
@@ -44,7 +44,7 @@ async function main() {
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text: fillPrompt(template, { claimText, resolutionRules }) }] }],
-                generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: rulesDirectionSchema },
+                generationConfig: { ...config, responseMimeType: 'application/json', responseSchema: rulesDirectionSchema },
             }),
         })
         if (res.status === 429 && attempt < 4) {

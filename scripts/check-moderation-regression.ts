@@ -4,9 +4,8 @@
  * Run with: npx tsx scripts/check-moderation-regression.ts
  *
  * Sends src/lib/services/__tests__/moderationRegression.cases.ts to the model the app
- * actually moderates with: Vertex Gemini, `stageModel('moderation')` (LLM_STAGE_MODELS,
- * else the registry), with the same response schema and temperature as
- * checkContent(). The first version sent the prompt to the Oracul /llm (Bedrock), a
+ * actually moderates with: Vertex Gemini, the `moderation` stage's model and parameters
+ * (registry.ts), with the same response schema as checkContent(). The first version sent the prompt to the Oracul /llm (Bedrock), a
  * fallback leg, so it passed 11/11 while Gemini kept blocking the very case the
  * rewrite was for (#1818). Override the model with MODERATION_MODEL to compare.
  *
@@ -17,6 +16,7 @@
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
+import { stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 
@@ -24,9 +24,8 @@ async function main() {
     const { PROMPTS, fillPrompt } = await import('../src/lib/llm/bedrock-prompts')
     const { MODERATION_CASES } = await import('../src/lib/services/__tests__/moderationRegression.cases')
     const { moderationSchema } = await import('../src/lib/services/moderation')
-    const { stageModel } = await import('../src/lib/llm/stageModels')
 
-    const model = process.env.MODERATION_MODEL || stageModel('moderation')
+    const { model, config } = await stageGeneration('moderation', process.env.MODERATION_MODEL)
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
@@ -38,7 +37,7 @@ async function main() {
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({
                 contents: [{ role: 'user', parts: [{ text: prompt }] }],
-                generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: moderationSchema },
+                generationConfig: { ...config, responseMimeType: 'application/json', responseSchema: moderationSchema },
             }),
         })
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`)
