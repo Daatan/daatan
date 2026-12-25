@@ -47,8 +47,8 @@ and the claim, or the skip reason.
   the Python run exactly (1,085 reports → 356 clusters, 113 multi-source).
 - **Filters.** At least `minSources` outlets (default 2); clusters whose articles are mostly
   (≥ 50 %) already behind a retro row are dropped; the largest `maxClusters` (default 40) go on.
-- **Judge.** The `retro-event-judge` prompt (stage `retro_event_judge`, temperature 0) reads up
-  to 20 reports and returns a kind (`event`, `routine`, `trend`, `not_yet`, `mixed`, `other`).
+- **Judge.** The `retro-event-judge` prompt (stage `retro_event_judge`, temperature 0;
+  its model and thinking cap are in `src/lib/llm/registry.ts`) reads up to 20 reports and returns a kind (`event`, `routine`, `trend`, `not_yet`, `mixed`, `other`).
   For an event it gives the day, the report that confirms it and a future-tense claim ending in
   a literal `{DEADLINE}` token, with its resolution rules. Anything but a dated single past event
   is skipped with a reason (`not_event:<kind>`).

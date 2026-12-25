@@ -165,7 +165,7 @@ export interface StageEntry {
  * translations when its thinking is capped; `translation_grounded` takes p50 13 s / p90 22 s of
  * its 20 s; `claim_compound` misses more real compounds; `backfill_rules` adds conditions the
  * claim does not have; `topic_suggest` takes 50-55 s of its 60 s. No eval on it yet:
- * `guess_chances`, `ai_estimate`, `search_query`, `retro_event_judge`, `retro_event_check`.
+ * `guess_chances`, `ai_estimate`, `search_query`.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
 
@@ -316,12 +316,18 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     note:
       'Runs beside claim_definedness, so creation waits for the slower of the two. The cap cuts the tail (208 production claims, 2026-12-23: p90 7.3 to 4.7 s, max 44 to 6 s) and leaves p50 at 2.2 s. 512 is no faster at p50 and changes more verdicts (daatan#1890).',
   },
-  retro_event_judge: { params: { temperature: 0 } },
+  retro_event_judge: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
+    note:
+      'Keeps fewer clusters than 2.5-flash did: 111 and 109 of 200 production clusters in two runs, against 141 and 142 (2026-12-25, daatan#1763). Most of the 33 it alone drops are what the prompt rules out: another strike on a city, talks still going on, talks that ended with nothing. p50 5.6 to 2.7 s, p90 9.5-10.8 to 3.6-4.3 s. Without the cap it keeps 89-91 and one or two calls in 200 pass 30 s.',
+  },
   retro_event_check: {
-    params: { temperature: 0 },
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
     timeoutMs: 25_000,
     note:
-      "The Google leg's own limit, below its 30 s default, so the fallback (which also stops at CHECK_TIMEOUT_MS, 35 s) keeps about twice the 5 s it took (daatan#2229).",
+      "The Google leg's own limit, below its 30 s default, so the fallback (which also stops at CHECK_TIMEOUT_MS, 35 s) keeps about twice the 5 s it took (daatan#2229). The thinking cap is what keeps 3.8-flash inside it: without one 8-13 of 94 calls passed 25 s, with it none, p50 3.7 s, p90 4.7 s (2.5-flash: 1-2 calls, p50 12.4 s). Verdicts on 47 production drafts: fewer false matches to an existing forecast (2-3 against 10); reports of the event planted in the evidence are caught as often, 27 of 47 (2026-12-25, daatan#1763).",
   },
   retro_event_truth: {
     primary: NEXT_GEMINI,
