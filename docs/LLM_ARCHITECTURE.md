@@ -78,7 +78,8 @@ Per-stage notes worth keeping in mind:
   by the Vertex and Gemini legs only; unset keeps the model's dynamic thinking. `search_query`
   sends 0: dynamic thinking spent ~630 tokens on a 3–8 word answer, and 7 of 26 prod calls hit
   the 5 s query timeout; in an A/B on 41 real claims, 0 took p50 3.07 → 0.65 s with the same
-  entities. `express_draft` sends 512 (#1890, measured on `gemini-2.5-flash`): default thinking spent
+  entities. It runs on `gemini-3.5-flash-lite` (#1763), because `gemini-3.8-flash` thinks even at 0
+  and ran past those 5 s on 6 of 216 claims. `express_draft` sends 512 (#1890, measured on `gemini-2.5-flash`): default thinking spent
   ~1,300 tokens and was the slowest creation stage (p90 16 s → 5 s on
   `scripts/bench-express-draft.ts`), and 0 copied non-English inputs verbatim instead of
   translating them. `grounded_date` sends 512 too: default thinking on `gemini-3.8-flash` ran

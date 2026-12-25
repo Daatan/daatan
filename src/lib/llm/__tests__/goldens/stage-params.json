@@ -215,7 +215,7 @@
   {
     "stage": "search_query",
     "file": "lib/llm/searchQuery.ts",
-    "model": null,
+    "model": "gemini-3.5-flash-lite",
     "params": {
       "temperature": 0,
       "thinkingBudget": 0
