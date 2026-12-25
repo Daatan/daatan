@@ -1,5 +1,4 @@
 import { prisma } from '@/lib/prisma'
-import { DAY_MS } from '@/lib/time'
 
 /**
  * Outcome-time cutoff (daatan#2144): a source reading may score as a prediction only if it
@@ -12,6 +11,8 @@ import { DAY_MS } from '@/lib/time'
  * there). The two share the test table in `__tests__/outcome-cutoff.test.ts` — change both.
  */
 
+// Not imported from '@/lib/time': elections' nightly mirror check loads this file on its own.
+const DAY_MS = 24 * 60 * 60 * 1000
 
 /**
  * How long after its 00:00 UTC a calendar date can still be "that day" somewhere: a date-only
