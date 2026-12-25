@@ -78,7 +78,7 @@
   {
     "stage": "express_topic",
     "file": "lib/llm/expressPrediction.ts",
-    "model": null,
+    "model": "gemini-3.5-flash-lite",
     "params": {
       "temperature": 0
     }
