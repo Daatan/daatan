@@ -1,11 +1,9 @@
 'use client'
 
-import { usePathname } from 'next/navigation'
-import { isBareChromePath } from '@/lib/bare-chrome'
+import { useIsBareChrome } from '@/lib/hooks/useIsBareChrome'
 
 export function MainContent({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname()
-  const isBare = isBareChromePath(pathname)
+  const isBare = useIsBareChrome()
   // overflow-x-clip (not -hidden) clips wide content without creating a scroll
   // container, so position:sticky descendants (e.g. the feed header) keep working.
   return (
