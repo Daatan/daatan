@@ -1264,11 +1264,12 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
   })
 
   describe('guess in flight (#2195)', () => {
-    // daatan#2405: the old claim's estimate used to land on the new draft (#1784 class).
-    it('survives a Regenerate: the new draft stays unpublishable until the guess lands, which is then dropped as being for the old claim', async () => {
+    // daatan#2427: Publish used to wait for a guess the new draft would discard. The
+    // claim is kept word for word here, so only the abort keeps the old estimate out.
+    it('is cancelled by a Regenerate: the new draft is publishable at once and no old estimate lands', async () => {
       const guess = pending()
-      fakeFetch({
-        [GENERATE]: [complete(draft), complete({ ...draft, claimText: 'Second draft' })],
+      const fetchSpy = fakeFetch({
+        [GENERATE]: [complete(draft), complete({ ...draft, detailsText: 'Second context' })],
         [GUESS]: [guess.reply],
       })
       renderWithIntl(<ExpressForecastClient userId="u" />)
@@ -1277,13 +1278,11 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
 
       await act(async () => { fireEvent.click(screen.getByText(ef.guessChances)) })
       await act(async () => { fireEvent.click(screen.getByTitle(ef.regenerate)) })
-      await screen.findByText('Second draft')
-      expect(publishButton()).toBeDisabled()
-      expect(screen.getByText(ef.waitForGuess)).toBeInTheDocument()
+      await screen.findByText('Second context')
+      expect((callsTo(fetchSpy, GUESS)[0][1] as RequestInit).signal?.aborted).toBe(true)
+      expect(publishButton()).not.toBeDisabled()
 
       await act(async () => { guess.resolve(json({ probability: 42, reasoning: 'Coin flip' })) })
-      await vi.waitFor(() => expect(publishButton()).not.toBeDisabled())
-      expect(screen.getByText('Second draft')).toBeInTheDocument()
       expect(screen.getByText(ef.guessChances)).toBeInTheDocument()
       expect(screen.queryByText('42%')).not.toBeInTheDocument()
     })

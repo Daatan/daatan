@@ -244,6 +244,24 @@ describe('expressFlowReducer', () => {
   })
 
   describe('#2166: claim definedness re-check', () => {
+    const rechecked = (claimText: string, resolutionRules = draft.resolutionRules) =>
+      ({ type: 'recheckFinished', claimText, resolutionRules, definedness: null }) as const
+
+    // daatan#2427: the verdict used to land on whatever draft was under review.
+    it('a re-check for a claim or rules the draft no longer has is dropped', () => {
+      const s = run(inReview({ ...draft, definedness: unclear }), { type: 'recheckStarted' })
+      for (const stale of [rechecked('Earlier claim'), rechecked(draft.claimText, 'Earlier rules')]) {
+        const done = run(s, stale)
+        expect(done.isRechecking).toBe(false)
+        expect(reviewDraft(done)?.definedness).toEqual(unclear)
+      }
+    })
+
+    it('Rewrite with AI gives a fresh re-check (#2427)', () => {
+      const s = run({ ...inReview(), definednessRechecked: true }, { type: 'rewriteRequested', claimText: 'x' })
+      expect(s.definednessRechecked).toBe(false)
+    })
+
     it('a picked reading uses up the re-check and drops the market suggestion', () => {
       const s = run({ ...inReview({ ...draft, definedness: unclear }), marketSuggestion: match }, { type: 'definednessOptionPicked' })
       expect(s).toMatchObject({ definednessRechecked: true, marketSuggestion: null })
@@ -291,10 +309,10 @@ describe('expressFlowReducer', () => {
     it('the re-check result lands on the draft under review and clears the flag', () => {
       const s = run(inReview({ ...draft, definedness: unclear }), { type: 'recheckStarted' })
       expect(s.isRechecking).toBe(true)
-      const done = run(s, { type: 'recheckFinished', definedness: null })
+      const done = run(s, rechecked(draft.claimText))
       expect(done.isRechecking).toBe(false)
       expect(reviewDraft(done)?.definedness).toBeNull()
-      expect(run(start(), { type: 'recheckStarted' }, { type: 'recheckFinished', definedness: null }).phase).toEqual({ kind: 'input' })
+      expect(run(start(), { type: 'recheckStarted' }, rechecked(draft.claimText)).phase).toEqual({ kind: 'input' })
     })
 
     // daatan#2405: Save used to restore the snapshot Edit took, putting the old verdict back.
@@ -307,7 +325,7 @@ describe('expressFlowReducer', () => {
       const s = run(saved,
         { type: 'editStarted' },
         { type: 'editChanged', patch: { detailsText: 'More context' } },
-        { type: 'recheckFinished', definedness: null },
+        rechecked('Clearer claim'),
         { type: 'editSaved' },
       )
       expect(reviewDraft(s)).toMatchObject({ claimText: 'Clearer claim', detailsText: 'More context', definedness: null })
@@ -413,20 +431,11 @@ describe('expressFlowReducer', () => {
       expect(publishBlock(done)).toBeNull()
     })
 
-    // daatan#2405: it used to fill the new draft with the old claim's estimate.
-    it('a guess still running across a Regenerate keeps the new draft unpublishable, then is dropped', () => {
-      const second = { ...draft, claimText: 'Second draft', probabilitySuggestion: null }
-      const s = run(inReview(), { type: 'guessStarted' }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: second, originalLang: null })
-      expect(publishBlock(s)).toBe('guessing')
-      const done = run(s, guessed(draft.claimText), { type: 'guessSettled' })
-      expect(reviewDraft(done)).toEqual(second)
-      expect(publishBlock(done)).toBeNull()
-    })
-
-    it('a guess for a claim that a Regenerate kept word for word still lands', () => {
-      const second = { ...draft, detailsText: 'Other context', probabilitySuggestion: null }
-      const s = run(inReview(), { type: 'guessStarted' }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: second, originalLang: null })
-      expect(reviewDraft(run(s, guessed()))?.probabilitySuggestion).toBe(42)
+    // daatan#2427: Publish used to wait for a guess the new draft would discard.
+    it('a new run stops waiting for the guess', () => {
+      const s = run(inReview(), { type: 'guessStarted' }, { type: 'generateStarted', message: 'm' }, { type: 'draftReady', generated: draft, originalLang: null })
+      expect(s.isGuessing).toBe(false)
+      expect(publishBlock(s)).toBeNull()
     })
 
     it('a guess that lands after a Save changed the claim is dropped (#1784)', () => {
@@ -477,7 +486,7 @@ describe('expressFlowReducer', () => {
     it('Rewrite with AI leaves the review for the input step, with the edited claim as the input', () => {
       const s = run({ ...editing(), marketSuggestion: match, definednessRechecked: true }, { type: 'rewriteRequested', claimText: 'Edited claim' })
       expect(s.phase).toEqual({ kind: 'input' })
-      expect(s).toMatchObject({ userInput: 'Edited claim', marketSuggestion: match, definednessRechecked: true })
+      expect(s).toMatchObject({ userInput: 'Edited claim', marketSuggestion: match, definednessRechecked: false })
     })
 
     it('the labelled Start over returns to the input step', () => {
