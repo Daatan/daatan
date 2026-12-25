@@ -205,6 +205,16 @@ describe('POST /api/forecasts/[id]/context', () => {
       },
     )
 
+    it('does not hand the model a page text that only describes its own articles', async () => {
+      vi.mocked(getForecastForContextUpdate).mockResolvedValue({
+        ...BASE_PREDICTION,
+        detailsText: 'The provided articles do not mention the claim.',
+      } as never)
+      await summaryEvent(await run())
+      const prompts = generateContentMock.mock.calls.map(([a]) => String((a as { prompt: string }).prompt)).join()
+      expect(prompts).not.toContain('The provided articles do not mention the claim.')
+    })
+
     it('stores a real summary as written', async () => {
       const event = await summaryEvent(await run())
       expect(event.newContext).toBe('A fresh summary.')

@@ -434,7 +434,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
       authorId: 'user1',
       status: 'ACTIVE',
       claimText: 'Test claim',
-      detailsText: 'Previous context here',
+      detailsText: 'The talks stalled in May',
       contextUpdatedAt: null,
       newsAnchor: null,
     })
@@ -452,7 +452,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
 
     // Verify LLM was called with a prompt containing previous context
     const llmCall = mockGenerateContent.mock.calls[0][0]
-    expect(llmCall.prompt).toContain('Previous context here')
+    expect(llmCall.prompt).toContain('The talks stalled in May')
     expect(llmCall.prompt).toContain('Text now on the page')
   })
 

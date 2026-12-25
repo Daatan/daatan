@@ -1,5 +1,6 @@
 'use client'
 
+import { isSelfReferentialContext } from '@/lib/forecast-seo'
 import { useEffect, useState } from 'react'
 import { useNowMs } from '@/lib/hooks/useNowMs'
 import dynamic from 'next/dynamic'
@@ -560,7 +561,10 @@ export default function ForecastDetailClient({
         // Seeds its snapshots from props once; remount when a refresh brings a newer one.
         key={initialContextSnapshots?.[0]?.id ?? 'none'}
         predictionId={prediction.id}
-        initialContext={showTranslated && translatedFields?.detailsText ? translatedFields.detailsText : prediction.detailsText}
+        // The check for a text about its own articles reads English, so that one goes in untranslated.
+        initialContext={showTranslated && translatedFields?.detailsText && !isSelfReferentialContext(prediction.detailsText ?? '')
+          ? translatedFields.detailsText
+          : prediction.detailsText}
         initialContextUpdatedAt={prediction.contextUpdatedAt}
         initialSnapshots={initialContextSnapshots}
         // Mirrors acceptsEvidence, which the route applies: a forecast closed for stakes

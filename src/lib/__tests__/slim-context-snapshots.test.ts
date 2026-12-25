@@ -85,6 +85,7 @@ describe('isPreviousUpdate (daatan#2453)', () => {
     ['blank', ' \n', null, false],
     ['the text shown as the current context', 'Now\n', 'Now', false],
     ['a text, and no current context', 'Earlier', null, true],
+    ['a text about its own articles (daatan#2243)', 'The provided articles do not mention it.', 'Now', false],
   ])('%s', (_label, summary, current, expected) => {
     expect(isPreviousUpdate({ summary }, current)).toBe(expected)
   })

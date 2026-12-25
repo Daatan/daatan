@@ -72,6 +72,29 @@ describe('ContextTimeline', () => {
     expect(screen.queryByText(enMessages.context.seeMore)).not.toBeInTheDocument()
   })
 
+  describe('a stored text that only describes its own articles (daatan#2243)', () => {
+    const SELF_TALK = 'The recent articles do not provide any new information about the book.'
+    const show = async (props: Partial<React.ComponentProps<typeof ContextTimeline>>) => {
+      let container!: HTMLElement
+      await act(async () => {
+        ;({ container } = renderWithIntl(
+          <ContextTimeline predictionId="p1" initialContext={SELF_TALK} initialSnapshots={[]} canAnalyze={false} commitmentsOpen={false} {...props} />,
+        ))
+      })
+      expect(screen.queryByText(SELF_TALK)).not.toBeInTheDocument()
+      return container
+    }
+
+    it('hides the text and keeps the estimate', async () => {
+      await show({ initialSnapshots: [{ id: 's1', summary: '', sources: [], createdAt: '2026-12-24T17:21:00Z', externalProbability: 12 } as never] })
+      expect(screen.getByText(/^12%/)).toBeInTheDocument()
+    })
+
+    it('leaves no empty card when there is nothing else to show', async () => {
+      expect(await show({})).toBeEmptyDOMElement()
+    })
+  })
+
   it('fetches timeline on mount and displays the fetched context without needing a click', async () => {
     mockFetch.mockResolvedValue({
       ok: true,
