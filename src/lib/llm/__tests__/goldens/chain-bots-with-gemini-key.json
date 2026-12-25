@@ -4,7 +4,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
         "body": {
           "contents": [
             {
@@ -29,7 +29,7 @@
       },
       {
         "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "body": {
           "generationConfig": {
             "responseMimeType": "application/json",
@@ -77,7 +77,7 @@
       },
       {
         "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "body": {
           "generationConfig": {
             "responseMimeType": "application/json",
@@ -108,7 +108,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.0-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
         "body": {
           "contents": [
             {
@@ -133,7 +133,7 @@
       },
       {
         "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "body": {
           "generationConfig": {
             "responseMimeType": "application/json",
@@ -181,7 +181,7 @@
       },
       {
         "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
         "body": {
           "generationConfig": {
             "responseMimeType": "application/json",

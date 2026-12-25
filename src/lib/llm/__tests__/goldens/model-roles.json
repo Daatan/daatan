@@ -1,5 +1,5 @@
 {
-  "chain.google": "gemini-2.5-flash",
+  "chain.google": "gemini-3.8-flash",
   "chain.openrouter": "meta-llama/llama-3.3-70b-instruct",
   "embedding": "gemini-embedding-2",
   "evidence_second_opinion": "bedrock/us.anthropic.claude-sonnet-5-5",

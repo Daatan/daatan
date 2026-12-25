@@ -40,7 +40,7 @@
 | Cloud | Google Cloud (Compute Engine, Artifact Registry, Secret Manager, Cloud Logging) since 2026-12-07, Cloud DNS since 2026-12-14 (the Route 53 zone was deleted in December 2026, Daatan/platform#76); AWS (S3) | - |
 | IaC | Terraform | 1.x |
 | CI/CD | GitHub Actions | - |
-| AI Integration | Gemini `gemini-2.5-flash` via Vertex AI (primary; Developer-API key leg for self-host) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) | - |
+| AI Integration | Gemini `gemini-3.8-flash` via Vertex AI (primary; Developer-API key leg for self-host) → OpenRouter → Ollama; every model, leg and param is one entry in `src/lib/llm/registry.ts` (#2287). OpenRouter also serves the bots; the four AI-panel members all run on Vertex: three open-weight models on Vertex MaaS, Gemini on Vertex (daatan#2458) | - |
 | Forecast Oracul | TruthMachine Oracul API (`oracle.daatan.com`) — calibrated multi-source probability estimates | 1.x (app accepts API major `1` only — `EXPECTED_API_MAJOR_VERSIONS` in `src/lib/services/oracle.ts`) |
 | Prompts | In-code registry `PROMPTS` in `src/lib/llm/bedrock-prompts.ts`, mirrored in `prompts/*.txt` and pinned by `prompts/prompt_versions.lock.json` (#1658) | - |
 | Email | Resend | - |
