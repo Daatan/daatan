@@ -162,10 +162,9 @@ export interface StageEntry {
  * and rules-direction evals.
  * `express_topic` and `search_query` moved to `gemini-3.5-flash-lite` instead: see their notes.
  *
- * Still on 2.5-flash besides the chain default: `claim_compound`. On the 168 claims of 2026-12-25,
- * 3.8-flash never flags one real compound (two people's citizenship) that 2.5-flash flags in both
- * runs, and Flash-Lite calls 10 ordinary claims compound. The other stages failed Flash-Lite too:
- * it flags sound translations, leaves the wrong party name in 5 of 20 searching retries, changes
+ * Since 2026-12-25 every stage names its own model; only the chain default is still 2.5-flash.
+ * `gemini-3.5-flash-lite` also failed on five more stages that day: it calls 10 ordinary claims of
+ * 168 compound, flags sound translations, leaves the wrong party name in 5 of 20 searching retries, changes
  * the claim's meaning in 20 of 40 sets of rules, and finds 0-2 questions in a week of news.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
@@ -344,9 +343,12 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/check-claim-definedness.ts',
   },
   claim_compound: {
+    primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 1024 },
+    timeoutMs: 10_000,
     note:
-      'Runs beside claim_definedness, so creation waits for the slower of the two. The cap cuts the tail (208 production claims, 2026-12-23: p90 7.3 to 4.7 s, max 44 to 6 s) and leaves p50 at 2.2 s. 512 is no faster at p50 and changes more verdicts (daatan#1890).',
+      'On 3.8-flash since daatan#1763 (2026-12-25), same prompt. On 321 claims labelled by Claude before the runs (291 public forecasts, 30 written for the test), what the author is shown (`compoundShown`): 19-20 of 23 real compounds in three runs, as on 2.5-flash in two, and 4-7 ordinary claims against 11. Three rewordings of the question found no more and showed more ordinary claims. p50 1.8 s / p90 2.8 s against 2.0 / 4.4 s, but 2 of 963 calls ran past 10 s (one 51 s) and the author waits, hence the timeout; the next leg answers then. Runs beside claim_definedness, so creation waits for the slower of the two. The cap cuts the tail (208 production claims, 2026-12-23: p90 7.3 to 4.7 s, max 44 to 6 s, on 2.5-flash) and leaves p50 at 2.2 s. 512 is no faster at p50 and changes more verdicts (daatan#1890).',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: 321 labelled claims, see the note' },
   },
   retro_event_judge: {
     primary: NEXT_GEMINI,
