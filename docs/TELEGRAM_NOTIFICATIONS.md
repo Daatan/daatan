@@ -137,7 +137,7 @@ Sent by the **production app process** via `GET /api/cron/heartbeat` (triggered 
 
 ## A question from a cloud run (`ask-mark.yml` — when an issue gets the `ask-mark` label)
 
-Clean channel. The newest comment by `komapc` on the issue and a link to it. The answer goes into
+Noisy channel, never clean (Mark, 2026-12-26). The newest comment by `komapc` on the issue and a link to it. The answer goes into
 the issue as a comment, not into Telegram. Who asks and when: [CLOUD_RUNS.md](./CLOUD_RUNS.md).
 
 ## Application Notifications (`src/lib/services/telegram.ts`)
