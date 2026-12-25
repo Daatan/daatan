@@ -14,6 +14,7 @@ import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks
 import { sourcePagePath } from '@/lib/utils/source-page'
 import { isLatchHold } from './latch-hold'
 import { isPreviousUpdate } from '@/lib/slim-context-snapshots'
+import { isSelfReferentialContext } from '@/lib/forecast-seo'
 
 const log = createClientLogger('ContextTimeline')
 
@@ -367,15 +368,20 @@ export default function ContextTimeline({
 
   const previousSnapshots = snapshots.slice(1).filter((snap) => isPreviousUpdate(snap, currentContext))
 
+  // A stored text that only describes its own articles says nothing to a reader, and a refresh
+  // that finds no facts keeps it (daatan#2243). Hide the text; the estimate and source stay.
+  const shownContext = currentContext && !isSelfReferentialContext(currentContext) ? currentContext : ''
+  const showCard = !!shownContext || (!!currentContext && (!!newsAnchor || snapshots[0]?.externalProbability != null))
+
   // Sentence-boundary previews, computed per breakpoint so mobile can be more
   // aggressive than desktop about how much shows before "See more".
-  const mobilePreview = truncateAtSentence(currentContext ?? '', MOBILE_PREVIEW_MAX_CHARS)
-  const desktopPreview = truncateAtSentence(currentContext ?? '', DESKTOP_PREVIEW_MAX_CHARS)
+  const mobilePreview = truncateAtSentence(shownContext, MOBILE_PREVIEW_MAX_CHARS)
+  const desktopPreview = truncateAtSentence(shownContext, DESKTOP_PREVIEW_MAX_CHARS)
   const mobileCollapsed = !isExpanded && mobilePreview.isTruncated
   const desktopCollapsed = !isExpanded && desktopPreview.isTruncated
 
   // Don't render section at all if no context and user can't analyze
-  if (!currentContext && !canAnalyze && hasFetched) {
+  if (!showCard && !canAnalyze && hasFetched) {
     return null
   }
 
@@ -407,7 +413,7 @@ export default function ContextTimeline({
           the full text/AI summary/estimate/reasoning/Oracul sources both render,
           with CSS `hidden` picking which one shows, so everything stays part of
           the SSR HTML for SEO even while visually collapsed. */}
-      {currentContext && (
+      {showCard && (
         <div id={`context-panel-${predictionId}`} className="p-3 xl:p-4 border border-navy-600 rounded-xl bg-navy-700 shadow-xs">
           {mobilePreview.isTruncated && (
             <p className={`text-gray-300 whitespace-pre-wrap leading-relaxed xl:hidden ${mobileCollapsed ? 'block' : 'hidden'}`}>
@@ -419,9 +425,11 @@ export default function ContextTimeline({
               {desktopPreview.preview}…
             </p>
           )}
-          <p className={`text-gray-300 whitespace-pre-wrap leading-relaxed ${mobileCollapsed ? 'hidden' : 'block'} ${desktopCollapsed ? 'xl:hidden' : 'xl:block'}`}>
-            {currentContext}
-          </p>
+          {shownContext && (
+            <p className={`text-gray-300 whitespace-pre-wrap leading-relaxed ${mobileCollapsed ? 'hidden' : 'block'} ${desktopCollapsed ? 'xl:hidden' : 'xl:block'}`}>
+              {shownContext}
+            </p>
+          )}
 
           {mobilePreview.isTruncated && (
             <button
@@ -450,7 +458,7 @@ export default function ContextTimeline({
               along with the full text — they reveal together via "See more"
               (or immediately, when the text was never long enough to collapse). */}
           <div className={`${mobileCollapsed ? 'hidden' : 'block'} ${desktopCollapsed ? 'xl:hidden' : 'xl:block'}`}>
-            {contextUpdatedAt && (
+            {shownContext && contextUpdatedAt && (
               <p className="text-xs text-gray-400 mt-2" suppressHydrationWarning>
                 {t('lastUpdated')}: {formatDate(contextUpdatedAt)}
               </p>

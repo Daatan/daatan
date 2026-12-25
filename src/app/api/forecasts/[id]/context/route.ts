@@ -28,6 +28,7 @@ import {
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { isForecastViewableByCurrentVisitor } from '@/lib/forecast-visitor'
 import { forStage } from '@/lib/llm/stageModels'
+import { publicDetailsText } from '@/lib/forecast-seo'
 import { slimTimelineRows } from '@/lib/slim-context-snapshots'
 import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
@@ -204,7 +205,7 @@ export const POST = withAuth(async (request: NextRequest, user, { params }: Rout
         }))
 
         // 2. Query LLM to summarize new context
-        const prompt = await buildContextPrompt(prediction.claimText, prediction.detailsText, searchResults)
+        const prompt = await buildContextPrompt(prediction.claimText, publicDetailsText(prediction.detailsText), searchResults)
 
         // 3. AI probability + LLM summary — run concurrently (both need only searchResults)
         // llmMs and oracleMs are both measured from t1 (same start), not sequentially.

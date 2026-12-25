@@ -165,7 +165,8 @@ export default async function LocaleForecastDetailPage({ params }: Props) {
   const localizedPrediction = {
     ...prediction,
     claimText: translations.claimText || prediction.claimText,
-    detailsText: translations.detailsText || prediction.detailsText,
+    // Untranslated when it only talks about its own articles: the page hides it by the English text.
+    detailsText: publicDetailsText(prediction.detailsText, translations.detailsText) ?? prediction.detailsText,
     resolutionRules: translations.resolutionRules || prediction.resolutionRules,
   }
 

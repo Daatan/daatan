@@ -1,4 +1,5 @@
 import type { Snapshot } from '@/components/forecasts/ContextTimeline'
+import { isSelfReferentialContext } from '@/lib/forecast-seo'
 
 type OracleSnapshot = NonNullable<Snapshot['oracleSnapshot']>
 
@@ -43,7 +44,7 @@ function slimOracleSnapshot(o: OracleSnapshot, keepSources: boolean): OracleSnap
  */
 export function isPreviousUpdate(snap: Pick<Snapshot, 'summary'>, currentContext: string | null | undefined): boolean {
   const text = snap.summary?.trim()
-  return !!text && text !== currentContext?.trim()
+  return !!text && text !== currentContext?.trim() && !isSelfReferentialContext(text)
 }
 
 /**
