@@ -1,0 +1,41 @@
+name: Ask Mark
+#
+# An unattended cloud run (docs/CLOUD_RUNS.md) comments a question on an issue, then adds the
+# `ask-mark` label. This sends the newest comment and a link to Telegram: GitHub itself notifies
+# nobody, because every session posts from Mark's own account.
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  issues: read
+
+jobs:
+  notify:
+    if: github.event.label.name == 'ask-mark'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send the question to Telegram
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.issue.number }}
+          TITLE: ${{ github.event.issue.title }}
+          URL: ${{ github.event.issue.html_url }}
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CLEAN_CHAT_ID || secrets.TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          # The repo is public: only a comment from Mark's account is forwarded. Telegram takes
+          # at most 4096 characters. No parse_mode, so the text can't break the message.
+          QUESTION=$(gh api --paginate "repos/$REPO/issues/$NUMBER/comments?per_page=100" \
+            | jq -rs 'add | map(select(.user.login == "komapc")) | last | (.body // "")[:3000]')
+          TEXT=$(printf '❓ Вопрос по daatan#%s: %s\n\n%s\n\nОтветить комментарием: %s' \
+            "$NUMBER" "$TITLE" "$QUESTION" "$URL")
+          curl -sS --fail-with-body -o /dev/null -X POST \
+            "https://api.telegram.org/bot$BOT_TOKEN/sendMessage" \
+            --data-urlencode "chat_id=$CHAT_ID" \
+            --data-urlencode "text=$TEXT" \
+            -d disable_web_page_preview=true

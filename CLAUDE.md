@@ -10,7 +10,7 @@ Detailed architecture and feature docs: see [`docs/`](./docs/).
 
 ## Hard rules
 
-- **Interview before implementing.** Before starting any non-trivial implementation task, invoke the `/interview` skill (default 6 questions). Ask questions one at a time, suggest your preferred answer first. Skip only for tiny changes (typos, config tweaks, single-line fixes).
+- **Interview before implementing.** Before starting any non-trivial implementation task, invoke the `/interview` skill (default 6 questions). Ask questions one at a time, suggest your preferred answer first. Skip only for tiny changes (typos, config tweaks, single-line fixes). An unattended cloud run (a scheduled task) never interviews: it follows [`docs/CLOUD_RUNS.md`](./docs/CLOUD_RUNS.md), which is also stricter on merging.
 - **PR-only workflow.** Never push directly to `main`. Every change — even a typo — goes through a PR, so CI runs. Who merges it is in the workspace `CLAUDE.md` (canonical copy: `workspace-CLAUDE.md` in Daatan/docs), section "Who merges, when, and what gets filed": agents merge most PRs here with `gh pr merge --auto --squash`, and Mark merges the ones that section lists. Never use `git push --force` to main.
 - **Bump version on every commit on a non-main branch.** The pre-commit hook enforces this. Bump `package.json`'s `version` field and run `npm install` so the lockfile picks up the change. Follow semver. (`src/lib/version.ts` has no version comment to keep in sync — it reads `NEXT_PUBLIC_APP_VERSION` at runtime, baked from `package.json` at build time.)
 - **Production deploys are tag-triggered and explicit.** Never tag a release or push a `v*` tag unless the user asked for it. One tag a day carries the whole batch; before tagging, show the user every PR it carries with one risk line each. CI auto-deploys staging on every PR merge to main; production only on `v*` tags.
@@ -48,6 +48,7 @@ Detailed architecture and feature docs: see [`docs/`](./docs/).
 - Search providers: [Daatan/docs: search-providers.md](https://github.com/Daatan/docs/blob/main/search-providers.md)
 - API surface: [`docs/API.md`](./docs/API.md)
 - Deployment: [`docs/DEPLOYMENT.md`](./docs/DEPLOYMENT.md) (runtime version overrides don't exist — [`docs/zero-downtime-version-updates.md`](./docs/zero-downtime-version-updates.md) is a retirement notice explaining why)
+- Unattended cloud runs: [`docs/CLOUD_RUNS.md`](./docs/CLOUD_RUNS.md)
 - Telegram notifications: [`docs/TELEGRAM_NOTIFICATIONS.md`](./docs/TELEGRAM_NOTIFICATIONS.md)
 - Analytics (GA4 + consent mode): [`docs/ANALYTICS.md`](./docs/ANALYTICS.md)
 - SEO (IndexNow, JSON-LD, metadata): [`docs/SEO.md`](./docs/SEO.md)
