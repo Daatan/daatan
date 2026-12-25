@@ -164,8 +164,8 @@ export interface StageEntry {
  * `translation_check` runs past its 15 s on 2-3% of calls (2.5-flash: none) and flags sound
  * translations when its thinking is capped; `translation_grounded` takes p50 13 s / p90 22 s of
  * its 20 s; `claim_compound` misses more real compounds; `backfill_rules` adds conditions the
- * claim does not have; `topic_suggest` takes 50-55 s of its 60 s. No eval on it yet:
- * `search_query`.
+ * claim does not have; `topic_suggest` takes 50-55 s of its 60 s. `search_query`
+ * moved to `gemini-3.5-flash-lite` instead: see its note.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
 
@@ -236,8 +236,11 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
       'Not on the chain: one Vertex call with the googleSearch tool (`groundedTranslateToEnglish` in translation.ts), only after translation_check flags the first translation. It is told what the check found and to search names it is unsure of; without that instruction it did not search (2026-12-06). With the shipped prompt it fixed the stored Eisenkot translation 4/4 (`MODE=retry` of scripts/eval-translation-check.ts), and in the full create path a first translation that wrote "Yisrael party" 2/2 (`MODE=e2e`). A create that needs it took 36–38 s in all, against 10–15 s for one that passes the first check.',
   },
   search_query: {
+    primary: { provider: 'google', model: 'gemini-3.5-flash-lite' },
     params: { temperature: 0, reasoningBudget: 0 },
-    note: 'Thinking off for the query extraction (daatan#1890).',
+    note:
+      "Thinking off for the query extraction (daatan#1890). On 216 claims (daatan#1763, 2026-12-25), each query run on news-indexer's own search and the top 15 articles graded blind by a model: 3.79 useful articles a claim, the same as on 2.5-flash (95% interval of the difference -0.18 to +0.18), and p50 0.7 s / p90 0.9 s / max 1.6 s against 0.6 / 0.7 / 2.4 s. 3.8-flash found 4.08, but it thinks even at a budget of 0: p50 1.6 s / p90 3.5 s, and 6 of 216 ran past the 5 s in searchQuery.ts.",
+    evalResult: { model: 'gemini-3.5-flash-lite', ref: 'daatan#1763, 2026-12-25: 216 claims, see the note' },
   },
   context_summary: {
     primary: NEXT_GEMINI,
