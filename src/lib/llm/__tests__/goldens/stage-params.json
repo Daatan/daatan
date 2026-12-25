@@ -164,20 +164,22 @@
   {
     "stage": "retro_event_check",
     "file": "lib/services/retro-generator/check.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "googleTimeoutMs": 25000,
       "schema": "expr: retroEventCheckSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
     "stage": "retro_event_judge",
     "file": "lib/services/retro-generator/judge.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
       "schema": "expr: retroEventJudgeSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingBudget": 512
     }
   },
   {
