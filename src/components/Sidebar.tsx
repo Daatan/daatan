@@ -2,7 +2,7 @@
 
 import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
-import { isBareChromePath } from '@/lib/bare-chrome'
+import { useIsBareChrome } from '@/lib/hooks/useIsBareChrome'
 import { useState, useEffect, useRef } from 'react'
 import { useIsClient } from '@/lib/hooks/useIsClient'
 import { useSession, signOut, signIn } from 'next-auth/react'
@@ -76,6 +76,7 @@ const stripLocale = (pathname: string) => pathname.replace(/^\/(he|ru|eo)(?=\/|$
 const Sidebar = () => {
   const pathname = usePathname()
   const router = useRouter()
+  const isBare = useIsBareChrome()
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false)
   const hasMounted = useIsClient()
   const [searchOpen, setSearchOpen] = useState(false)
@@ -183,7 +184,7 @@ const Sidebar = () => {
     navLinks.push({ href: '#', labelKey: 'signIn', label: c('signIn'), icon: LogIn })
   }
 
-  if (isBareChromePath(pathname)) return null
+  if (isBare) return null
 
   return (
     <>
