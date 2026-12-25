@@ -1038,7 +1038,9 @@ active forecast it makes one compute-only Oracul `/pool/aggregate` call (no
 search, no LLM) and publishes `glide(pool, c)` with
 `c = timeLeft / (timeLeft + mean_evidence_age_days)`:
 `src/lib/services/evidence-glide.ts`, the same function `recordEstimate` applies
-to an evidence write, so both paths give one number for one state. The only
+to an evidence write, so both paths give one number for one state. For a claim
+about a later period ("in January 2027") only evidence age after `claimStart`
+counts, so `c` is 1 until the period begins (daatan#2695). The only
 model calls are the bounded self-heal classification pass.
 Auth: `x-cron-secret` header. JSON body `{ archetypes?: string[], dryRun?:
 boolean }` — archetypes defaults to `["diffuse"]` and comes from the

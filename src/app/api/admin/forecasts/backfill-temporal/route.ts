@@ -38,6 +38,7 @@ interface Row {
   claimText: string
   resolveByDatetime: string
   extractedDeadline: string | null
+  extractedStart: string | null
   deadlineDeltaDays: number | null
   agreement: 'agree' | 'diverge' | 'no-deadline'
   direction: string
@@ -67,6 +68,7 @@ function toRow(c: Candidate, cls: TemporalClassification | null): Row {
     claimText: c.claimText.length > 140 ? c.claimText.slice(0, 140) + '…' : c.claimText,
     resolveByDatetime: c.resolveByDatetime.toISOString(),
     extractedDeadline: extracted?.toISOString() ?? null,
+    extractedStart: cls?.claimStart?.toISOString() ?? null,
     deadlineDeltaDays,
     agreement: agreementFor(extracted, c.resolveByDatetime),
     direction,

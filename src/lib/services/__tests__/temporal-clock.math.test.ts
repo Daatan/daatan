@@ -31,6 +31,7 @@ function computeRequote(i: {
     evidenceAgeDays: (i.now.getTime() - i.tLast.getTime()) / day(1),
     now: i.now,
     claimDeadline: i.claimDeadline,
+    claimStart: null,
     resolveByDatetime: i.resolveByDatetime,
     tauLeadDays: i.tauLeadDays,
     direction: i.direction,
@@ -328,7 +329,7 @@ describe('glideFromEvidenceAge — c = timeLeft / (timeLeft + evidenceAge)', () 
     const deadline = at(NOW, day(leftDays))
     return glideFromEvidenceAge({
       pool, evidenceAgeDays: ageDays, now: NOW,
-      claimDeadline: deadline, resolveByDatetime: deadline, tauLeadDays: 0, direction,
+      claimDeadline: deadline, claimStart: null, resolveByDatetime: deadline, tauLeadDays: 0, direction,
     })!
   }
 
@@ -363,10 +364,38 @@ describe('glideFromEvidenceAge — c = timeLeft / (timeLeft + evidenceAge)', () 
 
   it('returns null past the horizon when the evidence is newer than it', () => {
     const deadline = at(NOW, -day(10))
-    const input = { pool: 50, now: NOW, claimDeadline: deadline, resolveByDatetime: deadline, tauLeadDays: 0, direction: 'ARRIVAL' as const }
+    const input = { pool: 50, now: NOW, claimDeadline: deadline, claimStart: null, resolveByDatetime: deadline, tauLeadDays: 0, direction: 'ARRIVAL' as const }
     expect(glideFromEvidenceAge({ ...input, evidenceAgeDays: 4 })).toBeNull()
     // Evidence older than the horizon: it described a window that has closed, so the pin.
     expect(glideFromEvidenceAge({ ...input, evidenceAgeDays: 25 })).toMatchObject({ p: PIN_LOW, c: 0, cause: 'pin' })
+  })
+})
+
+describe('glideFromEvidenceAge — a claim about a later period (daatan#2695)', () => {
+  // "Anthropic will not release a new AI model in January 2027", pool 61, evidence 8.3 days old.
+  const START = new Date('2027-01-01T00:00:00.000Z')
+  const deadline = new Date('2027-01-31T23:59:59.999Z')
+  const quote = (now: string, claimStart: Date | null, evidenceAgeDays = 8.3) =>
+    glideFromEvidenceAge({
+      pool: 61, evidenceAgeDays, now: new Date(now),
+      claimDeadline: deadline, claimStart, resolveByDatetime: deadline, tauLeadDays: 0, direction: 'SURVIVAL',
+    })!
+
+  it('publishes the pool as is until the window opens', () => {
+    expect(quote('2026-12-24T14:07:00.000Z', null).p).toBe(67)
+    expect(quote('2026-12-24T14:07:00.000Z', START)).toMatchObject({ p: 61, c: 1, claimStart: START })
+    expect(quote('2027-01-01T00:00:00.000Z', START).c).toBe(1)
+  })
+
+  it('counts only the days inside the window once it is open', () => {
+    // Three days in, five of the eight days of evidence age fall before the start.
+    const r = quote('2027-01-04T00:00:00.000Z', START)
+    expect(r.c).toBeCloseTo(28 / 31, 6)
+    expect(r.c).toBeGreaterThan(quote('2027-01-04T00:00:00.000Z', null).c)
+  })
+
+  it('is the ordinary correction once the evidence is younger than the window', () => {
+    expect(quote('2027-01-20T00:00:00.000Z', START)).toEqual({ ...quote('2027-01-20T00:00:00.000Z', null), claimStart: START })
   })
 })
 
@@ -375,6 +404,7 @@ describe('quotePoolWrite — what an evidence write publishes', () => {
   const target = (leftDays: number, confidence: number | null = 23) => ({
     claimDirection: 'ARRIVAL' as const,
     claimDeadline: at(NOW, day(leftDays)),
+    claimStart: null,
     resolveByDatetime: at(NOW, day(leftDays)),
     tauLeadDays: 0,
     confidence,
@@ -382,6 +412,10 @@ describe('quotePoolWrite — what an evidence write publishes', () => {
 
   it('the glided pool, the same number glideFromEvidenceAge gives the requote', () => {
     expect(quotePoolWrite(target(30), 50, 10, NOW)).toMatchObject({ published: 41, held: false, glide: { c: 0.75 } })
+  })
+
+  it('the raw pool while the window the claim is about has not opened', () => {
+    expect(quotePoolWrite({ ...target(30), claimStart: at(NOW, day(5)) }, 50, 10, NOW)).toMatchObject({ published: 50, glide: { c: 1 } })
   })
 
   it('the raw pool once the horizon has passed and the evidence is newer than it', () => {

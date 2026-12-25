@@ -728,7 +728,7 @@
     }
   },
   "temporalClassifierSchema": {
-    "sha256": "06c11f32204a9ae1",
+    "sha256": "9a62c3e27defb21d",
     "schema": {
       "description": "Temporal classification of a forecast claim",
       "type": "object",
@@ -757,6 +757,11 @@
         "notes": {
           "type": "string",
           "description": "One sentence for a human auditor"
+        },
+        "claim_start": {
+          "type": "string",
+          "description": "First day (YYYY-MM-DD) of the time period the claim text states, or null if it states none",
+          "nullable": true
         }
       },
       "required": [

@@ -80,6 +80,7 @@ describe('glideMeta: one shape for every writer (daatan#2538)', () => {
     evidenceAgeDays: 10,
     now,
     claimDeadline: new Date('2027-01-12T10:00:00.000Z'),
+    claimStart: null,
     resolveByDatetime: new Date('2027-01-12T10:00:00.000Z'),
     tauLeadDays: 0,
     direction: 'ARRIVAL',

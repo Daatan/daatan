@@ -65,6 +65,8 @@ export interface EvidenceGlideInput {
   now: Date
   /** Parsed from claim TEXT — may diverge from resolveByDatetime. */
   claimDeadline: Date
+  /** First day of the period the claim text states; null when it states none. */
+  claimStart: Date | null
   resolveByDatetime: Date
   tauLeadDays: number
   direction: GlideDirection
@@ -84,6 +86,8 @@ export interface EvidenceGlideResult {
   divergent: boolean
   /** now >= the LITERAL claimDeadline (independent of tauLeadDays/divergence). */
   deadlinePassed: boolean
+  /** The window start the fraction was computed with; null when the claim states none. */
+  claimStart: Date | null
 }
 
 /**
@@ -92,13 +96,17 @@ export interface EvidenceGlideResult {
  * fresh evidence publishes the pool nearly as is, and old evidence has already spent
  * part of the window it described. At the horizon c reaches 0, which is the pin.
  *
+ * A claim about a later period ("in January 2027") has a `claimStart`. Time before it says
+ * nothing about the claim, so only the evidence age inside the window counts: c stays 1 until
+ * the window opens (daatan#2695).
+ *
  * Returns null when the clock has nothing to say: the horizon has passed and the evidence
  * is, on average, newer than it. That pool already describes the world after the horizon,
  * so decaying it toward the pin would be wrong, and the caller leaves the published number
  * standing. (The anchor-based glide skipped the same case as "tEff at or before the anchor".)
  */
 export function glideFromEvidenceAge(input: EvidenceGlideInput): EvidenceGlideResult | null {
-  const { pool, now, claimDeadline, resolveByDatetime, tauLeadDays, direction } = input
+  const { pool, now, claimDeadline, claimStart, resolveByDatetime, tauLeadDays, direction } = input
   const ageMs = Math.max(0, input.evidenceAgeDays) * DAY_MS
 
   const deadlinePassed = claimDeadline.getTime() <= now.getTime()
@@ -112,7 +120,8 @@ export function glideFromEvidenceAge(input: EvidenceGlideInput): EvidenceGlideRe
   const atOrPastHorizon = leftMs <= 0
   if (atOrPastHorizon && now.getTime() - ageMs >= tEff.getTime()) return null
 
-  const c = atOrPastHorizon ? 0 : leftMs / (leftMs + ageMs)
+  const windowMs = claimStart ? Math.max(0, now.getTime() - claimStart.getTime()) : Infinity
+  const c = atOrPastHorizon ? 0 : leftMs / (leftMs + Math.min(ageMs, windowMs))
   const p = clamp(glideValue(pool, c, direction), PIN_LOW, PIN_HIGH)
 
   const cause: EvidenceGlideResult['cause'] = !atOrPastHorizon
@@ -123,7 +132,7 @@ export function glideFromEvidenceAge(input: EvidenceGlideInput): EvidenceGlideRe
         ? 'pin'
         : 'pin-provisional' // tau_lead pushed tEff before the literal deadline
 
-  return { p, c, cause, tEff, horizon, divergent, deadlinePassed }
+  return { p, c, cause, tEff, horizon, divergent, deadlinePassed, claimStart }
 }
 
 /** What an evidence write on a glide candidate publishes. */
@@ -149,6 +158,7 @@ export function quotePoolWrite(
   target: {
     claimDirection: GlideDirection
     claimDeadline: Date
+    claimStart: Date | null
     resolveByDatetime: Date
     tauLeadDays: number | null
     confidence: number | null
@@ -166,6 +176,7 @@ export function quotePoolWrite(
     evidenceAgeDays,
     now,
     claimDeadline: target.claimDeadline,
+    claimStart: target.claimStart,
     resolveByDatetime: target.resolveByDatetime,
     tauLeadDays: target.tauLeadDays ?? 0,
     direction: target.claimDirection,
@@ -196,6 +207,8 @@ export type GlideMeta = {
   at: string
   c?: number
   tEff?: string
+  /** The window start `c` was computed with; absent when the claim states none. */
+  claimStart?: string
   /** The band published with the number; the row's own CI describes the raw pool. */
   ciLow?: number | null
   ciHigh?: number | null
@@ -223,6 +236,7 @@ export function glideMeta(input: {
       cause: input.glide.cause,
       c: input.glide.c,
       tEff: input.glide.tEff.toISOString(),
+      ...(input.glide.claimStart ? { claimStart: input.glide.claimStart.toISOString() } : {}),
       ...(input.band ? { ciLow: input.band.aiCiLow, ciHigh: input.band.aiCiHigh } : {}),
     },
   }
