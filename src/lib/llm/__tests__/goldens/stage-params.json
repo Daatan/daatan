@@ -39,8 +39,9 @@
   {
     "stage": "claim_compound",
     "file": "lib/llm/claimDefinedness.ts",
-    "model": null,
+    "model": "gemini-3.8-flash",
     "params": {
+      "googleTimeoutMs": 10000,
       "schema": "expr: claimCompoundSchema",
       "temperature": 0,
       "thinkingBudget": 1024
