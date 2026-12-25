@@ -201,6 +201,13 @@ export default function ExpressForecastClient({
     }
   }
 
+  // Drops in-flight market and guess requests; the caller resets the flow state.
+  const cancelPendingRequests = () => {
+    suggestionRequest.current++
+    guessAbort.current?.abort()
+    guessAbort.current = null
+  }
+
   // A handler sees the state of the render it was created in, not what it dispatched just
   // before calling this, so a caller that changes the input or skipSources passes the new
   // value (daatan#2405).
@@ -215,8 +222,8 @@ export default function ExpressForecastClient({
     // text) is honored as the news anchor server-side, so flag it here too.
     const isUrl = /https?:\/\/[^\s]+/i.test(input)
 
-    // A market lookup still running for the previous draft must not land on the next one.
-    suggestionRequest.current++
+    // A market lookup or guess still running for the previous draft is dropped with it.
+    cancelPendingRequests()
     dispatch({ type: 'generateStarted', message: t('checkingMsg') })
 
     const result = await streamExpressDraft({ userInput: input, skipSources: request.skipSources }, handleDraftEvent)
@@ -238,13 +245,6 @@ export default function ExpressForecastClient({
   }
 
   const linkSuggestedMarket = () => dispatch({ type: 'marketLinked' })
-
-  // Drops in-flight market and guess requests; the caller resets the flow.
-  const cancelPendingRequests = () => {
-    suggestionRequest.current++
-    guessAbort.current?.abort()
-    guessAbort.current = null
-  }
 
   const handleTryAgain = () => {
     cancelPendingRequests()
@@ -275,7 +275,7 @@ export default function ExpressForecastClient({
     dispatch({ type: 'recheckStarted' })
     const result = await recheckClaimDefinedness({ userInput, claimText: draft.claimText, resolutionRules: draft.resolutionRules })
     // Fails open, like the check itself.
-    dispatch({ type: 'recheckFinished', definedness: result.ok ? result.data : null })
+    dispatch({ type: 'recheckFinished', claimText: draft.claimText, resolutionRules: draft.resolutionRules, definedness: result.ok ? result.data : null })
   }
 
   const definedness = unclearDefinedness(generated)
@@ -318,10 +318,12 @@ export default function ExpressForecastClient({
     dispatch({ type: 'guessStarted' })
 
     const result = await guessChances(generated, controller.signal)
+    // Cancelled: an answer that had already arrived must not land either.
+    if (controller.signal.aborted) return
     if (result.ok) {
       // Lands on the draft under review only if it still has the claim the guess was asked about.
       dispatch({ type: 'guessSucceeded', claimText: generated.claimText, probability: result.data.probability, reasoning: result.data.reasoning })
-    } else if (!controller.signal.aborted) {
+    } else {
       log.error({ err: result.error }, 'Guess chances error')
       dispatch({ type: 'errorShown', message: t('guessError') })
     }
