@@ -54,7 +54,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
         "body": {
           "contents": [
             {
@@ -1177,7 +1177,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
         "body": {
           "contents": [
             {
@@ -1192,7 +1192,10 @@
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:cc26041087d0917f",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 1024
+            }
           }
         },
         "timers": [
@@ -1277,7 +1280,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-2.5-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
         "body": {
           "contents": [
             {
@@ -1292,7 +1295,10 @@
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:8c679807f7789b80",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 2048
+            }
           }
         },
         "timers": [

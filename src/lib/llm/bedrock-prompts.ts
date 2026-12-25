@@ -568,7 +568,7 @@ Prediction: "{{claimText}}"
 {{detailsLine}}
 Type: {{typeLabel}}
 
-Write 1-3 sentences specifying exactly what evidence or conditions would cause this prediction to resolve YES (or for the correct option) vs NO. Be specific and objective. Focus on verifiable facts.`,
+Write 1-3 sentences specifying exactly what evidence or conditions would cause this prediction to resolve YES (or for the correct option) vs NO. Be specific and objective. Focus on verifiable facts. The rules must say YES exactly when the prediction, as written, comes true. Do not add a condition, a number or a date that the prediction does not have.`,
 
     'temporal-classifier': `You are a forecast-claim classifier for a prediction platform. You receive ONE
 claim written by a user, plus the platform's resolution date. Classify the claim's

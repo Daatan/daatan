@@ -162,19 +162,11 @@ export interface StageEntry {
  * and rules-direction evals.
  * `express_topic` and `search_query` moved to `gemini-3.5-flash-lite` instead: see their notes.
  *
- * Still on 2.5-flash: neither model passed (3.8-flash 2026-12-24, 3.5-flash-lite 2026-12-25).
- * - `translation_check`: 3.8-flash runs past its 15 s on 2-3% of calls (2.5-flash: none) and flags
- *   sound translations when its thinking is capped. Flash-Lite takes 1 s and misses no planted
- *   error, but flags sound translations (4 of 45 where 2.5-flash flags 1, a real error).
- * - `translation_grounded`: 3.8-flash takes p50 13 s / p90 22 s of its 20 s. Flash-Lite leaves the
- *   wrong party name in 5 of 20 retries, 2.5-flash in none (1 failed).
- * - `claim_compound`: 3.8-flash misses more real compounds, Flash-Lite calls ordinary claims
- *   compound (10 of 168 that neither other model does, in two runs).
- * - `backfill_rules`: Flash-Lite changes the claim's meaning in 20 of 40, 2.5-flash in 11. Reading
- *   3.8-flash's rules on 2026-12-24 found added conditions; the model that graded these counts puts
- *   it at 11 too, but it is 3.8-flash itself.
- * - `topic_suggest`: 3.8-flash takes 50-55 s of its 60 s. Flash-Lite takes 2-4 s and finds 0-2
- *   questions in a week where 2.5-flash finds 5.
+ * Still on 2.5-flash besides the chain default: `claim_compound`. On the 168 claims of 2026-12-25,
+ * 3.8-flash never flags one real compound (two people's citizenship) that 2.5-flash flags in both
+ * runs, and Flash-Lite calls 10 ordinary claims compound. The other stages failed Flash-Lite too:
+ * it flags sound translations, leaves the wrong party name in 5 of 20 searching retries, changes
+ * the claim's meaning in 20 of 40 sets of rules, and finds 0-2 questions in a week of news.
  */
 const NEXT_GEMINI = { provider: 'google', model: 'gemini-3.8-flash' } as const
 
@@ -237,18 +229,22 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 48 originals, see the note' },
   },
   translation_check: {
-    params: { temperature: 0 },
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 2048 },
     timeoutMs: 15_000,
     note:
-      "daatan#2473: before a non-English forecast is saved (created, or edited in its original language), compares the author's text with the English canonical and lists every change of meaning (another, an added or a dropped entity; a changed number, date, condition or negation). Inline, so the author waits for it: primary leg only, and the 15 s caps the whole call (checkTranslation); a failure leaves the translation unchecked. Measured 2026-12-06 with the shipped prompt and schema on gemini-2.5-flash, over the stored translations of all 66 translated public forecasts: 1 flagged, the one real error (Eisenkot's ישר rendered as Yisrael Beiteinu), none failed; p50 5.7 s / p90 7.5 s / max 12.9 s. Without the schema 2 of 66 answers had no JSON; without the do-not-report list and the unknown-name line it flagged 7, then 3. An earlier prompt on gemini-2.5-pro flagged the same error at p50 12.7 s.",
+      "On 3.8-flash since daatan#1763 (2026-12-25): of 96 labelled pairs it catches all 48 planted errors and flags none of the 48 sound ones, as 2.5-flash does; p50 1.7 s / p90 2.8 s against 2.7 / 5.1 s. The thinking cap is for the 15 s: without it 16 of 687 calls ran past them, with it 0 of 489 (max 14.9 s). A cap of 512 flags sound translations. daatan#2473: before a non-English forecast is saved (created, or edited in its original language), compares the author's text with the English canonical and lists every change of meaning (another, an added or a dropped entity; a changed number, date, condition or negation). Inline, so the author waits for it: primary leg only, and the 15 s caps the whole call (checkTranslation); a failure leaves the translation unchecked. Measured 2026-12-06 with the shipped prompt and schema on gemini-2.5-flash, over the stored translations of all 66 translated public forecasts: 1 flagged, the one real error (Eisenkot's ישר rendered as Yisrael Beiteinu), none failed; p50 5.7 s / p90 7.5 s / max 12.9 s. Without the schema 2 of 66 answers had no JSON; without the do-not-report list and the unknown-name line it flagged 7, then 3. An earlier prompt on gemini-2.5-pro flagged the same error at p50 12.7 s.",
     eval: 'scripts/eval-translation-check.ts',
-    evalResult: { model: 'gemini-2.5-flash', ref: 'daatan#2473, 2026-12-06: 1/66 flagged (the real one); retry fixed 4/4' },
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: 48/48 planted errors, 0/48 false alarms' },
   },
   translation_grounded: {
-    params: { temperature: 0 },
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 512 },
     timeoutMs: 20_000,
     note:
-      'Not on the chain: one Vertex call with the googleSearch tool (`groundedTranslateToEnglish` in translation.ts), only after translation_check flags the first translation. It is told what the check found and to search names it is unsure of; without that instruction it did not search (2026-12-06). With the shipped prompt it fixed the stored Eisenkot translation 4/4 (`MODE=retry` of scripts/eval-translation-check.ts), and in the full create path a first translation that wrote "Yisrael party" 2/2 (`MODE=e2e`). A create that needs it took 36–38 s in all, against 10–15 s for one that passes the first check.',
+      'Not on the chain: one Vertex call with the googleSearch tool (`groundedTranslateToEnglish` in translation.ts), only after translation_check flags the first translation. It is told what the check found and to search names it is unsure of; without that instruction it did not search (2026-12-06). With the shipped prompt it fixed the stored Eisenkot translation 4/4 (`MODE=retry` of scripts/eval-translation-check.ts), and in the full create path a first translation that wrote "Yisrael party" 2/2 (`MODE=e2e`). A create that needs it took 36–38 s in all, against 10–15 s for one that passes the first check. On 3.8-flash since daatan#1763 (2026-12-25): the stored Eisenkot translation fixed 20/20 (2.5-flash 15/16, one timeout), 48 other retries p50 3.9 s / p90 5.4 s against 6.7 / 10.7 s. Without the cap 3.8-flash takes p50 13 s / p90 22 s, past the 20 s.',
+    eval: 'scripts/eval-translation-check.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: MODE=retry fixed 20/20' },
   },
   search_query: {
     primary: { provider: 'google', model: 'gemini-3.5-flash-lite' },
@@ -287,7 +283,13 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
       'On 119 production pairs (daatan#1763, 2026-12-24) it agrees with 2.5-flash on 89. Read one by one, most of the other 30 are 2.5-flash taking a likely link for a logical one; all 50 pairs confirmed as unrelated stay unrelated, against 46. Without the cap it misses real implications.',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 119 pairs, see the note' },
   },
-  backfill_rules: { params: { temperature: 0 } },
+  backfill_rules: {
+    primary: NEXT_GEMINI,
+    params: { temperature: 0 },
+    note:
+      'Moved together with prompt v2 (daatan#1763, 2026-12-25). Rules for 40 production claims, graded by a model: the rules change when the claim comes true in 6 of 40, against 14 on 2.5-flash with prompt v1 and 9 on 2.5-flash with v2. A reading of all 40 pairs agrees on the direction.',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: 40 claims, see the note' },
+  },
   research_queries: {
     primary: NEXT_GEMINI,
     params: { temperature: 0 },
@@ -367,10 +369,13 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
       'Runs beside retro_event_check and must not outlast it: 15 s for the Google leg, 25 s with the fallback (TRUTH_TIMEOUT_MS). Measured 2026-12-21 on 305 Vertex calls: p50 1.6 s, p95 3.1 s, max 4.7 s (daatan#2619). 3.8-flash, 2026-12-22, 122 calls: 60 of 61 cases right, the miss is `neither` for `true`, which keeps the draft; p50 3.0 s, p95 4.4 s (daatan#1763).',
   },
   topic_suggest: {
-    params: { temperature: 0 },
+    primary: NEXT_GEMINI,
+    params: { temperature: 0, reasoningBudget: 1024 },
     timeoutMs: 60_000,
     note:
-      'One call a run over every multi-source cluster of the week plus the open forecasts they touch (daatan#2308), so the input is large (~15k tokens) and the answer long. 60 s on Vertex; the service caps the whole run at 100 s (RUN_BUDGET_MS), so a fallback leg after a Vertex timeout is cut short before the 118 s curl limit of the workflow.',
+      'One call a run over every multi-source cluster of the week plus the open forecasts they touch (daatan#2308), so the input is large (~15k tokens) and the answer long. 60 s on Vertex; the service caps the whole run at 100 s (RUN_BUDGET_MS), so a fallback leg after a Vertex timeout is cut short before the 118 s curl limit of the workflow. On 3.8-flash since daatan#1763 (2026-12-25), three runs over one frozen November week: 3-4 questions on 3 stories in 10-13 s, against 5 on 3 stories in 29-30 s on 2.5-flash. A larger cap finds no more (4096: 35-40 s, 8192: 45-51 s), and without a cap a run takes 50-55 of the 60 s.',
+    eval: 'scripts/replay-topic-suggest.ts',
+    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: one frozen week, 3 runs' },
   },
 }
 
