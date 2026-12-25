@@ -8,7 +8,7 @@ The application uses a **Resilient LLM Service** that abstracts the underlying A
 
 The main `llmService` tries providers in this order; each leg is **registered only when it's configured**, so a call is never single-provider in practice. The fallbacks are deliberately cross-vendor — a Google/Gemini outage does not take down the OpenRouter Llama leg (the Oracul's AWS Bedrock leg was the other non-Google fallback until it was dropped on 2026-12-13, see 3 below).
 
-1.  **Primary**: **Gemini via Vertex AI** (`gemini-2.5-flash`; the stages with their own `primary` in `registry.ts` run `gemini-3.8-flash`) — #1472
+1.  **Primary**: **Gemini via Vertex AI** (`gemini-2.5-flash`; the stages with their own `primary` in `registry.ts` run `gemini-3.8-flash` or `gemini-3.5-flash-lite`) — #1472
     *   Vertex stops serving 2.5 on 2027-03-31. Stages move to `gemini-3.8-flash` one by one, each after its eval passed (#1763); `NEXT_GEMINI` in `registry.ts` says which have not moved and why.
     *   Same model and the same schemas as the leg below; only the **billing surface** differs. Google is forcing the Gemini *Developer* API from Postpay to **Prepay** (deadline **2026-09-14**), which introduces a prepaid balance that can hit zero and stop extraction. Vertex (`aiplatform.googleapis.com`) stays on GCP Postpay and draws the credits billing account directly, so there is no balance to keep funded.
     *   Registered only when all of `GOOGLE_VERTEX_PROJECT_ID`, `GOOGLE_VERTEX_CLIENT_EMAIL` and `GOOGLE_VERTEX_PRIVATE_KEY` are set (`GOOGLE_VERTEX_LOCATION` defaults to `global`). All-or-nothing: no call can succeed without all three (the project id is part of the endpoint, the email and key sign the token), so `vertexEnv()` returns null on a partial set and **no leg is registered**. A half-configured service account behaves exactly like an unconfigured one, rather than adding a leg that fails every call.
@@ -215,7 +215,7 @@ backfill is off and translations are cached against the source hash of the uncha
 ### Translation meaning check (daatan#2473)
 
 A non-English forecast is translated to English before it is saved (`translation_detect`), then
-checked: `translation_check` (gemini-2.5-flash with a response schema, primary leg only, one
+checked: `translation_check` (gemini-3.8-flash with a response schema, primary leg only, one
 15 s abort over the whole call) compares the author's original with the English and lists only
 changes of meaning that alter what the forecast is about or how it resolves. When it lists
 one, `translation_grounded` translates again on Vertex with the `googleSearch` tool, outside

@@ -468,10 +468,10 @@ describe('normalizeForecastToEnglish — meaning check (daatan#2473)', () => {
     })
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
-    expect(url).toContain('/models/gemini-2.5-flash:generateContent')
+    expect(url).toContain('/models/gemini-3.8-flash:generateContent')
     const body = JSON.parse(String(init.body))
     expect(body.tools).toEqual([{ googleSearch: {} }])
-    expect(body.generationConfig).toEqual({ temperature: 0 })
+    expect(body.generationConfig).toEqual({ temperature: 0, thinkingConfig: { thinkingBudget: 512 } })
     const prompt: string = body.contents[0].parts[0].text
     expect(prompt).toContain('"ישר" became "National Unity": a different party')
     expect(prompt).toContain('search for it')

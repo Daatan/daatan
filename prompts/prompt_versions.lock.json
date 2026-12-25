@@ -10,9 +10,9 @@
       "schema_chars": null
     },
     "backfill-rules": {
-      "version": "v1",
-      "hash": "27cf32cce7e08038",
-      "chars": 326,
+      "version": "v2",
+      "hash": "2d93ba67393baf6d",
+      "chars": 480,
       "schema": "rulesSchema",
       "schema_hash": "27be7d5cc54e059a",
       "schema_chars": 239

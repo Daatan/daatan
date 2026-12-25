@@ -383,7 +383,7 @@ export async function groundedTranslateToEnglish(
       }),
     )
     const model = stageModel('translation_grounded')
-    const { temperature } = applyQuirks(model, entry.params, entry.force)
+    const { temperature, reasoningBudget } = applyQuirks(model, entry.params, entry.force)
     const token = await vertexAccessToken(env)
     const res = await fetch(vertexEndpoint(env, model, 'generateContent'), {
       method: 'POST',
@@ -391,7 +391,10 @@ export async function groundedTranslateToEnglish(
       body: JSON.stringify({
         contents: [{ role: 'user', parts: [{ text: prompt }] }],
         tools: [{ googleSearch: {} }],
-        generationConfig: temperature !== undefined ? { temperature } : {},
+        generationConfig: {
+          ...(temperature !== undefined ? { temperature } : {}),
+          ...(reasoningBudget !== undefined ? { thinkingConfig: { thinkingBudget: reasoningBudget } } : {}),
+        },
       }),
       signal: controller.signal,
     })
