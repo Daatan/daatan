@@ -101,13 +101,11 @@ export function rebuildLlmService(): void {
   llmService = new ResilientLLMService(buildProviders())
 }
 
-// OpenRouter model IDs that have been renamed; map old → current.
-const OPENROUTER_MODEL_ALIASES: Record<string, string> = {
-  'google/gemini-2.5-flash-preview:free': 'google/gemini-2.5-flash:free',
-  'google/gemini-2.5-flash-preview':      'google/gemini-2.5-flash',
-  'google/gemini-2.0-flash-exp:free':     'google/gemini-2.0-flash:free',
-  'google/gemini-2.0-flash-exp':          'google/gemini-2.0-flash',
-}
+/**
+ * Gemini 1.x and 2.x. Vertex stops serving 2.5 on 2027-03-31 and the older ones are gone
+ * (daatan#1763), but bots keep such ids in `modelPreference`: they get the chain's model.
+ */
+const RETIRED_GEMINI = /^gemini-[12]\./
 
 /**
  * Creates an LLM service backed by OpenRouter for a specific model.
@@ -121,34 +119,23 @@ export function createBotLLMService(modelName: string): ResilientLLMService {
 
   const providers: LLMProvider[] = []
 
-  // Normalise stale OpenRouter slugs before using them anywhere
-  const resolvedModelName = OPENROUTER_MODEL_ALIASES[modelName] ?? modelName
-  if (resolvedModelName !== modelName) {
-    log.info({ from: modelName, to: resolvedModelName }, 'Resolved deprecated OpenRouter model alias')
-  }
-
-  const isGemini = resolvedModelName.toLowerCase().includes('gemini')
+  const isGemini = modelName.toLowerCase().includes('gemini')
   const vertex = vertexEnv()
 
   // If model looks like a Google model and we have Vertex or a direct key, try Google first
   if (isGemini && (vertex || geminiApiKey)) {
-    // Extract base model name from OpenRouter slug
-    // e.g. "google/gemini-2.0-flash:free" -> "gemini-2.0-flash"
-    let directModelName = resolvedModelName.split(':').shift()?.split('/').pop() || 'gemini-1.5-flash'
-
-    // Remap legacy direct-API model names to the current stable ID
-    if (directModelName === 'gemini-2.0-flash-exp' || directModelName === 'gemini-2.5-flash-preview' || directModelName === 'gemini-1.5-flash' || directModelName === 'gemini-1.5-pro') {
-      directModelName = chainModel('google')
-    }
+    // "google/gemini-3.8-flash:free" -> "gemini-3.8-flash"
+    const requested = modelName.split(':')[0].split('/').pop() ?? ''
+    const directModelName = RETIRED_GEMINI.test(requested) ? chainModel('google') : requested
 
     // Vertex first (#1879): prod containers carry no GEMINI_API_KEY (#1472), so
     // without this leg a Gemini-preference bot gets zero providers.
     if (vertex) {
-      log.info({ modelName: resolvedModelName, directModelName }, 'Trying Vertex provider for bot')
+      log.info({ modelName, directModelName }, 'Trying Vertex provider for bot')
       providers.push(new VertexProvider({ ...vertex, modelName: directModelName }))
     }
     if (geminiApiKey) {
-      log.info({ modelName: resolvedModelName, directModelName }, 'Trying direct Gemini provider for bot')
+      log.info({ modelName, directModelName }, 'Trying direct Gemini provider for bot')
       providers.push(new GeminiProvider({ apiKey: geminiApiKey, modelName: directModelName }))
     }
   }
@@ -158,19 +145,19 @@ export function createBotLLMService(modelName: string): ResilientLLMService {
     // fallback leg works when Gemini/Google is the thing that's unavailable.
     const openrouterModel = isGemini
       ? chainModel('openrouter')
-      : resolvedModelName
+      : modelName
     log.info({ modelName: openrouterModel }, 'Adding OpenRouter provider for bot')
     providers.push(new OpenRouterProvider({ apiKey: openrouterApiKey, modelName: openrouterModel }))
   }
 
   // Final fallback: the chain's stable Gemini model if we have a key and the requested model was Gemini
-  if (resolvedModelName.toLowerCase().includes('gemini') && geminiApiKey) {
+  if (modelName.toLowerCase().includes('gemini') && geminiApiKey) {
     log.info({ modelName: chainModel('google') }, 'Adding the chain Gemini model as final fallback')
     providers.push(new GeminiProvider({ apiKey: geminiApiKey, modelName: chainModel('google') }))
   }
 
   if (providers.length === 0) {
-    log.warn({ modelName: resolvedModelName, hasOpenRouter: !!openrouterApiKey, hasGemini: !!geminiApiKey, hasVertex: !!vertex }, 'No LLM providers available for bot')
+    log.warn({ modelName, hasOpenRouter: !!openrouterApiKey, hasGemini: !!geminiApiKey, hasVertex: !!vertex }, 'No LLM providers available for bot')
   }
 
   return new ResilientLLMService(providers)

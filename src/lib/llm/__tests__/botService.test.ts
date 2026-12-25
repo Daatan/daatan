@@ -56,6 +56,18 @@ describe('createBotLLMService (#1879)', () => {
     expect(providers[1]).toBeInstanceOf(GeminiProvider)
   })
 
+  it.each([
+    ['google/gemini-2.5-flash-preview:free', 'gemini-3.8-flash'],
+    ['google/gemini-2.5-pro', 'gemini-3.8-flash'],
+    ['google/gemini-2.0-flash-exp:free', 'gemini-3.8-flash'],
+    ['google/gemini-3.5-flash-lite', 'gemini-3.5-flash-lite'],
+  ])('sends %s to %s (daatan#1763)', (preference, model) => {
+    process.env.GOOGLE_VERTEX_PROJECT_ID = 'p'
+    process.env.GOOGLE_VERTEX_CLIENT_EMAIL = 'sa@p.iam.gserviceaccount.com'
+    process.env.GOOGLE_VERTEX_PRIVATE_KEY = 'key'
+    expect(providersOf(createBotLLMService(preference))[0]).toMatchObject({ config: { modelName: model } })
+  })
+
   it('has no Google leg for a non-Gemini bot', () => {
     process.env.GOOGLE_VERTEX_PROJECT_ID = 'p'
     process.env.GOOGLE_VERTEX_CLIENT_EMAIL = 'sa@p.iam.gserviceaccount.com'

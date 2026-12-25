@@ -104,8 +104,8 @@ export interface ChainLeg {
 export const CHAIN: readonly ChainLeg[] = [
   {
     provider: 'google',
-    model: 'gemini-2.5-flash',
-    note: 'Both Google legs use this model, so they cannot silently diverge. A stage can set its own (`primary` below).',
+    model: 'gemini-3.8-flash',
+    note: 'Both Google legs use this model, so they cannot silently diverge. Every stage sets its own (`primary` below), so this one serves the bots and any call that names no stage. On 2.5-flash until 2026-12-25 (daatan#1763).',
   },
   {
     provider: 'openrouter',
@@ -158,11 +158,11 @@ export interface StageEntry {
 /**
  * The replacement for `gemini-2.5-flash` and `gemini-2.5-pro`, which Vertex serves until
  * 2027-03-31 (daatan#1763). Stages move one by one, each after its eval passed on this model
- * (from 2026-12-22); the chain default moves last. `gemini-3.5-flash-lite` failed the moderation
+ * (from 2026-12-22); the chain default moved last, on 2026-12-25. `gemini-3.5-flash-lite` failed the moderation
  * and rules-direction evals.
  * `express_topic` and `search_query` moved to `gemini-3.5-flash-lite` instead: see their notes.
  *
- * Since 2026-12-25 every stage names its own model; only the chain default is still 2.5-flash.
+ * Since 2026-12-25 nothing in this registry runs on 2.5.
  * `gemini-3.5-flash-lite` also failed on five more stages that day: it calls 10 ordinary claims of
  * 168 compound, flags sound translations, leaves the wrong party name in 5 of 20 searching retries, changes
  * the claim's meaning in 20 of 40 sets of rules, and finds 0-2 questions in a week of news.

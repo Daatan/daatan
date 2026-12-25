@@ -17,7 +17,9 @@ export type BotWithUser = Awaited<ReturnType<typeof prisma.botConfig.findMany>>[
 
 // ─── LLM call timeout & retry ──────────────────────────────────────────────
 
-const LLM_CALL_TIMEOUT_MS = 10000 // 10 second timeout per LLM call
+// Per provider leg. gemini-3.8-flash writes a forecast without a source topic in 12-21 s (6 calls,
+// 2026-12-25, daatan#1763); gemini-2.5-flash took 6-9 s and the limit was 10 s.
+const LLM_CALL_TIMEOUT_MS = 30_000
 const LLM_RETRY_ATTEMPTS = 2 // Total of 2 attempts (1 initial + 1 retry)
 const LLM_RETRY_DELAY_MS = 1000 // 1 second delay before retry
 
