@@ -512,6 +512,10 @@ a row as `PENDING` (a claim older than 10 min counts as abandoned and can be
 re-claimed), a successful extraction completes it, and everything a run claimed
 but got no signal for is released as `FAILED` with a `statusReason`.
 
+A `COMPLETE` row has a `statusReason` only for the moment a news-indexer push is
+publishing the number that includes it (`publishing`, daatan#2710). A retry of that
+push waits while the mark is fresh and takes over once it is older than 2 minutes.
+
 **Re-claiming a FAILED row** (daatan#1232) is gated on three things, and the gate
 distinguishes *new evidence* from *a retry*:
 

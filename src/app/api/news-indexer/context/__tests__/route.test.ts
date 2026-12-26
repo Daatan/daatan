@@ -25,6 +25,8 @@ vi.mock('@/lib/services/oracle-backfill', () => ({ scheduleOraculReask: vi.fn() 
 vi.mock('@/lib/services/context', () => ({ saveNewsIndexerMatch: vi.fn(), getLatestOracleSnapshot: vi.fn() }))
 vi.mock('@/lib/services/telegram', () => ({ notifyNewsArticleMatched: vi.fn() }))
 vi.mock('@/lib/services/forecast-sources', () => ({ getArticleMetaByUrl: vi.fn() }))
+// Its own behaviour is tested against Postgres (publish-stored-articles.integration.test.ts).
+vi.mock('@/lib/services/publish-stored-articles', () => ({ publishStoredArticles: vi.fn() }))
 vi.mock('@/lib/services/evidence-pool', async (importOriginal) => ({
   // `articleIdsByUrl` is taken from the REAL module — it's a pure function whose
   // contract (skip a URL whose outcome carries a null articleId) the route depends
@@ -34,6 +36,7 @@ vi.mock('@/lib/services/evidence-pool', async (importOriginal) => ({
   recomputeFromPool: vi.fn(),
   claimArticlesForExtraction: vi.fn(),
   failClaimedArticles: vi.fn(),
+  releasePublishingMarks: vi.fn(),
 }))
 
 vi.mock('@/lib/api-error', () => ({
@@ -62,6 +65,7 @@ import {
   claimArticlesForExtraction,
   failClaimedArticles,
 } from '@/lib/services/evidence-pool'
+import { publishStoredArticles } from '@/lib/services/publish-stored-articles'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -130,6 +134,7 @@ describe('POST /api/news-indexer/context', () => {
     // the "something new" path); the skip-when-unchanged path has its own tests below.
     vi.mocked(claimArticlesForExtraction).mockResolvedValue([{ result: 'claimed', articleId: 'row-1' }])
     vi.mocked(failClaimedArticles).mockResolvedValue(undefined)
+    vi.mocked(publishStoredArticles).mockResolvedValue({ kind: 'nothing' })
   })
 
   it('rejects a wrong secret with 401 before doing any work', async () => {
@@ -1215,7 +1220,7 @@ describe('POST /api/news-indexer/context', () => {
 
       await POST(post('test-secret'))
 
-      expect(addArticlesToPool).toHaveBeenCalledWith('pred-1', expect.any(Array), 'news-indexer', expect.any(Map))
+      expect(addArticlesToPool).toHaveBeenCalledWith('pred-1', expect.any(Array), 'news-indexer', expect.any(Map), { publishing: true })
       expect(order).toEqual(['add', 'recompute'])
     })
 
@@ -1750,6 +1755,29 @@ describe('POST /api/news-indexer/context', () => {
       )
 
       expect(failClaimedArticles).toHaveBeenCalledWith('pred-1', ['https://b.com/2'], 'oracle_omitted', undefined)
+    })
+  })
+
+  describe('a duplicate of a stored article (daatan#2710)', () => {
+    beforeEach(() => {
+      vi.mocked(claimArticlesForExtraction).mockResolvedValue([{ result: 'skip_complete', articleId: 'row-1' }])
+    })
+
+    it('answers in_flight while another request is publishing', async () => {
+      vi.mocked(publishStoredArticles).mockResolvedValue({ kind: 'busy' })
+
+      const res = await POST(post('test-secret'))
+
+      expect(await res.json()).toMatchObject({ skipped: 'in_flight', scored: false })
+    })
+
+    it('leaves a latched forecast alone', async () => {
+      vi.mocked(prisma.prediction.findUnique).mockResolvedValue({ ...ACTIVE_PREDICTION, settled: true } as never)
+
+      const res = await POST(post('test-secret'))
+
+      expect(await res.json()).toMatchObject({ skipped: 'already_complete' })
+      expect(publishStoredArticles).not.toHaveBeenCalled()
     })
   })
 })

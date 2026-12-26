@@ -10,6 +10,7 @@ import {
   stanceToPercent,
   stanceStdToPercent,
   enrichOracleSources,
+  toClaimsDetail,
   type EnrichedOracleSource,
 } from '@/lib/services/oracle-snapshot'
 import { saveNewsIndexerMatch, type PublishedEstimate } from '@/lib/services/context'
@@ -19,13 +20,17 @@ import {
   articleIdsByUrl,
   claimArticlesForExtraction,
   failClaimedArticles,
+  releasePublishingMarks,
 } from '@/lib/services/evidence-pool'
+import { publishStoredArticles } from '@/lib/services/publish-stored-articles'
 import { resolvePooledEstimate, type ResolvedPoolEstimate } from '@/lib/services/pooled-estimate'
 import { acceptsEvidence } from '@/lib/services/evidence-eligibility'
 import { notifyNewsArticleMatched } from '@/lib/services/telegram'
 import { createLogger } from '@/lib/logger'
 
 const log = createLogger('news-indexer-context')
+
+type NewsMatch = Parameters<typeof notifyNewsArticleMatched>[1]
 
 
 /**
@@ -158,12 +163,155 @@ const bodySchema = z
     { message: 'Provide either `articles[]` or the single-article fields' },
   )
 
+type ArticleEnrichment = {
+  url: string
+  stance: number | null
+  certainty: number | null
+  claim: string | null
+  reportKind: NewsMatch['reportKind']
+  readerConfidence: NewsMatch['readerConfidence']
+  quantity: NewsMatch['quantity']
+  grounds: NewsMatch['grounds']
+  relevance: number | null
+  authorLean: number | null
+  authorLeanCertainty: number | null
+  consensusView: NewsMatch['consensusView']
+  factSignal: NewsMatch['factSignal']
+  evidenceClass: NewsMatch['evidenceClass']
+  credibilityWeight: number | null
+}
+
+interface PushResult {
+  prediction: { id: string; claimText: string; slug: string | null; confidence: number | null }
+  triggerItem: { title: string; url: string; source?: string | null; snippet: string }
+  triggerUrl: string
+  triggerSimilarity: number
+  articleCount: number
+  enrichedSources: ArticleEnrichment[]
+  probability: number | null
+  ciLow: number | null
+  ciHigh: number | null
+  wasStored: boolean
+  published: PublishedEstimate | null
+  contextSnapshotId: string | null
+  matchedSource: EnrichedOracleSource | null
+  evidencePoolArticleId: string | null
+  poolSize: number | null
+  usableSize: number | null
+}
+
+/** The Telegram line and the response news-indexer records, once the push has its outcome. */
+function notifyAndRespond({
+  prediction,
+  triggerItem,
+  triggerUrl,
+  triggerSimilarity,
+  articleCount,
+  enrichedSources,
+  probability,
+  ciLow,
+  ciHigh,
+  wasStored,
+  published,
+  contextSnapshotId,
+  matchedSource,
+  evidencePoolArticleId,
+  poolSize,
+  usableSize,
+}: PushResult) {
+  // The article that triggered this push — its enrichment is what both the Telegram
+  // notification and the top-level (single-article, back-compat) response fields report.
+  // NO fallback to enrichedSources[0]. If the trigger article isn't in the Oracul's sources it
+  // wasn't extracted, and the honest answer is "no signal" — not a neighbour's. The fallback
+  // that used to sit here was unreachable while PUSH_EVIDENCE_COUNT was 1; prod runs 8, so a
+  // push carries the trigger plus up to 7 neighbours and the trigger is routinely the one the
+  // Oracul drops. news-indexer writes these top-level fields into forecast_match FOR THE
+  // TRIGGER, under the trigger's person_id — so the neighbour's stance was being recorded, and
+  // then scored, against a journalist who never made that claim (daatan#1252). Measured before
+  // the fix: Telegram ledger rows carrying a stance 2,092 vs 767 articles actually extracted
+  // (+173%), against a +7% web control. Every consumer below is `?? null`-guarded already.
+  const triggerEnrich = enrichedSources.find((s) => s.url === triggerUrl) ?? null
+
+  // Notify only when the push produced an estimate AND it was actually stored.
+  // news-indexer re-pushes the same article set on every poll cycle while its
+  // cooldown rolls — the Oracul-null case is one such retry (no estimate to
+  // report yet), and a repeat push that lands on an identical measurement is
+  // another (saveNewsIndexerMatch's dedup catches that one, hence `wasStored`).
+  // Skipping both means every notification reflects a real change.
+  if (probability !== null && wasStored) {
+    void notifyNewsArticleMatched(
+      { id: prediction.id, claimText: prediction.claimText, slug: prediction.slug },
+      {
+        title: triggerItem.title,
+        url: triggerItem.url,
+        source: triggerItem.source ?? null,
+        // What the Oracul actually read out of the article — the claim its numbers scored.
+        // Falls back to the raw snippet when extraction produced no claim text.
+        extract: triggerEnrich?.claim ?? (triggerItem.snippet || null),
+        stance: triggerEnrich?.stance ?? null,
+        certainty: triggerEnrich?.certainty ?? null,
+        relevance: triggerEnrich?.relevance ?? null,
+        authorLean: triggerEnrich?.authorLean ?? null,
+        authorLeanCertainty: triggerEnrich?.authorLeanCertainty ?? null,
+        factSignal: triggerEnrich?.factSignal ?? null,
+        evidenceClass: triggerEnrich?.evidenceClass ?? null,
+        credibilityWeight: triggerEnrich?.credibilityWeight ?? null,
+        consensusView: triggerEnrich?.consensusView ?? null,
+        reportKind: triggerEnrich?.reportKind ?? null,
+        readerConfidence: triggerEnrich?.readerConfidence ?? null,
+        quantity: triggerEnrich?.quantity ?? null,
+        grounds: triggerEnrich?.grounds ?? null,
+      },
+      { similarity: triggerSimilarity, articleCount: articleCount, poolSize, usableSize },
+      {
+        probability: published?.probability ?? probability,
+        previous: prediction.confidence,
+        ciLow: published ? published.ciLow : ciLow,
+        ciHigh: published ? published.ciHigh : ciHigh,
+      },
+      // Rating buttons (daatan#1223) attach directly to the notification; skipped when the
+      // trigger article's pool row couldn't be resolved — nothing to hang the feedback off.
+      evidencePoolArticleId ? { evidencePoolArticleId, contextSnapshotId, matchedSource } : null,
+    )
+  }
+
+  // Top-level fields echo the trigger article's enrichment (back-compat with the
+  // single-article contract); `sources` carries the whole set for the multi push.
+  return NextResponse.json({
+    ok: true,
+    // daatan#1461: say outright whether the Oracul leg ran AND its result was recorded,
+    // instead of making news-indexer infer it from an all-null payload (news-indexer#293).
+    // True on both recorded outcomes — an estimate and an abstention — because both are a
+    // verdict this push produced; false only when nothing was written: the Oracul returned
+    // null (transport/timeout, worth a retry), every article was already claimed, or the
+    // pool recompute failed and the previous estimate was kept (daatan#2113). The
+    // null-shape inference stays valid for older daatan versions, so this is additive.
+    scored: wasStored,
+    stance: triggerEnrich?.stance ?? null,
+    certainty: triggerEnrich?.certainty ?? null,
+    claim: triggerEnrich?.claim ?? null,
+    relevance: triggerEnrich?.relevance ?? null,
+    // The published estimate after this push; `poolProbability` is the pool value it
+    // computed. They differ on an open-ended forecast, whose pool is glided (daatan#2525).
+    probability: published?.probability ?? probability,
+    poolProbability: probability,
+    // The estimate this push REPLACED. news-indexer records it so a match can be read as a
+    // movement (63% → 71%) rather than a bare number, which is what makes a digest legible.
+    // `prediction.confidence` is still the pre-push value here — saveNewsIndexerMatch has run,
+    // but `prediction` is the object we loaded before it.
+    previousProbability: prediction.confidence ?? null,
+    sources: enrichedSources,
+  })
+}
+
 export async function POST(request: NextRequest) {
   const secret = request.headers.get('x-news-indexer-secret')
   if (!env.NEWS_INDEXER_SECRET || !secret || !secretsMatch(secret, env.NEWS_INDEXER_SECRET)) {
     return apiError('Unauthorized', 401)
   }
 
+  // Rows this request marked as being published (daatan#2710), released however it ends.
+  let publishingIds: string[] = []
   try {
     const body = bodySchema.parse(await request.json())
 
@@ -181,6 +329,7 @@ export async function POST(request: NextRequest) {
         claimArchetype: true,
         resolutionRules: true,
         resolveByDatetime: true,
+        settled: true,
       },
     })
 
@@ -276,7 +425,60 @@ export async function POST(request: NextRequest) {
     // available immediately after the claim step for evidencePoolArticleId, matching
     // the id addArticlesToPool itself writes onto rather than a separate re-fetch.
     const claimedArticleIdByUrl = articleIdsByUrl(claimableItems, claimResults)
+    const matchSources = items.map((a) => ({
+      url: a.url,
+      title: a.title,
+      source: a.source ?? null,
+      publishedDate: a.publishedAt ?? null,
+    }))
     if (!claimResults.some((r) => r.result === 'claimed')) {
+      // "Already stored" is not "already published": the snapshot write of the first attempt
+      // may have failed after the pool write (daatan#2710). A latched forecast keeps its pin.
+      const finished = prediction.settled
+        ? { kind: 'nothing' as const }
+        : await publishStoredArticles(prediction, claimResults, matchSources)
+      if (finished.kind === 'published') {
+        const enriched = finished.rows.map((row) => {
+          const detail = toClaimsDetail(row.claimsDetail)?.[0]
+          const claims = Array.isArray(row.claims) ? row.claims : []
+          return {
+            url: items.find((a) => claimedArticleIdByUrl.get(a.url) === row.id)?.url ?? row.url,
+            stance: row.stance,
+            certainty: row.certainty,
+            claim: typeof claims[0] === 'string' ? claims[0] : null,
+            reportKind: detail?.report_kind ?? null,
+            readerConfidence: detail?.reader_confidence ?? null,
+            quantity: detail?.quantity ?? null,
+            grounds: detail?.grounds ?? null,
+            relevance: row.relevanceScore,
+            authorLean: row.authorLean,
+            authorLeanCertainty: row.authorLeanCertainty,
+            consensusView: row.consensusView,
+            factSignal: row.factSignal,
+            evidenceClass: row.evidenceClass,
+            credibilityWeight: row.credibilityWeight !== 1 ? row.credibilityWeight : null,
+          }
+        })
+        return notifyAndRespond({
+          prediction,
+          triggerItem,
+          triggerUrl,
+          triggerSimilarity,
+          articleCount: items.length,
+          enrichedSources: enriched,
+          probability: finished.probability,
+          ciLow: finished.ciLow,
+          ciHigh: finished.ciHigh,
+          wasStored: true,
+          published: finished.published,
+          contextSnapshotId: finished.contextSnapshotId,
+          matchedSource: finished.estimate.snapshotSources.find((x) => x.url === triggerUrl) ?? null,
+          evidencePoolArticleId: claimedArticleIdByUrl.get(triggerUrl) ?? null,
+          poolSize: finished.estimate.poolSize,
+          usableSize: finished.estimate.usableSize,
+        })
+      }
+
       // news-indexer#354: `already_complete` (every skipped item is a finished, identical
       // extraction — retrying can never learn anything new) vs `in_flight` (at least one
       // item is still resolving elsewhere — worth a later retry). A caller that can't tell
@@ -284,7 +486,10 @@ export async function POST(request: NextRequest) {
       // `skip_stale` (daatan#1651) and `skip_undated` (daatan#1679) read as `already_complete`
       // to the caller: both refusals are terminal, a retry can never admit them. Counted
       // separately in the log so each gate arm's rate is visible without a DB query.
-      const skipReason = claimResults.some((r) => r.result === 'skip_pending') ? 'in_flight' : 'already_complete'
+      const skipReason =
+        finished.kind === 'busy' || claimResults.some((r) => r.result === 'skip_pending')
+          ? 'in_flight'
+          : 'already_complete'
       const stale = claimResults.filter((r) => r.result === 'skip_stale').length
       const undated = claimResults.filter((r) => r.result === 'skip_undated').length
       log.info(
@@ -395,19 +600,6 @@ export async function POST(request: NextRequest) {
       credibilityWeight: s.credibility_weight !== 1 ? s.credibility_weight : null,
     }))
 
-    // The article that triggered this push — its enrichment is what both the Telegram
-    // notification and the top-level (single-article, back-compat) response fields report.
-    // NO fallback to enrichedSources[0]. If the trigger article isn't in the Oracul's sources it
-    // wasn't extracted, and the honest answer is "no signal" — not a neighbour's. The fallback
-    // that used to sit here was unreachable while PUSH_EVIDENCE_COUNT was 1; prod runs 8, so a
-    // push carries the trigger plus up to 7 neighbours and the trigger is routinely the one the
-    // Oracul drops. news-indexer writes these top-level fields into forecast_match FOR THE
-    // TRIGGER, under the trigger's person_id — so the neighbour's stance was being recorded, and
-    // then scored, against a journalist who never made that claim (daatan#1252). Measured before
-    // the fix: Telegram ledger rows carrying a stance 2,092 vs 767 articles actually extracted
-    // (+173%), against a +7% web control. Every consumer below is `?? null`-guarded already.
-    const triggerEnrich = enrichedSources.find((s) => s.url === triggerUrl) ?? null
-
     if (oracleForecast) {
       // news-indexer resolves an article's person/outlet identity before pushing
       // (worker/matcher.py) and sends `personId`/`outletId` — and, since news-indexer#302,
@@ -502,7 +694,10 @@ export async function POST(request: NextRequest) {
       // Pass the authors already fetched for this push so overlapping pool URLs aren't re-queried.
       let resolved: ResolvedPoolEstimate | null = null
       try {
-        await addArticlesToPool(prediction.id, oracleSources, 'news-indexer', claimedArticleIdByUrl)
+        publishingIds = claimResults.flatMap((r) => (r.result === 'claimed' && r.articleId ? [r.articleId] : []))
+        await addArticlesToPool(prediction.id, oracleSources, 'news-indexer', claimedArticleIdByUrl, {
+          publishing: true,
+        })
         // The claim step already resolved the trigger article's row id — no re-fetch
         // needed (and `findUnique` on (predictionId, urlHash) is no longer possible
         // post-daatan#1381, that pair isn't unique anymore). `undefined` (claim not
@@ -566,13 +761,6 @@ export async function POST(request: NextRequest) {
         nEff: null,
         ageAdjustedMass: null,
       }
-
-      const matchSources = items.map((a) => ({
-        url: a.url,
-        title: a.title,
-        source: a.source ?? null,
-        publishedDate: a.publishedAt ?? null,
-      }))
 
       if (est.insufficientData) {
         // The whole pool is off-topic — abstain rather than persist a number built from
@@ -740,77 +928,27 @@ export async function POST(request: NextRequest) {
       )
     }
 
-    // Notify only when the push produced an estimate AND it was actually stored.
-    // news-indexer re-pushes the same article set on every poll cycle while its
-    // cooldown rolls — the Oracul-null case is one such retry (no estimate to
-    // report yet), and a repeat push that lands on an identical measurement is
-    // another (saveNewsIndexerMatch's dedup catches that one, hence `wasStored`).
-    // Skipping both means every notification reflects a real change.
-    if (probability !== null && wasStored) {
-      void notifyNewsArticleMatched(
-        { id: prediction.id, claimText: prediction.claimText, slug: prediction.slug },
-        {
-          title: triggerItem.title,
-          url: triggerItem.url,
-          source: triggerItem.source ?? null,
-          // What the Oracul actually read out of the article — the claim its numbers scored.
-          // Falls back to the raw snippet when extraction produced no claim text.
-          extract: triggerEnrich?.claim ?? (triggerItem.snippet || null),
-          stance: triggerEnrich?.stance ?? null,
-          certainty: triggerEnrich?.certainty ?? null,
-          relevance: triggerEnrich?.relevance ?? null,
-          authorLean: triggerEnrich?.authorLean ?? null,
-          authorLeanCertainty: triggerEnrich?.authorLeanCertainty ?? null,
-          factSignal: triggerEnrich?.factSignal ?? null,
-          evidenceClass: triggerEnrich?.evidenceClass ?? null,
-          credibilityWeight: triggerEnrich?.credibilityWeight ?? null,
-          consensusView: triggerEnrich?.consensusView ?? null,
-          reportKind: triggerEnrich?.reportKind ?? null,
-          readerConfidence: triggerEnrich?.readerConfidence ?? null,
-          quantity: triggerEnrich?.quantity ?? null,
-          grounds: triggerEnrich?.grounds ?? null,
-        },
-        { similarity: triggerSimilarity, articleCount: items.length, poolSize, usableSize },
-        {
-          probability: published?.probability ?? probability,
-          previous: prediction.confidence,
-          ciLow: published ? published.ciLow : ciLow,
-          ciHigh: published ? published.ciHigh : ciHigh,
-        },
-        // Rating buttons (daatan#1223) attach directly to the notification; skipped when the
-        // trigger article's pool row couldn't be resolved — nothing to hang the feedback off.
-        evidencePoolArticleId ? { evidencePoolArticleId, contextSnapshotId, matchedSource } : null,
-      )
-    }
-
-    // Top-level fields echo the trigger article's enrichment (back-compat with the
-    // single-article contract); `sources` carries the whole set for the multi push.
-    return NextResponse.json({
-      ok: true,
-      // daatan#1461: say outright whether the Oracul leg ran AND its result was recorded,
-      // instead of making news-indexer infer it from an all-null payload (news-indexer#293).
-      // True on both recorded outcomes — an estimate and an abstention — because both are a
-      // verdict this push produced; false only when nothing was written: the Oracul returned
-      // null (transport/timeout, worth a retry), every article was already claimed, or the
-      // pool recompute failed and the previous estimate was kept (daatan#2113). The
-      // null-shape inference stays valid for older daatan versions, so this is additive.
-      scored: wasStored,
-      stance: triggerEnrich?.stance ?? null,
-      certainty: triggerEnrich?.certainty ?? null,
-      claim: triggerEnrich?.claim ?? null,
-      relevance: triggerEnrich?.relevance ?? null,
-      // The published estimate after this push; `poolProbability` is the pool value it
-      // computed. They differ on an open-ended forecast, whose pool is glided (daatan#2525).
-      probability: published?.probability ?? probability,
-      poolProbability: probability,
-      // The estimate this push REPLACED. news-indexer records it so a match can be read as a
-      // movement (63% → 71%) rather than a bare number, which is what makes a digest legible.
-      // `prediction.confidence` is still the pre-push value here — saveNewsIndexerMatch has run,
-      // but `prediction` is the object we loaded before it.
-      previousProbability: prediction.confidence ?? null,
-      sources: enrichedSources,
+    return notifyAndRespond({
+      prediction,
+      triggerItem,
+      triggerUrl,
+      triggerSimilarity,
+      articleCount: items.length,
+      enrichedSources,
+      probability,
+      ciLow,
+      ciHigh,
+      wasStored,
+      published,
+      contextSnapshotId,
+      matchedSource,
+      evidencePoolArticleId,
+      poolSize,
+      usableSize,
     })
   } catch (error) {
     return handleRouteError(error, 'Failed to process news-indexer context push')
+  } finally {
+    await releasePublishingMarks(publishingIds)
   }
 }

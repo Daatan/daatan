@@ -59,6 +59,44 @@ export const CURRENT_VERSION_ONLY = { supersededAt: null } as const
 export type PoolOrigin = 'analyze' | 'news-indexer' | 'backfill' | 'retry' | 'remediate' | 'creation'
 
 /**
+ * `statusReason` of a COMPLETE row while a push is publishing the number that includes it
+ * (daatan#2710). Cleared when the publish ends, well or badly; one left behind by a killed
+ * process expires after {@link PUBLISH_LEASE_MS}.
+ */
+const PUBLISHING_MARK = 'publishing'
+/** Longer than a pool recompute (`POOL_RECOMPUTE_TIMEOUT_MS`) plus the writes around it. */
+export const PUBLISH_LEASE_MS = 2 * 60 * 1000
+
+/**
+ * Take the publishing mark on stored rows. One `UPDATE`, so of two concurrent callers over
+ * the same rows only one gets a non-zero count.
+ */
+export async function takePublishingMarks(ids: string[]): Promise<number> {
+  const { count } = await prisma.evidencePoolArticle.updateMany({
+    where: {
+      id: { in: ids },
+      status: 'COMPLETE',
+      OR: [{ statusReason: null }, { updatedAt: { lt: new Date(Date.now() - PUBLISH_LEASE_MS) } }],
+    },
+    data: { statusReason: PUBLISHING_MARK },
+  })
+  return count
+}
+
+/** Never throws: a mark that stays behind only delays a retry by {@link PUBLISH_LEASE_MS}. */
+export async function releasePublishingMarks(ids: string[]): Promise<void> {
+  if (ids.length === 0) return
+  try {
+    await prisma.evidencePoolArticle.updateMany({
+      where: { id: { in: ids }, status: 'COMPLETE', statusReason: PUBLISHING_MARK },
+      data: { statusReason: null },
+    })
+  } catch (err) {
+    log.warn({ ids, err }, 'event=evidence_pool_release_publishing_failed')
+  }
+}
+
+/**
  * Write extracted signals onto a batch of already-claimed pool rows, keyed by
  * the exact row id `claimArticleForExtraction`/`claimArticlesForExtraction`
  * returned for each URL (`articleIdByUrl`) — never re-derived by
@@ -82,6 +120,7 @@ export async function addArticlesToPool(
   sources: EnrichedOracleSource[],
   origin: PoolOrigin,
   articleIdByUrl: Map<string, string>,
+  options: { publishing?: boolean } = {},
 ): Promise<void> {
   await Promise.all(
     sources.map(async (s) => {
@@ -136,7 +175,9 @@ export async function addArticlesToPool(
         // successfully extracted) to COMPLETE. Deliberately does not touch
         // contentHash — it's already correct from the claim step.
         status: 'COMPLETE' as const,
-        statusReason: null,
+        // `publishing` marks a stored row whose number is still being written, so a retried
+        // push leaves it alone (daatan#2710). The same write as COMPLETE: no gap between.
+        statusReason: options.publishing ? PUBLISHING_MARK : null,
       }
 
       const id = articleIdByUrl.get(s.url)
