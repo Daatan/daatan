@@ -6,6 +6,7 @@
  *
  *   GOOGLE_VERTEX_PROJECT_ID=<project to bill> [RUNS=1] [OUT=rows.jsonl] npx tsx scripts/eval-grounded-date-release.ts
  *
+ * `--model=` / `--temperature=` override the stage.
  * Uses the caller's `gcloud auth print-access-token` (or VERTEX_ACCESS_TOKEN) for Vertex.
  * 2026-12-01, gemini-2.5-flash: 96/98, p50 0.8 s, p90 1.3 s, max 1.9 s. Both misses keep a date
  * that should go (an annual report past the production gate, a Henley index); no date that should
@@ -18,6 +19,7 @@ import { execSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { modelFlags, applyStage } from './lib/stage-generation'
 
 if (!process.env.GOOGLE_VERTEX_PROJECT_ID) throw new Error('set GOOGLE_VERTEX_PROJECT_ID (the Vertex project to bill)')
 const RUNS = Number(process.env.RUNS ?? 1)
@@ -51,6 +53,8 @@ interface Case { id: string; input: string; claim: string; event: string; date: 
 async function main() {
   const { cases } = JSON.parse(readFileSync(path.join(__dirname, 'fixtures/grounded-date-release-cases.json'), 'utf8')) as { cases: Case[] }
   // Uncapped, so the latency tail is measured rather than cut at the stage's timeout.
+  const { overrides } = modelFlags({ stage: { prefix: '' } })
+  await applyStage('grounded_date_release', overrides.stage)
   const { STAGES } = await import('../src/lib/llm/registry')
   ;(STAGES.grounded_date_release as { timeoutMs?: number }).timeoutMs = 30_000
   const { checkGroundedDateRelease, keepsDate } = await import('../src/lib/llm/groundedDateRelease')

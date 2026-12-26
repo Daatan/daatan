@@ -1,42 +1,30 @@
-import { LLMProvider, LLMRequest, LLMResponse } from './types'
-import { applyQuirks } from './quirks'
-import type { ModelParams } from './registry'
+import { LLMProvider, LLMRequest, LLMResponse, type PrimaryLeg } from './types'
+import { withModelQuirks } from './quirks'
 import { createLogger } from '@/lib/logger'
 import { notifyLlmError } from '@/lib/services/telegram'
 
 const log = createLogger('llm-service')
 
-/** `request` as `provider`'s model should receive it — its registry quirks applied. */
-export function withModelQuirks(provider: LLMProvider, request: LLMRequest): LLMRequest {
-  const model = provider.modelFor?.(request)
-  if (!model) return request
-  const params: ModelParams = {
-    ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
-    ...(request.thinkingBudget !== undefined ? { reasoningBudget: request.thinkingBudget } : {}),
-    ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
-    ...(request.googleSearch ? { googleSearch: true } : {}),
-  }
-  const out = applyQuirks(model, params, request.forceParams)
-  if (out === params) return request
-  const legRequest: LLMRequest = {
-    ...request,
-    temperature: out.temperature,
-    thinkingBudget: out.reasoningBudget,
-    maxTokens: out.maxTokens,
-    googleSearch: out.googleSearch,
-  }
-  if (out.temperature === undefined) delete legRequest.temperature
-  if (out.reasoningBudget === undefined) delete legRequest.thinkingBudget
-  if (out.maxTokens === undefined) delete legRequest.maxTokens
-  if (out.googleSearch === undefined) delete legRequest.googleSearch
-  return legRequest
-}
+export { withModelQuirks }
 
 export class ResilientLLMService {
   private providers: LLMProvider[]
 
-  constructor(providers: LLMProvider[]) {
+  constructor(
+    providers: LLMProvider[],
+    /** Builds the leg for a request that names its own `primary` (`stageLeg.ts`). */
+    private readonly stageLeg?: (primary: PrimaryLeg) => LLMProvider,
+  ) {
     this.providers = providers
+  }
+
+  /** The legs `request` walks: the chain, behind the stage's own leg when it names one. */
+  private legs(request: LLMRequest): LLMProvider[] {
+    if (!request.primary) return this.providers
+    if (!this.stageLeg) {
+      throw new Error(`model registry: stage ${request.stage} names a ${request.primary.provider} primary, and this LLM service can't build one`)
+    }
+    return [this.stageLeg(request.primary), ...this.providers]
   }
 
   /** Number of providers in the chain — callers size their overall deadline from it. */
@@ -50,7 +38,7 @@ export class ResilientLLMService {
    * doesn't set it (express_draft today), its model can't search, or there is no Vertex leg.
    */
   primarySearches(request: LLMRequest): boolean {
-    const first = this.providers[0]
+    const first = this.legs(request)[0]
     if (!request.googleSearch || !first?.supportsGoogleSearch) return false
     return withModelQuirks(first, request).googleSearch === true
   }
@@ -59,7 +47,8 @@ export class ResilientLLMService {
     let lastError: Error | null = null
 
     const stage = request.stage
-    const providers = request.primaryOnly ? this.providers.slice(0, 1) : this.providers
+    const legs = this.legs(request)
+    const providers = request.primaryOnly ? legs.slice(0, 1) : legs
     for (const [i, provider] of providers.entries()) {
       // The caller gave up (its overall deadline passed): starting another leg
       // would only fail instantly, and is not a provider outage worth paging.
@@ -81,7 +70,7 @@ export class ResilientLLMService {
           // #1800: a rescued call ran on a different model (usually another vendor) than
           // the stage asked for. Still not paged, but greppable per stage.
           log.warn(
-            { stage, provider: provider.name, primary: this.providers[0].name, requestedModel: request.model },
+            { stage, provider: provider.name, primary: legs[0].name, requestedModel: request.primary?.model ?? request.model },
             'llm: served by fallback provider',
           )
           return { ...response, fallbackProvider: provider.name }
@@ -102,7 +91,7 @@ export class ResilientLLMService {
     if (request.primaryOnly && lastError) throw lastError
 
     // Every provider failed (or none were configured) — now it's a real outage.
-    const providerChain = this.providers.map((p) => p.name).join(' → ') || 'none'
+    const providerChain = legs.map((p) => p.name).join(' → ') || 'none'
     notifyLlmError(providerChain, lastError?.message ?? 'no LLM providers configured')
     throw new Error(`All LLM providers failed. Last error: ${lastError?.message}`)
   }

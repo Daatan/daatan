@@ -56,6 +56,8 @@ interface Captured {
   timers?: number[]
 }
 const captured: Captured[] = []
+/** Header names and values of each `fetch`, kept beside `captured` for the header goldens. */
+const sentHeaders: Record<string, string>[] = []
 const pendingTimers: number[] = []
 function capture(entry: Omit<Captured, 'timers'>) {
   captured.push({ ...entry, timers: pendingTimers.splice(0) })
@@ -124,6 +126,7 @@ function failingFetch() {
       ? 'vertex'
       : (LEG_OF_HOST[host] ?? 'other')
     capture({ leg, url: url.split('?')[0], body: raw ? scrub(raw) : null })
+    sentHeaders.push({ ...(init?.headers as Record<string, string> | undefined) })
     return new Response(JSON.stringify({ error: { code: 500, message: 'down (test)' } }), {
       status: 500,
       headers: { 'content-type': 'application/json' },
@@ -171,6 +174,7 @@ const realSignalTimeout = AbortSignal.timeout.bind(AbortSignal)
 let fetchMock: ReturnType<typeof failingFetch>
 beforeEach(() => {
   captured.length = 0
+  sentHeaders.length = 0
   pendingTimers.length = 0
   fetchMock = failingFetch()
   vi.stubGlobal('fetch', fetchMock)
@@ -303,6 +307,50 @@ describe('LLM request goldens — outgoing requests (daatan#2287)', () => {
       out.push({ member: { model: m.model, mode: m.mode, route: m.route, region: 'region' in m ? m.region : undefined }, requests: [...captured] })
     }
     expectGolden('panel-members', out)
+  })
+
+  it('every staged call site, self-host shape (Gemini key → OpenRouter → Ollama)', async () => {
+    const schemas = await loadSchemas()
+    const llm = await loadLlm({ GEMINI_API_KEY: 'gemini-test-key', OLLAMA_BASE_URL: 'http://ollama.test:11434' }, true)
+    const { forStage } = await import('@/lib/llm/stageModels')
+    const out: Record<string, unknown>[] = []
+    for (const site of scanSource().calls) {
+      if (site.stage === '(unstaged)') continue
+      captured.length = 0
+      pendingTimers.length = 0
+      const request: Record<string, unknown> = { ...forStage(site.stage as never), prompt: PROMPT }
+      for (const [key, text] of Object.entries(site.params)) {
+        if (key === 'schema') request.schema = schemas[text]
+        else if (literalValue(text) !== undefined) request[key] = literalValue(text)
+      }
+      await expect(llm.llmService.generateContent(request as never)).rejects.toThrow()
+      out.push({ stage: site.stage, file: site.file, legs: [...captured] })
+    }
+    expectGolden('chain-selfhost-stages', out)
+  })
+
+  it('request headers of the chain legs and the AI-panel routes', async () => {
+    const llm = await loadLlm({ ...VERTEX_ENV, GEMINI_API_KEY: 'gemini-test-key', OLLAMA_BASE_URL: 'http://ollama.test:11434' }, false)
+    await expect(llm.llmService.generateContent({ prompt: PROMPT, temperature: 0 })).rejects.toThrow()
+    const chain = sentHeaders.splice(0)
+    const { callPanelMember } = await import('@/lib/llm/panel/client')
+    for (const route of ['vertex', 'vertex-maas', 'openrouter'] as const) {
+      await callPanelMember({ model: `test/${route}-member`, mode: 'ungrounded', route }, PROMPT, 'or-panel-key').catch(() => undefined)
+    }
+    // The Gemini SDK builds its own `Headers` object, which spreads to nothing.
+    expectGolden('request-headers', { chain, panel: sentHeaders.splice(0) })
+  })
+
+  it('an AI-panel member on Bedrock (no live member uses the route)', async () => {
+    setEnv({})
+    vi.stubEnv('AWS_REGION', 'eu-central-1')
+    vi.resetModules()
+    const { callPanelMember } = await import('@/lib/llm/panel/client')
+    for (const region of [undefined, 'us-east-1']) {
+      await callPanelMember({ model: 'test.bedrock-member', mode: 'ungrounded', route: 'bedrock', region }, PROMPT, '').catch(() => undefined)
+    }
+    vi.unstubAllEnvs()
+    expectGolden('panel-bedrock', captured)
   })
 
   it('grounded-date lookup (direct Vertex, googleSearch tool)', async () => {

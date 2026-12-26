@@ -20,7 +20,8 @@
  *
  * SET=tuning or SET=held-out runs one set (default both); CASES_FILE=<json> runs your own.
  * TEMPLATE_FILE swaps in another text of the prompt, to compare against an older version. RUNS
- * per case (default 3), WORKERS (default 6), OUT=<jsonl> keeps every draft. Auth: your gcloud
+ * per case (default 3), `--model=` / `--temperature=` override the draft stage (`--direction-…`,
+ * `--strength-…` the checks), WORKERS (default 6), OUT=<jsonl> keeps every draft. Auth: your gcloud
  * user token (or VERTEX_ACCESS_TOKEN), handed to the app's Vertex leg as in
  * eval-express-grounded.ts. Costs live LLM calls, so it is manual.
  */
@@ -29,6 +30,7 @@ process.env.LOG_LEVEL ??= 'silent'
 import { execSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
+import { modelFlags, applyStage } from './lib/stage-generation'
 
 if (!process.env.GOOGLE_VERTEX_PROJECT_ID) throw new Error('set GOOGLE_VERTEX_PROJECT_ID (the Vertex project to bill)')
 const RUNS = Number(process.env.RUNS ?? 3)
@@ -156,6 +158,10 @@ URL: https://example.com/news/${i + 1}
 }
 
 async function main() {
+  const { overrides } = modelFlags({ draft: { prefix: '' }, direction: { prefix: 'direction-' }, strength: { prefix: 'strength-' } })
+  await applyStage('express_draft', overrides.draft)
+  await applyStage('rules_direction', overrides.direction)
+  await applyStage('rules_strength', overrides.strength)
   const { getPromptTemplate } = await import('../src/lib/llm/bedrock-prompts')
   const { makeExpressDraft } = await import('../src/lib/llm/expressPrediction')
   const { ensureRulesDirection } = await import('../src/lib/llm/rulesDirection')

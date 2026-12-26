@@ -13,6 +13,7 @@
  *   (`translation_grounded`) and the check again, as the create path would after a bad
  *   first translation.
  *
+ * `--model=` / `--temperature=` override `translation_check`, `--retry-…` the searching retry.
  * UNCAPPED=1 lifts the check's 15 s cap so the latency tail is measured rather than cut.
  * THINKING=<tokens> sets the check's thinking budget (unset = the registry's).
  * CONCURRENCY=<n> runs n cases at a time (default 1; latency then includes contention).
@@ -27,6 +28,7 @@ import { execSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { appendFileSync, readFileSync } from 'node:fs'
 import path from 'node:path'
+import { modelFlags, applyStage } from './lib/stage-generation'
 
 if (!process.env.GOOGLE_VERTEX_PROJECT_ID) throw new Error('set GOOGLE_VERTEX_PROJECT_ID (the Vertex project to bill)')
 const MODE = process.env.MODE ?? 'check'
@@ -63,6 +65,13 @@ interface Case { id: string; expect?: 'flag' | 'pass'; original: Fields; english
 
 async function main() {
   const { cases } = JSON.parse(readFileSync(CASES, 'utf8')) as { cases: Case[] }
+  const { overrides } = modelFlags({ check: { prefix: '' }, retry: { prefix: 'retry-' } })
+  await applyStage('translation_check', overrides.check)
+  if (MODE !== 'check') await applyStage('translation_grounded', overrides.retry)
+  if (MODE === 'e2e') {
+    await applyStage('translation_detect')
+    await applyStage('translation')
+  }
   // Before translation.ts loads: it reads the check's cap at import.
   const { STAGES } = await import('../src/lib/llm/registry')
   const check = STAGES.translation_check as { timeoutMs?: number; params: { reasoningBudget?: number } }

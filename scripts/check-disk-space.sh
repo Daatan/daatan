@@ -10,10 +10,8 @@ set -e
 # pre-migrate dump; at 90% of 38 GB neither fits (daatan#2168).
 THRESHOLD=${DISK_ALERT_THRESHOLD:-85}
 ENVIRONMENT=${1:-staging}
-# The EC2 instance id; elsewhere (the GCE VM, Daatan/platform#74) the metadata server refuses this
-# path, and -f keeps its error page out of the HTML-mode alert.
-INSTANCE_ID=$(curl -sf --max-time 3 http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null) ||
-    INSTANCE_ID=$(hostname)
+# Names the box in the alert.
+INSTANCE_ID=$(hostname)
 # On a timer (the GCE unit sets ALERT_COOLDOWN_SECONDS) a full disk would alert every run: at most
 # one alert per cooldown while it lasts. 0, the default, alerts every run, as on AWS where
 # watchdog.yml runs this a few times a day.
