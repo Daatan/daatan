@@ -38,7 +38,7 @@ The main `llmService` tries providers in this order; each leg is **registered on
 
 **Bots** use a separate service, `createBotLLMService(modelPreference)`, with its own Gemini + OpenRouter chain for per-bot model selection. `OPENROUTER_API_KEY` (read from the environment only) is needed for a non-Gemini `modelPreference`, or for a Gemini one when both Vertex and the Developer API are unavailable; a Gemini-preference bot can run on Vertex alone. Such a bot tries Vertex first (#1879/#1888 — daatan.com carries no `GEMINI_API_KEY` since #1472, so without this leg such a bot had zero Google providers), then the direct Developer-API leg when `GEMINI_API_KEY` is set (self-host), then the chain's non-Google OpenRouter model (`chainModel('openrouter')`, the paid `meta-llama/llama-3.3-70b-instruct`).
 
-**The AI panel (LASSO)** does not use this chain either: `src/lib/llm/panel/client.ts` calls each member (`PANEL_MEMBERS` in `registry.ts`; the type is in `src/lib/llm/panel/roster.ts`) on its own route — `openrouter`, `bedrock`, `vertex` (Gemini `generateContent`) or `vertex-maas` (open-weight models Vertex hosts, through its OpenAI-compatible endpoint). Since daatan#2458 three members run on Vertex MaaS and one on Vertex; no member uses the `openrouter` or `bedrock` route, which stay supported. The Gemini member moved from an OpenRouter `google-vertex` pin to direct Vertex in #1513, and from `gemini-2.5-flash` to `gemini-3.5-flash-lite` in #1763: a non-thinking model is required because Vertex counts thought tokens against the panel's 64-token cap, so the main chain's model choice does not apply to it. See [LASSO.md](LASSO.md).
+**The AI panel (LASSO)** does not use this chain either: `src/lib/llm/panel/client.ts` calls each member, as a single `LLMProvider` leg with no fallback, (`PANEL_MEMBERS` in `registry.ts`; the type is in `src/lib/llm/panel/roster.ts`) on its own route — `openrouter`, `bedrock`, `vertex` (Gemini `generateContent`) or `vertex-maas` (open-weight models Vertex hosts, through its OpenAI-compatible endpoint). Since daatan#2458 three members run on Vertex MaaS and one on Vertex; no member uses the `openrouter` or `bedrock` route, which stay supported. The Gemini member moved from an OpenRouter `google-vertex` pin to direct Vertex in #1513, and from `gemini-2.5-flash` to `gemini-3.5-flash-lite` in #1763: a non-thinking model is required because Vertex counts thought tokens against the panel's 64-token cap, so the main chain's model choice does not apply to it. See [LASSO.md](LASSO.md).
 
 **The express grounded-date lookup** (`src/lib/llm/groundedDateLookup.ts`, #1706) is also deliberately outside the chain: it needs Gemini's `googleSearch` tool on `gemini-3.8-flash` without a schema, so it calls Vertex directly and is skipped when Vertex isn't configured. Since daatan#2290 the express draft can search by itself (the `googleSearch` stage param, below; off for now); a draft that searched never gets the lookup. See [Express prediction date grounding](#express-prediction-date-grounding-1086) below.
 
@@ -56,8 +56,9 @@ and `src/lib/llm/__tests__/registry.test.ts` checks it in CI. What it holds:
 - **`CHAIN`** — the shared chain's legs in order (Google → OpenRouter → Ollama) and
   each leg's model. `buildProviders()` walks it; each leg still registers only when configured.
   The bots' fallbacks reuse these models.
-- **`STAGES`** — one entry per `LLM_STAGES` member: its own primary model (a Google model for
-  now), `params` (`temperature`, `reasoningBudget`, `googleSearch`), `timeoutMs` for the primary leg, `force`,
+- **`STAGES`** — one entry per `LLM_STAGES` member: its own `primary` provider and model
+  (see [A stage on another provider](#a-stage-on-another-provider)), `params` (`temperature`,
+  `reasoningBudget`, `maxTokens`, `googleSearch`), `timeoutMs` for the primary leg, `force`,
   and optional `eval` / `evalResult` (CI fails when `evalResult.model` is no longer the stage's
   model: re-run the eval after a swap). Call sites spread `forStage('<stage>')` and pass only
   the prompt, the schema and runtime arguments (`primaryOnly`, `signal`); a static test
@@ -71,6 +72,36 @@ and `src/lib/llm/__tests__/registry.test.ts` checks it in CI. What it holds:
 - **`EVIDENCE_SECOND_OPINION`**, and the AI panel: `PANEL_MEMBERS` / `GROUNDED_PANEL_MEMBERS`
   (rules in [LASSO.md](LASSO.md) §5: a new model is a new member and a new Brier series) and
   `PANEL_PARAMS` (temperature 0, reasoning off, 64 tokens).
+
+#### A stage on another provider
+
+`primary: { provider: 'openrouter' | 'ollama', model }` is the whole swap. That stage then
+gets a leg of its own (`stageLeg.ts`) **ahead of the whole chain**: its own model first, then
+Vertex, OpenRouter and Ollama as for any call, each on its chain model. `primaryOnly` uses the
+stage's leg only. No stage does this today.
+
+The stage's settings are translated for that leg, not dropped:
+
+| Setting | OpenRouter | Ollama |
+|---|---|---|
+| schema | `response_format` JSON Schema (`jsonSchema.ts`; `strict` only when every property is required) | `format` |
+| `reasoningBudget: 0` | `reasoning: {enabled: false}` | `think: false` |
+| `reasoningBudget` > 0 | `reasoning: {max_tokens}` | refused |
+| `maxTokens` | `max_tokens` | `options.num_predict` |
+| `timeoutMs` | the leg's limit | the leg's limit |
+| `googleSearch` | refused | refused |
+
+OpenRouter is told `require_parameters: true`, so it does not route to a backend that would
+ignore one of these. "Refused" means `assertStagePrimaries()` (`validateStages.ts`) throws when
+the LLM service loads and at server startup, and the registry test fails in CI first. It also
+refuses a non-Google primary for `grounded_date` and `translation_grounded` (they call Vertex
+directly), and a model quirk that would drop or change a param on the stage's own model. A
+missing OpenRouter key or `OLLAMA_BASE_URL` can't be known then: the leg fails with that
+reason and the chain answers.
+
+The **chain's** OpenRouter and Ollama legs are unchanged and still lenient: behind a Google
+primary they take the prompt, temperature and `maxTokens`, and no schema enforcement or
+thinking budget.
 
 Per-stage notes worth keeping in mind:
 
@@ -145,10 +176,13 @@ the self-host OpenRouter model (admin setting → `OPENROUTER_MODEL` →
     *   (`oracle.ts`, the client for the Oracul `/llm` endpoint on Bedrock/Nova, was deleted with that leg in #2550.)
     *   `ollama.ts`: HTTP client for Ollama API.
     *   `openrouter.ts`: HTTP client for OpenRouter API (main-chain fallback + bots).
+    *   `exact/`: legs that send what the request carries, with no defaults — `openrouter.ts` and `ollama.ts` (a stage's own primary), `openrouter.ts`, `vertex.ts` and `vertexMaas.ts` (the AI panel).
+    *   `adapters/bedrock.ts`: Bedrock Converse, the only place the app imports the Bedrock SDK.
+*   **`src/lib/llm/stageLeg.ts`** / **`validateStages.ts`** / **`jsonSchema.ts`**: a stage's non-Google primary — its leg, the startup refusal, the schema translation.
 *   **`src/lib/llm/service.ts`**: `ResilientLLMService` class that handles the retry/fallback logic.
 *   **`src/lib/llm/bedrock-prompts.ts`**: the `PROMPTS` record and `getPromptTemplate()` / `fillPrompt()`. (Name kept from when it fetched from Bedrock; ~30 `getPromptTemplate` call sites.)
 *   **`src/lib/llm/index.ts`**: Instantiates and exports `llmService` and `createBotLLMService`.
-*   **`src/lib/llm/panel/`**: the AI panel (LASSO) — `roster.ts` (member type and helpers; the members are in `registry.ts`), `client.ts` (per-route calls), `context.ts` (grounded-indexer snippets).
+*   **`src/lib/llm/panel/`**: the AI panel (LASSO) — `roster.ts` (member type and helpers; the members are in `registry.ts`), `client.ts` (picks each member's adapter and reads its answer), `context.ts` (grounded-indexer snippets).
 *   **`src/lib/llm/groundedDateLookup.ts`**: the web-grounded scheduled-event date lookup used by express prediction (#1706).
 
 ## Prompts
@@ -262,6 +296,8 @@ const response = await botLlm.generateContent({ prompt: "..." })
     `modelFor()` so its model's registry quirks apply.
 2.  Add the provider to `ChainProvider` and a leg to `CHAIN` in `registry.ts`, and its
     branch to `buildProviders()` in `src/lib/llm/index.ts`.
+3.  To let a stage name it as `primary`: add it to `NonGoogleProvider`, `stageLeg.ts` and
+    `validateStages.ts`, with a leg in `providers/exact/`.
 
 ## Oracul API Integration
 
