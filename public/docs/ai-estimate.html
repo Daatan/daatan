@@ -455,7 +455,7 @@ html:not(.js) #bar { display: none }
 </div>
 <div style="display:flex; gap:64px; align-items:center">
 <div class="fade" style="--i:1; position:relative; width:880px; height:580px">
-<svg aria-label="Two curves from 50% at the last anchor to the deadline: ‘will X happen by D’ glides down toward 3%, ‘will X still hold at D’ glides up toward 97%" style="position:absolute; left:0; top:0" width="880" height="520" viewBox="0 0 880 520">
+<svg aria-label="Two curves from 50% at the latest evidence to the deadline: ‘will X happen by D’ glides down toward 3%, ‘will X still hold at D’ glides up toward 97%" style="position:absolute; left:0; top:0" width="880" height="520" viewBox="0 0 880 520">
 <line x1="40" y1="500" x2="840" y2="500" stroke="#C9C2B2" stroke-width="2"/>
 <line x1="40" y1="260" x2="840" y2="260" stroke="#C9C2B2" stroke-width="2" stroke-dasharray="10 10"/>
 <line x1="840" y1="20" x2="840" y2="500" stroke="#C9C2B2" stroke-width="2"/>
@@ -466,17 +466,17 @@ html:not(.js) #bar { display: none }
 <p style="position:absolute; left:280px; top:20px; width:360px; font-size:24px; font-weight:600; color:#8C540A">Will X still hold at D?</p>
 <p style="position:absolute; left:280px; top:456px; width:360px; font-size:24px; font-weight:600; color:#2B62A6">Will X happen by D?</p>
 <p style="position:absolute; left:0px; top:192px; width:90px; font-size:24px; font-weight:600; color:#111C2B">50%</p>
-<p style="position:absolute; left:0px; top:536px; width:300px; font-size:24px; color:#626879">last anchor</p>
+<p style="position:absolute; left:0px; top:536px; width:300px; font-size:24px; color:#626879">latest evidence</p>
 <p style="position:absolute; left:640px; top:536px; width:240px; font-size:24px; color:#626879; text-align:right">deadline</p>
 </div>
 <div style="flex:1; display:flex; flex-direction:column; gap:28px">
 <div class="rise" style="--i:2; display:flex; flex-direction:column; gap:8px">
-<p class="formula" style="font-size:40px">P = 1 − (1 − P_last)^c</p>
-<p class="text">c is the share of the remaining time still left since the last anchor. “Still holds at D” questions use P_last^c and drift up.</p>
+<p class="formula" style="font-size:40px">P = 1 − (1 − P_pool)^c</p>
+<p class="text">c = time left ÷ (time left + age of the evidence), so older evidence means a smaller c. “Still holds at D” questions use P_pool^c and drift up.</p>
 </div>
 <p class="text-lg rise" style="--i:3; border-top:2px solid #E2DDD0; padding-top:24px">A daily job re-quotes the number. Published values stay within 3–97%.</p>
 <p class="text-lg rise" style="--i:4">Only open-ended questions glide. One that resolves on a scheduled date, like an election, holds its level.</p>
-<p class="text-lg rise" style="--i:5">New evidence restarts the glide only if it moves the number by 3 points or more.</p>
+<p class="text-lg rise" style="--i:5">The age is a weighted average over the articles behind P_pool, so fresh evidence brings the number back close to P_pool.</p>
 </div>
 </div>
 </section>

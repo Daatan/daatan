@@ -198,6 +198,7 @@ What else differs from staging:
   |---|---|---|
   | `daatan-backup.timer` | 04:00 | `backup-db.sh`, then `verify-backup.sh` |
   | `daatan-backup-dump.timer` | 16:00 | `backup-db.sh` only: no restore check in the day (daatan#2495) |
+  | `daatan-uploads-backup.timer` | 02:30 | copy of the uploads volume to the backup bucket (daatan#2563) |
   | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` |
   | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` |
   | `daatan-disk-check.timer` | every 15 min | `check-disk-space.sh production` |
@@ -242,7 +243,8 @@ What else differs from staging:
     them on but a person**, in the cutover window (platform#74, W7):
     ```bash
     sudo systemctl enable --now daatan-backup.timer daatan-backup-dump.timer \
-      daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer
+      daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer \
+      daatan-uploads-backup.timer
     # Only after archive/context-snapshot-sources/ is synced from S3 and compared (docs/DATABASE.md):
     sudo systemctl enable --now daatan-snapshot-strip.timer
     systemctl list-timers 'daatan-*'
@@ -259,7 +261,7 @@ What else differs from staging:
   - **Taking the VM out of production after the timers are on:** removing the marker does not stop
     them. Run `sudo systemctl disable --now daatan-backup.timer daatan-backup-dump.timer
     daatan-snapshot-strip.timer daatan-market-sync.timer daatan-disk-check.timer
-    daatan-health-check.timer` first, or deploy
+    daatan-health-check.timer daatan-uploads-backup.timer` first, or deploy
     once more after the marker is gone.
   - Staging has none of these units; `install-host-jobs.sh staging` removes any it finds.
 
@@ -399,7 +401,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 | Backup and restore verification (`aws s3`) | `scripts/backup-db.sh`, `verify-backup.sh` | **Done for both:** with `DEPLOY_PLATFORM=gcp` they use `gcloud storage` against `GCS_BACKUP_BUCKET` (default the production bucket); without it nothing changes. The bucket keeps each object 14 days and refuses to delete it, so a dump goes to `backups/incoming/` first and is copied into `backups/` only once it is complete; the bucket's 30-day lifecycle rule expires both, in place of the keep-60 prune. `gce-deploy` ships both scripts to the VM |
 | Snapshot strip (`aws s3`) | `scripts/strip-snapshot-sources.sh` | **Done:** with `DEPLOY_PLATFORM=gcp` it keeps the archive in `gs://<GCS_BACKUP_BUCKET>/archive/context-snapshot-sources/` with `gcloud storage`; without it nothing changes. `gce-deploy` ships it to the VM. **Before its first run on GCE, sync `archive/` from S3 and compare object counts and sizes:** the archive is the only copy of what the strip removed, and a restore reads only from the platform's own bucket |
 | Operator scripts: `restore_secrets.sh` (Secrets Manager), `rotate-ses-smtp-credentials.sh` (IAM, SES) | `scripts/` | Rewrite or retire alongside the services they touch |
-| EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | **Done:** the EC2 path with `curl -f`, the host name anywhere else. Both run from timers on the VM (`daatan-disk-check`, `daatan-health-check`) |
+| EC2 instance id from the metadata service | `scripts/check-disk-space.sh`, `check-system-health.sh` | **Done:** the host name; the EC2 lookup is removed. Both run from timers on the VM (`daatan-disk-check`, `daatan-health-check`) |
 | EventBridge → SSM schedules: backup 04/16 UTC, strip 10 UTC, market sync hourly :47 | Deleted from `terraform/` (daatan#2566) | **Done:** systemd timers on the VM (`infra/gcp/systemd/`), with an `OnFailure=` Telegram alert. Turned on by hand in the cutover window |
 | EventBridge staging stop, 03 UTC | Deleted from `terraform/` | **Done:** systemd timer |
 | Prod certificate renewal by DNS-01 (`certbot/dns-route53`) | `docker-compose.prod.yml` | **Done:** HTTP-01 through nginx, as on staging |
@@ -410,7 +412,7 @@ A dump of 256 KiB or more is a real database and goes through Phase 4b as usual.
 |---|---|
 | `deploy.yml` | None since daatan#2570 (the ECR push; the AWS deploy went in daatan#2564) |
 | `rollback.yml`, `backup.yml` | None since daatan#2564 |
-| `watchdog.yml` | CloudWatch alarms. Backup and strip freshness read GCS through gha-deploy's list-only grant on the bucket (S3 only while `PROD_PLATFORM` is unset); the staging gate reads the GCE VM since daatan#2463 |
+| `watchdog.yml` | CloudWatch alarms. Backup and strip freshness read GCS through gha-deploy's list-only grant on the bucket; the staging gate reads the GCE VM since daatan#2463 |
 | `cert-expiry.yml` | None since daatan#2463 (the staging gate reads the GCE VM) |
 | `oracle-jev-watchdog.yml` | Deleted (Daatan/platform#76). The checks run from retro's `oracle-watchdog.yml` against the GCE VM |
 | `cost-report*.yml`, `llm-waste-report.yml` | Cost Explorer and billing; SSM read of the OpenRouter key |
@@ -448,7 +450,7 @@ Not wired up in this change.
   - Every surface shows the upload: the Prisma client returns `user.image` as `avatarUrl || image` (daatan#2556, `docs/DATABASE.md`).
 - **Ownership:** the image creates `/data/uploads` owned by `nodejs`. Docker seeds a new named volume from it, so the first deploy needs no step on the VM.
 - **Upload size:** nginx allows 6 MB on `/api/profile/avatar`, above the route's 5 MB limit. The default is 1 MB.
-- **Backup:** the volume lives on the VM's boot disk, so the daily disk snapshots cover it (platform `gcp/compute.tf`, 7 kept).
+- **Backup:** the volume lives on the VM's boot disk, so the daily disk snapshots cover it (platform `gcp/compute.tf`, 7 kept). `daatan-uploads-backup.timer` also copies it daily to `gs://<prod backup bucket>/uploads/` (daatan#2563; restore and checks in `docs/DEPLOYMENT.md`, "Uploads backup").
 - **Moving to another host:** copy the volume's directory. `docker volume inspect daatan-uploads-production` shows where it is on disk.
 
 Before this, the S3 driver had no bucket name in the container, and every upload failed with `Uploads bucket is not configured`. The AWS uploads buckets never held an object and are removed (Daatan/platform#76).

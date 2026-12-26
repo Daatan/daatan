@@ -14,6 +14,8 @@ import { parseAdminEmails, resolveAdminRole } from "@/lib/auth/oidc"
 import { isEmailDomainAllowed, parseAllowedDomains } from "@/lib/auth/access"
 import { authorizeCredentials } from "@/lib/auth/credentials"
 import { logSignIn } from "@/lib/auth/sign-in-audit"
+import { consentRecord, hasConsentCookie, isUnconsentedGoogleSignUp } from "@/lib/auth/consent"
+import { refreshSessionToken } from "@/lib/auth/session-token"
 
 const log = createLogger('auth')
 
@@ -23,13 +25,20 @@ const isTest = process.env.PLAYWRIGHT_TEST === 'true'
 const isStaging = env.APP_ENV === 'staging'
 const isHosted = env.APP_ENV === 'staging' || env.APP_ENV === 'production'
 
+const prismaAdapter = PrismaAdapter(prisma) as Adapter
+
 // Merge Edge-compatible config (`authConfig`, used by middleware) with Node-only
 // features: Prisma adapter, bcrypt-backed Credentials provider, and the
 // Playwright test provider. Keeping these out of `auth.config.ts` is required
 // for middleware to bundle cleanly into the Edge runtime.
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  adapter: PrismaAdapter(prisma) as Adapter,
+  // Consent is written in the same insert that creates an OAuth account.
+  adapter: {
+    ...prismaAdapter,
+    createUser: async (data) =>
+      prismaAdapter.createUser!({ ...data, ...((await hasConsentCookie()) ? consentRecord() : {}) }),
+  },
   debug: isStaging || env.NEXTAUTH_DEBUG === 'true',
   providers: [
     ...authConfig.providers,
@@ -84,12 +93,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // Domain allow-list gate. Applies to every provider (OIDC auto-provisioning,
     // credentials), so only company identities can ever get an account in a
     // self-host. No-op when ALLOWED_EMAIL_DOMAINS is unset (the SaaS deploy).
-    async signIn({ user }) {
+    async signIn({ user, account }) {
       const allowedDomains = parseAllowedDomains(env.ALLOWED_EMAIL_DOMAINS)
-      if (allowedDomains.size === 0) return true
-      if (isEmailDomainAllowed(user?.email, allowedDomains)) return true
-      log.warn({ email: user?.email }, 'Sign-in blocked: email domain not allowed')
-      return false
+      if (allowedDomains.size > 0 && !isEmailDomainAllowed(user?.email, allowedDomains)) {
+        log.warn({ email: user?.email }, 'Sign-in blocked: email domain not allowed')
+        return false
+      }
+      if (account?.provider === 'google' && (await isUnconsentedGoogleSignUp(account.providerAccountId, user?.email))) {
+        return '/auth/signup?error=ConsentRequired'
+      }
+      return true
     },
     async session({ session, token }: { session: Session; token: JWT }) {
       // First call base session callback.
@@ -117,10 +130,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token = await (authConfig.callbacks.jwt as unknown as JwtFn)({ token, user, trigger, session, account, profile })
       }
 
-      const TTL = 5 * 60 * 1000 // 5 minutes
       const isSignIn = !!user
-      const cachedAt = token.cachedAt as number | undefined
-      const stale = !cachedAt || Date.now() - cachedAt > TTL
 
       // Admin bootstrap: promote configured emails (e.g. the org's SSO admins) to
       // ADMIN on sign-in. No-op when OIDC_ADMIN_EMAILS is unset (the SaaS deploy).
@@ -136,33 +146,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
       }
 
-      // `update()` from the client (after an avatar upload, #2556) re-reads the row now instead of
-      // waiting out the TTL. Its payload is ignored: everything below comes from the database.
-      if ((isSignIn || stale || trigger === 'update') && token.sub) {
-        try {
-          const dbUser = await prisma.user.findUnique({
-            where: { id: token.sub },
-            select: { role: true, username: true, name: true, image: true, avatarUrl: true, rs: true, eloRating: true },
-          })
-
-          if (!dbUser) {
-            token.userDeleted = true
-            return token
-          }
-
-          token.role = dbUser.role
-          token.username = dbUser.username
-          token.name = dbUser.name ?? token.name
-          token.picture = dbUser.avatarUrl || dbUser.image || token.picture
-          token.rs = dbUser.rs
-          token.eloRating = dbUser.eloRating
-          token.cachedAt = Date.now()
-          token.userDeleted = undefined
-        } catch (error) {
-          log.error({ err: error }, 'Error fetching user for JWT cache')
-        }
-      }
-      return token
+      return refreshSessionToken(token, { isSignIn, trigger })
     },
   },
   events: {

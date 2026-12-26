@@ -1,5 +1,11 @@
 import ForecastsTable from '../ForecastsTable'
+import ReportsPanel from '../ReportsPanel'
 
 export default function AdminForecastsPage() {
-  return <ForecastsTable />
+  return (
+    <>
+      <ReportsPanel target="forecast" />
+      <ForecastsTable />
+    </>
+  )
 }
