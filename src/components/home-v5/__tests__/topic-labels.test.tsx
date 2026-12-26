@@ -31,7 +31,7 @@ describe('landing topic labels (daatan#2333)', () => {
       tags: [{ name: 'Geopolitics', slug: 'geopolitics', count: 9 }, { name: 'Chess', slug: 'chess', count: 2 }],
     })
     render(el as ReactElement)
-    expect(screen.getByRole('link', { name: he.topics.names.geopolitics })).toHaveAttribute('href', '/tags/geopolitics')
+    expect(screen.getByRole('link', { name: he.topics.names.geopolitics })).toHaveAttribute('href', '/he/tags/geopolitics')
     expect(screen.getByRole('link', { name: 'Chess' })).toBeInTheDocument()
   })
 
