@@ -11,12 +11,12 @@
  *   lookalike   — articles about the similar known word (what a web search for an unknown
  *                 brand tends to return: "Hungru" → Hungarian food stories)
  * A run passes when claimText contains every `keep` name verbatim (case-insensitive) and
- * none of the `avoid` words. RUNS per case/mode (default 3), MODEL overrides the model.
+ * none of the `avoid` words. RUNS per case/mode (default 3), `--model=` / `--temperature=` (or MODEL) override the stage.
  * Auth as bench-express-draft.ts (VERTEX_ACCESS_TOKEN or gcloud). Costs live LLM calls.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
-import { stageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 
@@ -46,7 +46,8 @@ async function main() {
   const { expressPredictionSchema } = await import('../src/lib/llm/expressPrediction')
   const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
   const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  const draft = await stageGeneration('express_draft', process.env.MODEL)
+  const { overrides } = modelFlags({ draft: { prefix: '', env: 'MODEL' } })
+  const draft = await stageGeneration('express_draft', overrides.draft)
   const endpoint = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${draft.model}:generateContent`
   console.log(`draft: ${draft.model} ${JSON.stringify(draft.config)} (Vertex, project ${project})\n`)
 

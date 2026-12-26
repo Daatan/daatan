@@ -821,6 +821,22 @@ describe('recomputeFromPool', () => {
     expect(body.sources[0].outlet).toBe('Reuters')
   })
 
+  it('sends title and consensus_view, null when the row has none (daatan#1644 2.4)', async () => {
+    findMany.mockResolvedValue([
+      poolArticle({ title: 'A headline', consensusView: 'divided' }),
+      poolArticle({ id: 'bare', title: null, consensusView: null }),
+    ] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => AGGREGATE } as never)
+
+    await recomputeFromPool('pred-1', null, null)
+
+    const body = JSON.parse((mockOraculFetch.mock.calls[0][2] as { body: string }).body)
+    expect(body.sources).toMatchObject([
+      { title: 'A headline', consensus_view: 'divided' },
+      { title: null, consensus_view: null },
+    ])
+  })
+
   it('sends added_at (ingest time) alongside published_date, not instead of it', async () => {
     // daatan#1362. retro computes `days_since_last_complete` from max(added_at) — a
     // freshness-of-COVERAGE signal ("is new evidence still arriving for this claim?").

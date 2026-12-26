@@ -17,7 +17,7 @@
  * daatan#2290 runs):
  *   search    the candidate: SEARCH_MODEL (default gemini-3.5-flash-lite) with Google Search
  *             and no thinking cap, one call; no lookup after a draft that searched.
- *   current   the registry as committed (gemini-2.5-flash, thinking cap 512, no search): the
+ *   current   the registry's `express_draft` entry (`--model=` / `--temperature=` override): the
  *             speculative grounded-date lookup + re-draft run as in prod.
  *   nosearch  SEARCH_MODEL without the tool, as a Google leg without search drafts it; the
  *             lookup runs after an "assumed" draft, as it does for a fallback draft.
@@ -28,6 +28,7 @@
  * the judge over-flags), 0 non-English claims, dates in range >= current with no more
  * confidently wrong ones (outside the range, basis not "assumed"), lower p90. A thinking cap
  * made Flash-Lite skip search (daatan#2290 run 1), so the search arm sends none.
+ * `--search-model=` (or SEARCH_MODEL) and `--judge-model=` (or JUDGE_MODEL) name the other two.
  * RUNS_DATE (default 5), RUNS_POL (default 3), WORKERS (default 6), CASES (comma list of case ids;
  * default all).
  */
@@ -36,6 +37,7 @@ process.env.LOG_LEVEL ??= 'silent'
 import { execSync } from 'node:child_process'
 import { generateKeyPairSync } from 'node:crypto'
 import { appendFileSync } from 'node:fs'
+import { JUDGE_MODEL, modelFlags, applyStage } from './lib/stage-generation'
 
 const PROJECT = process.env.GOOGLE_VERTEX_PROJECT_ID
 if (!PROJECT) throw new Error('set GOOGLE_VERTEX_PROJECT_ID (the Vertex project to bill)')
@@ -45,7 +47,16 @@ const RUNS_POL = Number(process.env.RUNS_POL ?? 3)
 const WORKERS = Number(process.env.WORKERS ?? 6)
 const ARMS = (process.env.ARMS ?? 'search,current,nosearch').split(',') as Arm[]
 type Arm = 'search' | 'current' | 'nosearch'
-const SEARCH_MODEL = process.env.SEARCH_MODEL ?? 'gemini-3.5-flash-lite'
+// `draft` is the `express_draft` stage. The other two are not stages: the daatan#2290 candidate
+// model, which runs with the stage's temperature, and the judge.
+const { overrides } = modelFlags({
+  draft: { prefix: '' },
+  search: { prefix: 'search-', env: 'SEARCH_MODEL', temperature: false },
+  judge: { prefix: 'judge-', env: 'JUDGE_MODEL' },
+})
+const SEARCH_MODEL = overrides.search.model ?? 'gemini-3.5-flash-lite'
+const judgeModel = overrides.judge.model ?? JUDGE_MODEL
+const judgeTemperature = overrides.judge.temperature ?? 0
 const CASES = process.env.CASES ? new Set(process.env.CASES.split(',')) : null
 const picked = (c: { id: string }) => !CASES || CASES.has(c.id)
 
@@ -114,10 +125,10 @@ const judgeSchema = {
   required: ['direction', 'proposition'],
 }
 
-/** The polarity judge (as check-express-polarity.ts), on gemini-2.5-flash, outside the app chain. */
+/** The polarity judge (as check-express-polarity.ts), outside the app chain. */
 async function judge(input: string, claim: string, today: string, attempt = 0): Promise<{ direction: string; proposition: string }> {
   const res = await realFetch(
-    `https://aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/global/publishers/google/models/gemini-2.5-flash:generateContent`,
+    `https://aiplatform.googleapis.com/v1/projects/${PROJECT}/locations/global/publishers/google/models/${judgeModel}:generateContent`,
     {
       method: 'POST',
       signal: AbortSignal.timeout(60_000),
@@ -129,7 +140,7 @@ async function judge(input: string, claim: string, today: string, attempt = 0): 
           'proposition: "different" if, direction aside, subject/condition/threshold/deadline changed materially; adding a default deadline the author left open is not a change.',
           `AUTHOR INPUT: ${input}`, `DRAFT CLAIM: ${claim}`,
         ].join('\n') }] }],
-        generationConfig: { temperature: 0, responseMimeType: 'application/json', responseSchema: judgeSchema },
+        generationConfig: { temperature: judgeTemperature, responseMimeType: 'application/json', responseSchema: judgeSchema },
       }),
     },
   )
@@ -150,6 +161,10 @@ async function main() {
   const ep = await import('../src/lib/llm/expressPrediction')
   const { POLARITY_CASES } = await import('../src/lib/llm/__tests__/expressPolarity.cases')
   if (llmService.legCount !== 1) throw new Error(`expected the Vertex leg alone, got ${llmService.legCount} legs`)
+  await applyStage('express_draft', overrides.draft)
+  await applyStage('grounded_date')
+  await applyStage('grounded_date_release')
+  console.log(`search candidate: ${SEARCH_MODEL}, judge: ${judgeModel} ${JSON.stringify({ temperature: judgeTemperature })}`)
   const template = await getPromptTemplate('express-prediction')
   type Service = import('../src/lib/llm/expressPrediction').ExpressDraftService
   type Request = Parameters<Service['generateContent']>[0]

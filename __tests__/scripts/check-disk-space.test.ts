@@ -16,13 +16,9 @@ const DF = `#!/bin/bash
 echo "Filesystem 1K-blocks Used Available Use% Mounted on"
 echo "/dev/root 40000000 1 1 \${DF_USE}% /"
 `
-// curl: the EC2 metadata path answers $META (404 with -f, as off EC2, when unset); the Telegram
-// call is logged and answers $TG_HTTP.
+// curl: the Telegram call is logged and answers $TG_HTTP.
 const CURL = `#!/bin/bash
-case "$*" in
-  *169.254.169.254*) [ -n "\${META:-}" ] || exit 22; echo "$META" ;;
-  *) echo "$*" >> "$STUB_DIR/telegram.log"; printf '%s' "\${TG_HTTP:-200}" ;;
-esac
+echo "$*" >> "$STUB_DIR/telegram.log"; printf '%s' "\${TG_HTTP:-200}"
 `
 
 const dirs: string[] = []
@@ -66,20 +62,14 @@ function setup() {
 }
 
 describe('check-disk-space.sh', () => {
-  it('off EC2 the alert names the host, not the metadata error page', () => {
+  it('the alert names the host', () => {
     const { run, sent } = setup()
     expect(run({ DF_USE: '91' }).status).toBe(0)
     expect(sent()).toHaveLength(1)
     expect(sent()[0]).toContain('<code>daatan-prod</code>')
   })
 
-  it('on EC2 it names the instance id', () => {
-    const { run, sent } = setup()
-    run({ DF_USE: '91', META: 'i-04ea44d4243d35624' })
-    expect(sent()[0]).toContain('<code>i-04ea44d4243d35624</code>')
-  })
-
-  it('without a cooldown (AWS) every run alerts, and no state is written', () => {
+  it('without a cooldown every run alerts, and no state is written', () => {
     const { dir, run, sent } = setup()
     run({ DF_USE: '91' })
     run({ DF_USE: '91' })

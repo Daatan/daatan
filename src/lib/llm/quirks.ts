@@ -4,6 +4,7 @@
  * through this right before building its request.
  */
 import { MODEL_QUIRKS, normalizeModelId, type ModelParam, type ModelParams, type QuirkRule } from './registry'
+import type { LLMProvider, LLMRequest } from './types'
 
 type QuirkHook = (params: ModelParams) => ModelParams
 
@@ -51,4 +52,30 @@ export function applyQuirks(
     }
   }
   return out
+}
+
+/** `request` as `provider`'s model should receive it — its registry quirks applied. */
+export function withModelQuirks(provider: LLMProvider, request: LLMRequest): LLMRequest {
+  const model = provider.modelFor?.(request)
+  if (!model) return request
+  const params: ModelParams = {
+    ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+    ...(request.thinkingBudget !== undefined ? { reasoningBudget: request.thinkingBudget } : {}),
+    ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
+    ...(request.googleSearch ? { googleSearch: true } : {}),
+  }
+  const out = applyQuirks(model, params, request.forceParams)
+  if (out === params) return request
+  const legRequest: LLMRequest = {
+    ...request,
+    temperature: out.temperature,
+    thinkingBudget: out.reasoningBudget,
+    maxTokens: out.maxTokens,
+    googleSearch: out.googleSearch,
+  }
+  if (out.temperature === undefined) delete legRequest.temperature
+  if (out.reasoningBudget === undefined) delete legRequest.thinkingBudget
+  if (out.maxTokens === undefined) delete legRequest.maxTokens
+  if (out.googleSearch === undefined) delete legRequest.googleSearch
+  return legRequest
 }

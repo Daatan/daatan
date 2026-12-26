@@ -7,7 +7,7 @@
  */
 
 import { randomBytes } from 'crypto'
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { getAppName, getAppUrl, getNoreplyEmail } from '@/lib/branding'
 import { getResend, sendEmail } from '@/lib/services/resend'
@@ -17,6 +17,9 @@ const log = createLogger('auth-email')
 // APP_ENV, not NEXT_PUBLIC_ENV: staging runs the same promoted Docker image as
 // production, so this must read the runtime instance var — see src/env.ts.
 const isStaging  = process.env.APP_ENV === 'staging'
+
+const VERIFY_TTL_MS = 24 * 60 * 60_000
+const SEND_TIMEOUT_MS = 10_000
 
 // ---------------------------------------------------------------------------
 // Token helpers
@@ -47,51 +50,89 @@ export async function createVerificationToken(
   return token
 }
 
-export async function deleteVerificationToken(identifier: string, token: string): Promise<void> {
-  await prisma.verificationToken.delete({
-    where: { identifier_token: { identifier, token } },
+/**
+ * Spends a single-use token and runs `apply` in the same transaction, so a failed write leaves
+ * the link usable. False when the token is unknown, used or expired.
+ */
+async function consumeToken(
+  identifier: string,
+  token:      string,
+  apply:      (tx: TransactionClient) => Promise<unknown>,
+): Promise<boolean> {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.verificationToken.deleteMany({
+      where: { identifier, token, expires: { gt: new Date() } },
+    })
+    if (count === 0) return false
+    await apply(tx)
+    return true
   })
 }
 
+/** Also confirms the address (the link went to it) and ends the account's existing sessions. */
 export async function resetUserPassword(email: string, token: string, hashedPassword: string): Promise<boolean> {
-  const identifier = `reset:${email}`
-  const record = await prisma.verificationToken.findUnique({
-    where: { identifier_token: { identifier, token } },
+  return consumeToken(`reset:${email}`, token, (tx) =>
+    tx.user.update({
+      where: { email },
+      data: { password: hashedPassword, emailVerified: new Date(), sessionVersion: { increment: 1 } },
+    }),
+  )
+}
+
+export async function confirmEmail(email: string, token: string): Promise<boolean> {
+  return consumeToken(email, token, (tx) =>
+    tx.user.update({ where: { email }, data: { emailVerified: new Date() } }),
+  )
+}
+
+/** Creates a fresh confirmation link and emails it. False when it could not be sent. */
+export async function issueVerificationEmail(email: string): Promise<boolean> {
+  const token = await createVerificationToken(email, 'verify', VERIFY_TTL_MS)
+  return sendVerificationEmail(email, token)
+}
+
+/** For "send the link again": does nothing unless the account is still waiting for it. */
+export async function resendVerificationEmail(email: string): Promise<void> {
+  const user = await prisma.user.findUnique({
+    where: { email },
+    select: { emailVerificationRequired: true, emailVerified: true },
   })
-
-  if (!record || record.expires < new Date()) return false
-
-  await prisma.user.update({ where: { email }, data: { password: hashedPassword } })
-  await deleteVerificationToken(identifier, token)
-
-  return true
+  if (!user?.emailVerificationRequired || user.emailVerified) return
+  await issueVerificationEmail(email)
 }
 
 // ---------------------------------------------------------------------------
 // Email senders
 // ---------------------------------------------------------------------------
 
-export async function sendVerificationEmail(to: string, token: string): Promise<void> {
+export async function sendVerificationEmail(to: string, token: string): Promise<boolean> {
   const client = getResend()
   if (!client) {
     log.warn('RESEND_API_KEY not set — skipping verification email')
-    return
+    return false
   }
 
-  const link    = `${getAppUrl()}/api/auth/verify-email?token=${token}&email=${encodeURIComponent(to)}`
+  const link    = `${getAppUrl()}/auth/verify-email?token=${token}&email=${encodeURIComponent(to)}`
   const subject = isStaging ? '[staging] Verify your email' : 'Verify your email'
 
-  await sendEmail(client, {
+  const send = sendEmail(client, {
     from: getNoreplyEmail(),
     to,
     subject,
     html: buildAuthEmail({
       title:      'Verify your email address',
-      message:    `Click the button below to verify your email and activate your ${getAppName()} account. This link expires in 24 hours.`,
+      message:    `Click the button below to verify your email and activate your ${getAppName()} account. This link expires in 24 hours. If you did not create this account, do not confirm it.`,
       buttonText: 'Verify email',
       link,
     }),
   }, log, 'verification email')
+
+  // Sign-up waits for this answer, so a provider that hangs must not hang the form.
+  let timer: ReturnType<typeof setTimeout> | undefined
+  const timeout = new Promise<null>((resolve) => { timer = setTimeout(resolve, SEND_TIMEOUT_MS, null) })
+  const id = await Promise.race([send, timeout])
+  clearTimeout(timer)
+  return id !== null
 }
 
 export async function sendPasswordResetEmail(to: string, token: string): Promise<void> {

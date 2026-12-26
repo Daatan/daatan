@@ -1,0 +1,34 @@
+{
+  "chain": [
+    {
+      "Authorization": "Bearer test-token",
+      "Content-Type": "application/json"
+    },
+    {},
+    {
+      "Authorization": "Bearer or-test-key",
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://daatan.com",
+      "X-Title": "Daatan Bot"
+    },
+    {
+      "Content-Type": "application/json"
+    }
+  ],
+  "panel": [
+    {
+      "Authorization": "Bearer test-token",
+      "Content-Type": "application/json"
+    },
+    {
+      "Authorization": "Bearer test-token",
+      "Content-Type": "application/json"
+    },
+    {
+      "Authorization": "Bearer or-panel-key",
+      "Content-Type": "application/json",
+      "HTTP-Referer": "https://daatan.com",
+      "X-Title": "Daatan AI Panel"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { toError } from '@/lib/utils/error'
 import { safeCallbackPath } from '@/lib/auth/callback-path'
+import { ResendVerification } from '@/components/auth/ResendVerification'
 import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -10,9 +11,12 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { UserPlus, Loader2, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useTranslations } from 'next-intl'
+import { CONSENT_COOKIE, CONSENT_COOKIE_MAX_AGE_S } from '@/lib/auth/consent-cookie'
+import { LEGAL_LAST_UPDATED } from '@/components/legal/version'
 
 export default function SignupClient() {
   const t = useTranslations('auth.signup')
+  const tVerify = useTranslations('auth.verifyEmail')
   const router = useRouter()
   const searchParams = useSearchParams()
   const callbackUrl = safeCallbackPath(searchParams.get('callbackUrl'))
@@ -23,9 +27,12 @@ export default function SignupClient() {
     email: '',
     password: '',
   })
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    searchParams.get('error') === 'ConsentRequired' ? t('consentRequired') : null,
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [awaiting, setAwaiting] = useState<{ email: string; emailSent: boolean } | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -36,12 +43,17 @@ export default function SignupClient() {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, invite }),
+        body: JSON.stringify({ ...formData, invite, acceptedTerms }),
       })
 
+      const data = await res.json()
       if (!res.ok) {
-        const data = await res.json()
         throw new Error(data.error || 'Failed to sign up')
+      }
+
+      if (data.verificationRequired) {
+        setAwaiting({ email: formData.email, emailSent: data.emailSent })
+        return
       }
 
       // Automatically sign in after successful signup
@@ -63,6 +75,33 @@ export default function SignupClient() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const handleGoogleSignUp = () => {
+    if (!acceptedTerms) {
+      setError(t('consentRequired'))
+      return
+    }
+    const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${CONSENT_COOKIE}=${LEGAL_LAST_UPDATED}; Path=/; Max-Age=${CONSENT_COOKIE_MAX_AGE_S}; SameSite=Lax${secure}`
+    signIn('google', { callbackUrl })
+  }
+
+  if (awaiting) {
+    return (
+      <div className="min-h-screen bg-navy-800 flex flex-col items-center justify-center p-4">
+        <div className="max-w-md w-full bg-navy-700 rounded-2xl shadow-xs border border-navy-600 p-8 space-y-6 text-center">
+          <h1 className="text-2xl font-bold text-white">{tVerify('title')}</h1>
+          <p role="status" className="text-gray-400 break-words">
+            {tVerify(awaiting.emailSent ? 'linkSent' : 'linkNotSent', { email: awaiting.email })}
+          </p>
+          <ResendVerification email={awaiting.email} />
+          <Link href="/auth/signin" className="inline-block text-blue-400 hover:text-blue-300 font-medium">
+            {tVerify('signIn')}
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (
@@ -173,7 +212,7 @@ export default function SignupClient() {
         <Button
           variant="outline"
           className="w-full py-3 border-navy-600 hover:bg-navy-800"
-          onClick={() => signIn('google', { callbackUrl })}
+          onClick={handleGoogleSignUp}
           leftIcon={
             <svg className="w-5 h-5" viewBox="0 0 24 24">
               <path

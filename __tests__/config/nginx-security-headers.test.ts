@@ -161,3 +161,13 @@ describe('CSP directive completeness', () => {
     })
   })
 })
+
+// Without `merge`, a location with any add_header of its own sends none of the server's headers.
+describe.each([...ALL_NGINX_CONFIGS, 'infra/nginx/nginx-prod-ssl.conf'])('%s header inheritance', (configFile) => {
+  const content = readConfig(configFile)
+
+  it('merges location headers with the inherited ones, for the whole http block', () => {
+    expect(content).toMatch(/^http \{\n(?:(?!\bserver\s*\{)[^\n]*\n)*?    add_header_inherit merge;/m)
+    expect(content.match(/^\s*add_header_inherit\s/gm)).toHaveLength(1)
+  })
+})

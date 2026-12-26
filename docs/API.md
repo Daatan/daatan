@@ -463,6 +463,9 @@ Add or update the current user's reaction (emoji) on a comment. An unknown or de
 ### `DELETE /api/comments/[id]/react` — Auth
 Remove the current user's reaction.
 
+### `POST /api/reports` — Auth
+Report a comment or a user's forecast to the admins. **Body** `{ commentId | predictionId, reason, details? }`; `reason` is one of `spam`, `abuse`, `unlawful`, `infringement`, `other`; `details` up to 1000 characters. `201` on success. `404` for an item the caller may not view or a deleted comment; `400` for the caller's own content or a bot's forecast; `409` when the caller already has an open report on the item; `429` after 10 reports an hour. Sends a Telegram message. Hides nothing.
+
 ### `POST /api/comments/[id]/translate`
 LLM-translate a comment. Public (no session required). **Body** `{ language }` — a supported locale, else `400`. Rate-limited to 30 requests/hour per IP (429 on exceed); a stored translation is returned first and doesn't count against the quota. An unknown or deleted comment, or one on a forecast the caller may not view (same rule as `GET /api/forecasts/[id]`), is a 404.
 
@@ -757,6 +760,12 @@ List all comments.
 
 ### `DELETE /api/admin/comments/[id]` — Admin / Resolver
 Delete any comment.
+
+### `GET /api/admin/reports?target=comment|forecast` — Admin / Resolver / Approver
+Open reports, oldest first, at most 100. Shown above the tables on `/admin/comments` and `/admin/forecasts`.
+
+### `PATCH /api/admin/reports/[id]` — Admin / Resolver / Approver
+Close a report. The reported item is not changed.
 
 ### `GET /api/admin/bots`
 List all bot configs.
@@ -1099,18 +1108,30 @@ The bot's webhook: the rating-button taps and reply notes (daatan#1223) and `/st
 ### `GET|POST /api/auth/[...nextauth]`
 NextAuth handlers (sign-in, callbacks, session, sign-out) from `src/auth.ts`.
 
+**Google sign-up needs consent.** A Google sign-in that would create an account is redirected to `/auth/signup?error=ConsentRequired` unless the request carries the `daatan_consent` cookie with the current `LEGAL_LAST_UPDATED` value. The sign-up page sets it (10 minutes) when its box is ticked and the Google button is pressed. Existing accounts are never asked. OIDC (self-host) is not gated.
+
 Email + password sign-in (`POST /api/auth/callback/credentials`) is throttled twice:
 - **nginx:** 10 requests/minute per IP, burst 5, `429` on excess (`signin_limit` zone in the prod, staging, combined and local configs under `infra/nginx/`).
 - **App (`src/lib/auth/credentials.ts`):** after 10 failed attempts in 15 minutes for one email (trimmed, lower-cased), further attempts for that email fail without a password check until the window ends. A throttled attempt returns the same `CredentialsSignin` failure as a wrong password, for known and unknown emails alike. A successful sign-in resets the count. The counter is in-memory, per app process.
 
+An account that still has to confirm its address gets `code=email_not_verified` in the failure, only when the password was right. Accounts created before this requirement, and Google sign-in, are not affected.
+
+**Ending sessions.** A password reset raises `users.session_version`. The `jwt` callback (`src/lib/auth/session-token.ts`) compares it on every session check and ends sessions signed in under an older value, at their next request. This costs one primary-key read per check (when the 5-minute profile cache is due for a re-read, the same query serves both).
+
+### `POST /api/auth/verify-email`
+**Body** `{ email, token }`. Confirms the address with the token from the sign-up email (valid 24 h, single use). `400` when the link is expired, used or unknown. The emailed link opens `/auth/verify-email`, which posts here on a button press. Rate-limited to 20 requests/hour per IP.
+
+### `POST /api/auth/resend-verification`
+**Body** `{ email }`. Sends a new link if that account is waiting for one; answers `200 { ok: true }` in every case. Rate-limited to 5 requests/hour per IP and 3/hour per address.
+
 ### `POST /api/auth/signup`
-Register a new account with email + password. **Body** `{ name, email, password, invite? }`. Rate-limited to 5 requests/hour per IP. `403` when the email domain is not in `ALLOWED_EMAIL_DOMAINS` (self-host; no-op when unset), and — when open signup is off (self-host without `SELF_HOST_OPEN_SIGNUP`) — `403 Signup is invite-only` unless `invite` is a valid single-use invite token (see `/api/admin/invites`).
+Register a new account with email + password. **Body** `{ name, email, password, acceptedTerms, invite? }`; `400` unless `acceptedTerms` is `true`. The account records `termsAcceptedAt` and `termsVersion` (the server's `LEGAL_LAST_UPDATED`). Rate-limited to 5 requests/hour per IP. `403` when the email domain is not in `ALLOWED_EMAIL_DOMAINS` (self-host; no-op when unset), and — when open signup is off (self-host without `SELF_HOST_OPEN_SIGNUP`) — `403 Signup is invite-only` unless `invite` is a valid single-use invite token (see `/api/admin/invites`). `201` answers `{ id, name, email, username, verificationRequired, emailSent }`. With a mail provider configured (`RESEND_API_KEY`) the new account must confirm its address before email + password sign-in works; `emailSent: false` means the account exists but the link could not be sent. Without a provider nothing is asked for.
 
 ### `POST /api/auth/forgot-password`
 Send a password reset email. Rate-limited to 5 requests/hour per IP. Always returns 200 to prevent email enumeration.
 
 ### `POST /api/auth/reset-password`
-Reset password using a token from the reset email. **Body** `{ email, token, password }`. Rate-limited to 5 requests/hour per IP.
+Reset password using a token from the reset email (single use). Also confirms the address and ends the account's existing sessions. **Body** `{ email, token, password }`. Rate-limited to 5 requests/hour per IP.
 
 ---
 

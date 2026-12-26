@@ -33,6 +33,7 @@ declare module 'next-auth/jwt' {
     eloRating?: number
     /** Date.now() ms when the DB data was last fetched */
     cachedAt?: number
+    sessionVersion?: number
     /** Set to true when the user was not found in DB */
     userDeleted?: boolean
   }

@@ -785,8 +785,9 @@ event (retro `SourceSignal.consensus_view`, retro#686, extractor prompt v8):
 about what anyone else thinks. It sits beside `authorLean` because it is the same
 shape of judgement about the same article — `authorLean` is what the byline
 *thinks*, this is what the byline says *everyone else* thinks — and it carries the
-same shadow discipline, verbatim: nothing in aggregation or the recompute reads
-it, it is never sent to `/pool/aggregate`, and there is no backfill. Stored as a
+same shadow discipline: nothing in aggregation or the recompute reads it (the
+recompute sends it to `/pool/aggregate` with `title`, and retro uses neither,
+daatan#1644 item 2.4), and there is no backfill. Stored as a
 plain `VARCHAR(16)` like `evidenceClass`, so the read path narrows it back to the
 three-member union rather than casting (`isConsensusView` in `oracle-snapshot.ts`).
 The consumer is Phase 3 S2's shared-information detector: the GAP between a
@@ -1084,6 +1085,38 @@ also handles the rating-button callbacks), aggregated by
 `getRatingFeedbackStats()` for `GET /api/admin/rating-feedback`. Both cascade away with
 their pool row.
 
+## Matrix views — `source_question_cell`, `archetype_tag_base_rates`
+
+Plain read-only views (daatan#1644 items 2.1 and 2.6, migration `20261226120000_matrix_views`).
+Nothing in the app reads them and they are not in `schema.prisma`: query them with SQL. A
+migration that drops or retypes a column they name must drop and re-create the view.
+
+`source_question_cell` has one row per claim of one extraction. A pool row with no
+`claims_detail` appears once with `claim_index` null, so count rows of a pool with
+`count(DISTINCT pool_row_id)`. `column_key` is the source column: `wire:<name>` when the claim's
+`voice.kind` is `wire` and names one, else `outlet:<outlet_id>`, else `source:<source>`. Wire
+names are only lower-cased and trimmed ("AP" and "Associated Press" are two columns), and an
+outlet's rows written without `outlet_id` sit under `source:`. Superseded, excluded, failed and
+dispute-hidden rows are all present and flagged: filter as the queries below do.
+
+`archetype_tag_base_rates` is the share of resolved yes/no questions that came true per
+`claim_archetype` × tag (`tag_slug` null = all tags), with its counts. It leaves out void and
+unresolvable, private questions, retro simulations and disputed calibration pairs. A rate over
+a handful of questions says little; no shrinkage is applied.
+
+The queries the plan asks for, each run by `matrix-views.integration.test.ts`. They take one
+parameter; in `psql` wrap them in `PREPARE q(text) AS …; EXECUTE q('…');`.
+
+| Question | Query |
+|---|---|
+| A pool with its full record | [`pool-full-record.sql`](./queries/matrix/pool-full-record.sql) |
+| A source's column across questions over time | [`source-column.sql`](./queries/matrix/source-column.sql) |
+| A question's estimate series | [`estimate-series.sql`](./queries/matrix/estimate-series.sql) |
+| Base rates of one archetype | [`base-rates.sql`](./queries/matrix/base-rates.sql) |
+
+A filter on `column_key` is computed per row, so the source-column query scans the whole pool
+table. That is fine for a monthly script; do not put it on a request path.
+
 ## External markets — `external_markets`, `external_market_price_snapshots`
 
 Cached Polymarket/Kalshi markets that forecasts link to (many-to-one).
@@ -1366,6 +1399,21 @@ global/all-topics and string-keyed by `(author, outlet)`, not tag-scoped or
 RESOLVER | APPROVER | ADMIN. Self-hosted edition adds `invites` (SHA-256 of
 the token, single-use via `acceptedAt`) and `settings` (key/value overrides of
 .env — SaaS never writes rows).
+
+`users.terms_accepted_at` / `users.terms_version` record consent at sign-up (migration
+`20261226120000`, daatan#1934). Null on accounts older than that, and on bot and OIDC accounts;
+nothing blocks a null.
+
+`content_reports` holds reports of comments and forecasts. A row is open while `closed_at` is null.
+A CHECK allows exactly one of `prediction_id` / `comment_id`, and two partial unique indexes allow one
+open report per person and item; all three live in migration SQL only. A report changes nothing
+about the item.
+
+`users.email_verification_required` is set on password sign-ups made while a mail provider is
+configured; credentials sign-in then waits for `emailVerified`. It is `false` on older accounts,
+so they were not locked out. Don't gate anything on `emailVerified` alone: it is null on many
+valid accounts. `users.session_version` is raised by a password reset and ends older sessions
+(daatan#2220).
 
 `users.feed_tags` (`feedTags String[]`, default `{}`) is the remembered home-feed tag filter
 (daatan#2203). It is written only by `PATCH /api/user/preferences` on an explicit tag toggle or
