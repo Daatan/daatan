@@ -1085,6 +1085,38 @@ also handles the rating-button callbacks), aggregated by
 `getRatingFeedbackStats()` for `GET /api/admin/rating-feedback`. Both cascade away with
 their pool row.
 
+## Matrix views — `source_question_cell`, `archetype_tag_base_rates`
+
+Plain read-only views (daatan#1644 items 2.1 and 2.6, migration `20261226120000_matrix_views`).
+Nothing in the app reads them and they are not in `schema.prisma`: query them with SQL. A
+migration that drops or retypes a column they name must drop and re-create the view.
+
+`source_question_cell` has one row per claim of one extraction. A pool row with no
+`claims_detail` appears once with `claim_index` null, so count rows of a pool with
+`count(DISTINCT pool_row_id)`. `column_key` is the source column: `wire:<name>` when the claim's
+`voice.kind` is `wire` and names one, else `outlet:<outlet_id>`, else `source:<source>`. Wire
+names are only lower-cased and trimmed ("AP" and "Associated Press" are two columns), and an
+outlet's rows written without `outlet_id` sit under `source:`. Superseded, excluded, failed and
+dispute-hidden rows are all present and flagged: filter as the queries below do.
+
+`archetype_tag_base_rates` is the share of resolved yes/no questions that came true per
+`claim_archetype` × tag (`tag_slug` null = all tags), with its counts. It leaves out void and
+unresolvable, private questions, retro simulations and disputed calibration pairs. A rate over
+a handful of questions says little; no shrinkage is applied.
+
+The queries the plan asks for, each run by `matrix-views.integration.test.ts`. They take one
+parameter; in `psql` wrap them in `PREPARE q(text) AS …; EXECUTE q('…');`.
+
+| Question | Query |
+|---|---|
+| A pool with its full record | [`pool-full-record.sql`](./queries/matrix/pool-full-record.sql) |
+| A source's column across questions over time | [`source-column.sql`](./queries/matrix/source-column.sql) |
+| A question's estimate series | [`estimate-series.sql`](./queries/matrix/estimate-series.sql) |
+| Base rates of one archetype | [`base-rates.sql`](./queries/matrix/base-rates.sql) |
+
+A filter on `column_key` is computed per row, so the source-column query scans the whole pool
+table. That is fine for a monthly script; do not put it on a request path.
+
 ## External markets — `external_markets`, `external_market_price_snapshots`
 
 Cached Polymarket/Kalshi markets that forecasts link to (many-to-one).
