@@ -19,7 +19,7 @@ import { resetRateLimitStore } from '@/lib/rate-limit'
 
 const signup = (name: string) => POST(new NextRequest('http://localhost/api/auth/signup', {
   method: 'POST',
-  body: JSON.stringify({ name, email: 'someone@example.com', password: 'Correct-Horse-9-Battery' }),
+  body: JSON.stringify({ name, email: 'someone@example.com', password: 'Correct-Horse-9-Battery', acceptedTerms: true }),
 }))
 
 describe('POST /api/auth/signup — the Daatan account name is reserved (#2301)', () => {

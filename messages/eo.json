@@ -719,7 +719,8 @@
       "google": "Google",
       "alreadyHaveAccount": "Ĉu vi jam havas konton?",
       "signIn": "Ensaluti",
-      "consent": "Mi havas almenaŭ 16 jarojn kaj konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>."
+      "consent": "Mi havas almenaŭ 16 jarojn kaj konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>.",
+      "consentRequired": "Por krei konton, marku la skatolon, kiu konfirmas vian aĝon kaj konsenton kun la Uzkondiĉoj kaj la Privateca Politiko."
     },
     "forgotPassword": {
       "title": "Ĉu vi forgesis la pasvorton?",
@@ -1158,7 +1159,11 @@
     "noMatchesAddTag": "Neniu kongruo. Premu Enter por aldoni \"{tag}\"",
     "cancel": "Nuligi",
     "save": "Konservi",
-    "errorPrefix": "Eraro: {msg}"
+    "errorPrefix": "Eraro: {msg}",
+    "openReports": "Malfermitaj raportoj ({count})",
+    "closeReport": "Fermi raporton",
+    "viewForecast": "Vidi la prognozon",
+    "reportsFailed": "Ne eblis ŝargi aŭ fermi raportojn"
   },
   "wizard": {
     "stepNewsAnchorTitle": "Novaĵa Ankro",
@@ -2573,5 +2578,23 @@
     "decline": "Malakcepti",
     "ok": "Bone",
     "accept": "Akcepti"
+  },
+  "report": {
+    "button": "Raporti",
+    "reasonLabel": "Kialo",
+    "detailsLabel": "Detaloj (nedevige)",
+    "submit": "Sendi raporton",
+    "cancel": "Nuligi",
+    "sent": "Dankon. Via raporto estis sendita.",
+    "already": "Vi jam raportis tion ĉi.",
+    "tooMany": "Tro multaj raportoj. Provu denove poste.",
+    "failed": "Ne eblis sendi la raporton. Provu denove.",
+    "reasons": {
+      "spam": "Spamo",
+      "abuse": "Insultado aŭ ĝenado",
+      "unlawful": "Kontraŭleĝa aŭ kalumnia",
+      "infringement": "Rompas ies rajtojn",
+      "other": "Io alia"
+    }
   }
 }

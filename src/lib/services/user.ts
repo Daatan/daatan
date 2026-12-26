@@ -129,6 +129,8 @@ export interface RegisterUserData {
   hashedPassword: string
   username: string
   slug: string
+  termsAcceptedAt: Date
+  termsVersion: string
 }
 
 export async function registerUser(data: RegisterUserData) {
@@ -139,6 +141,8 @@ export async function registerUser(data: RegisterUserData) {
       password: data.hashedPassword,
       username: data.username,
       slug: data.slug,
+      termsAcceptedAt: data.termsAcceptedAt,
+      termsVersion: data.termsVersion,
     },
   })
 }

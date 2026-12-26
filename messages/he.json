@@ -719,7 +719,8 @@
       "google": "Google",
       "alreadyHaveAccount": "כבר יש לכם חשבון?",
       "signIn": "התחבר",
-      "consent": "אני בן/בת 16 לפחות ומסכים/ה ל<terms>תנאי השימוש</terms> ול<privacy>מדיניות הפרטיות</privacy>."
+      "consent": "אני בן/בת 16 לפחות ומסכים/ה ל<terms>תנאי השימוש</terms> ול<privacy>מדיניות הפרטיות</privacy>.",
+      "consentRequired": "כדי ליצור חשבון, סמנו את התיבה המאשרת את גילכם ואת הסכמתכם לתנאי השימוש ולמדיניות הפרטיות."
     },
     "forgotPassword": {
       "title": "שכחתם סיסמה?",
@@ -1158,7 +1159,11 @@
     "noMatchesAddTag": "אין התאמות. לחץ Enter להוספת \"{tag}\"",
     "cancel": "ביטול",
     "save": "שמור",
-    "errorPrefix": "שגיאה: {msg}"
+    "errorPrefix": "שגיאה: {msg}",
+    "openReports": "דיווחים פתוחים ({count})",
+    "closeReport": "סגירת דיווח",
+    "viewForecast": "צפייה בתחזית",
+    "reportsFailed": "טעינת הדיווחים או סגירתם נכשלה"
   },
   "wizard": {
     "stepNewsAnchorTitle": "עוגן חדשותי",
@@ -2573,5 +2578,23 @@
     "decline": "לא מסכים",
     "ok": "הבנתי",
     "accept": "מסכים"
+  },
+  "report": {
+    "button": "דיווח",
+    "reasonLabel": "סיבה",
+    "detailsLabel": "פרטים (לא חובה)",
+    "submit": "שליחת דיווח",
+    "cancel": "ביטול",
+    "sent": "תודה. הדיווח נשלח.",
+    "already": "כבר דיווחתם על זה.",
+    "tooMany": "יותר מדי דיווחים. נסו שוב מאוחר יותר.",
+    "failed": "לא ניתן היה לשלוח את הדיווח. נסו שוב.",
+    "reasons": {
+      "spam": "ספאם",
+      "abuse": "התעללות או הטרדה",
+      "unlawful": "תוכן בלתי חוקי או לשון הרע",
+      "infringement": "פגיעה בזכויות של אחרים",
+      "other": "אחר"
+    }
   }
 }

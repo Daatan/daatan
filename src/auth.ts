@@ -14,6 +14,7 @@ import { parseAdminEmails, resolveAdminRole } from "@/lib/auth/oidc"
 import { isEmailDomainAllowed, parseAllowedDomains } from "@/lib/auth/access"
 import { authorizeCredentials } from "@/lib/auth/credentials"
 import { logSignIn } from "@/lib/auth/sign-in-audit"
+import { consentRecord, hasConsentCookie, isUnconsentedGoogleSignUp } from "@/lib/auth/consent"
 
 const log = createLogger('auth')
 
@@ -23,13 +24,20 @@ const isTest = process.env.PLAYWRIGHT_TEST === 'true'
 const isStaging = env.APP_ENV === 'staging'
 const isHosted = env.APP_ENV === 'staging' || env.APP_ENV === 'production'
 
+const prismaAdapter = PrismaAdapter(prisma) as Adapter
+
 // Merge Edge-compatible config (`authConfig`, used by middleware) with Node-only
 // features: Prisma adapter, bcrypt-backed Credentials provider, and the
 // Playwright test provider. Keeping these out of `auth.config.ts` is required
 // for middleware to bundle cleanly into the Edge runtime.
 export const { handlers, auth, signIn, signOut } = NextAuth({
   ...authConfig,
-  adapter: PrismaAdapter(prisma) as Adapter,
+  // Consent is written in the same insert that creates an OAuth account.
+  adapter: {
+    ...prismaAdapter,
+    createUser: async (data) =>
+      prismaAdapter.createUser!({ ...data, ...((await hasConsentCookie()) ? consentRecord() : {}) }),
+  },
   debug: isStaging || env.NEXTAUTH_DEBUG === 'true',
   providers: [
     ...authConfig.providers,
@@ -84,12 +92,16 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     // Domain allow-list gate. Applies to every provider (OIDC auto-provisioning,
     // credentials), so only company identities can ever get an account in a
     // self-host. No-op when ALLOWED_EMAIL_DOMAINS is unset (the SaaS deploy).
-    async signIn({ user }) {
+    async signIn({ user, account }) {
       const allowedDomains = parseAllowedDomains(env.ALLOWED_EMAIL_DOMAINS)
-      if (allowedDomains.size === 0) return true
-      if (isEmailDomainAllowed(user?.email, allowedDomains)) return true
-      log.warn({ email: user?.email }, 'Sign-in blocked: email domain not allowed')
-      return false
+      if (allowedDomains.size > 0 && !isEmailDomainAllowed(user?.email, allowedDomains)) {
+        log.warn({ email: user?.email }, 'Sign-in blocked: email domain not allowed')
+        return false
+      }
+      if (account?.provider === 'google' && (await isUnconsentedGoogleSignUp(account.providerAccountId, user?.email))) {
+        return '/auth/signup?error=ConsentRequired'
+      }
+      return true
     },
     async session({ session, token }: { session: Session; token: JWT }) {
       // First call base session callback.

@@ -1367,6 +1367,15 @@ RESOLVER | APPROVER | ADMIN. Self-hosted edition adds `invites` (SHA-256 of
 the token, single-use via `acceptedAt`) and `settings` (key/value overrides of
 .env — SaaS never writes rows).
 
+`users.terms_accepted_at` / `users.terms_version` record consent at sign-up (migration
+`20261226120000`, daatan#1934). Null on accounts older than that, and on bot and OIDC accounts;
+nothing blocks a null.
+
+`content_reports` holds reports of comments and forecasts. A row is open while `closed_at` is null.
+A CHECK allows exactly one of `prediction_id` / `comment_id`, and two partial unique indexes allow one
+open report per person and item; all three live in migration SQL only. A report changes nothing
+about the item.
+
 `users.feed_tags` (`feedTags String[]`, default `{}`) is the remembered home-feed tag filter
 (daatan#2203). It is written only by `PATCH /api/user/preferences` on an explicit tag toggle or
 clear, and applied by `ForecastFeed` (every feed URL) when the URL carries no `?tags=`. Guests keep the same filter in

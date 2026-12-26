@@ -11,6 +11,7 @@ import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
 import { env } from '@/env'
 import { isEmailDomainAllowed, isOpenSignupEnabled, parseAllowedDomains } from '@/lib/auth/access'
 import { consumeInvite } from '@/lib/services/invite'
+import { consentRecord } from '@/lib/auth/consent'
 
 const log = createLogger('api-auth-signup')
 
@@ -23,6 +24,10 @@ export async function POST(req: NextRequest) {
     const validatedData = registerSchema.parse(body)
     const { name, email, password } = validatedData
     const inviteToken = typeof body.invite === 'string' ? body.invite.trim() : ''
+
+    if (body.acceptedTerms !== true) {
+      return apiError('You must accept the Terms of Service and Privacy Policy', 400)
+    }
 
     // Domain allow-list (self-host). No-op when ALLOWED_EMAIL_DOMAINS is unset.
     if (!isEmailDomainAllowed(email, parseAllowedDomains(env.ALLOWED_EMAIL_DOMAINS))) {
@@ -68,7 +73,7 @@ export async function POST(req: NextRequest) {
       counter++
     }
 
-    const newUser = await registerUser({ name, email, hashedPassword, username, slug })
+    const newUser = await registerUser({ name, email, hashedPassword, username, slug, ...consentRecord() })
 
     log.info({ userId: newUser.id, email: newUser.email }, 'User registered successfully')
 

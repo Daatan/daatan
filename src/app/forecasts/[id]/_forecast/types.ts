@@ -45,6 +45,7 @@ export type Prediction = {
     rs: number
     eloRating: number
     role?: UserRole
+    isBot?: boolean
   }
   newsAnchor?: {
     id: string

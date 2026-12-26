@@ -589,6 +589,25 @@ export function notifyNewComment(
   sendChannelNotification(msg, 'clean')
 }
 
+/** Goes to the clean channel beside new comments; the report itself is listed under /admin. */
+export function notifyContentReported(report: {
+  kind: 'comment' | 'forecast'
+  text: string
+  reason: string
+  details?: string
+}): void {
+  const base = process.env.NEXTAUTH_URL || getAppUrl()
+  const page = report.kind === 'comment' ? 'comments' : 'forecasts'
+  const msg = [
+    `🚩 <b>Reported ${report.kind}</b> (${escapeHtml(report.reason)})`,
+    `"${truncate(report.text, 150)}"`,
+    report.details ? `Note: ${truncate(report.details, 200)}` : '',
+    `<a href="${escapeHtml(`${base}/admin/${page}`)}">Open reports →</a>`,
+  ].filter(Boolean).join('\n')
+
+  sendChannelNotification(msg, 'clean')
+}
+
 export function notifyForecastResolved(
   prediction: ForecastInfo,
   outcome: string,
