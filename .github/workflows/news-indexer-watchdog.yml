@@ -31,7 +31,6 @@ on:
 env:
   HEALTH_URL: https://scrapper.daatan.com/health   # cheap liveness probe
   STATS_URL: https://scrapper.daatan.com/stats
-  DLQ_URL: https://scrapper.daatan.com/dlq   # what is stuck and why; /stats only counts
   DISK_ALERT_PCT: '80'     # absolute disk-usage alert threshold
   DISK_DELTA_PCT: '2'      # alert if disk% jumps more than this between runs (now 2h apart)
   QUEUE_DEPTH_ALERT: '500' # main-queue depth that looks backed up
@@ -131,19 +130,16 @@ jobs:
           [ "$WSTATUS" != "ok" ] && PROBLEMS+=("⚙️ Worker status: ${WSTATUS}")
           [ "$ART_24" -eq 0 ] 2>/dev/null && PROBLEMS+=("📰 No articles indexed in 24h")
 
-          # --- DLQ: fetch the *why*, alert only on growth ---
-          # /stats gives a count and nothing else, which is what made "📮 DLQ depth 3"
-          # useless three times over. /dlq names the error types and the last failing URL.
-          # Best-effort: an unreachable or still-empty /dlq degrades to the bare count
-          # rather than suppressing the alert.
+          # --- DLQ: say *why*, alert only on growth ---
+          # A bare count made "📮 DLQ depth 3" useless three times over, so name the error types.
+          # They come from /stats (news-indexer#692). /dlq also has the messages and URLs, but it
+          # needs the API key since news-indexer#684, and this job has none. A missing or null
+          # field leaves the bare count.
           DLQ_TYPES=""; DLQ_DETAIL=""
-          if [ "$DLQ" -gt 0 ] 2>/dev/null && curl -sf --max-time 12 --retry 1 "$DLQ_URL" -o /tmp/dlq.json; then
-            # @html because error messages and article URLs are third-party text going
-            # into a parse_mode=HTML message — an unescaped '<' silently drops the send.
-            DLQ_TYPES=$(jq -r '[.errors_24h[]? | "\(.error_type) ×\(.count)"] | join(", ") | @html' /tmp/dlq.json 2>/dev/null)
-            DLQ_LAST=$(jq -r '.recent_failures[0] // empty | "\(.url) — \((.error_message // "")[0:140])" | @html' /tmp/dlq.json 2>/dev/null)
-            [ -n "$DLQ_TYPES" ] && DLQ_DETAIL="${DLQ_DETAIL}%0A   ↳ ${DLQ_TYPES}"
-            [ -n "$DLQ_LAST" ] && DLQ_DETAIL="${DLQ_DETAIL}%0A   ↳ ${DLQ_LAST}"
+          if [ "$DLQ" -gt 0 ] 2>/dev/null; then
+            # @html: the message is sent with parse_mode=HTML, where a stray '<' drops the send.
+            DLQ_TYPES=$(j '[.queue.dlq_errors_24h // {} | to_entries[] | "\(.key) ×\(.value)"] | join(", ") | @html')
+            [ -n "$DLQ_TYPES" ] && DLQ_DETAIL="%0A   ↳ ${DLQ_TYPES}"
           fi
           if [ "$DLQ" -gt 0 ] 2>/dev/null; then
             if [ "$DLQ" -gt "$PREV_DLQ" ] 2>/dev/null; then
