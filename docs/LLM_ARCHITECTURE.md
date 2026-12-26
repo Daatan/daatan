@@ -127,8 +127,7 @@ override: self-hosters change `registry.ts` like everyone else.
 **Deliberately outside the registry** (runtime choices): each bot's `Bot.modelPreference`
 (DB, admin-editable) and the calls that run on it (bot runner, admin bot-config generation);
 the self-host OpenRouter model (admin setting → `OPENROUTER_MODEL` →
-`SELF_HOST_OPENROUTER_DEFAULT`), which replaces the chain's OpenRouter leg there; the Ibi
-tool's model menu (the user picks per request); `primaryOnly` (depends on the caller); and embeddings
+`SELF_HOST_OPENROUTER_DEFAULT`), which replaces the chain's OpenRouter leg there; `primaryOnly` (depends on the caller); and embeddings
 (`embedding.ts`, `gemini-embedding-2` @ 768 dims — a change means re-embedding every row).
 
 ## Code Structure

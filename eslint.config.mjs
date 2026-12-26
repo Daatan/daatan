@@ -59,8 +59,6 @@ const config = [
       // Staff-only screens stay English (#2371).
       'src/app/admin/**',
       'src/app/oracle-v2/**',
-      'src/app/ibi/**',
-      'src/components/ibi/**',
       'src/app/**/*Admin.tsx',
       // Long-form pages written separately per locale, or English-authoritative by design.
       'src/app/about/page.tsx',

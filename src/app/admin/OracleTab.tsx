@@ -48,7 +48,7 @@ const WINDOW_OPTIONS = [1, 7, 30]
 // Known workflows (OracleCallMeta source) and call types, for the filter dropdowns.
 const SOURCE_OPTIONS = [
   'context-update', 'research', 'bot-voting', 'express-creation', 'express-guess',
-  'multilingual-search', 'ibi-search', 'ibi-llm', 'ibi-fetch-url',
+  'multilingual-search',
   'health-cron', 'leaderboard', 'news-indexer', 'other',
 ]
 const CALLTYPE_OPTIONS = ['SEARCH', 'FORECAST', 'LEADERBOARD', 'HEALTH', 'SEARCH_HEALTH', 'LLM', 'FETCH_URL']
