@@ -60,18 +60,15 @@ describe('sitemap static routes (daatan#2057)', () => {
   })
 })
 
-describe('sitemap tag pages (daatan#2213)', () => {
+describe('sitemap tag pages (daatan#2213, daatan#2379)', () => {
   beforeEach(() => {
     mockBoardOutlets.mockReset().mockResolvedValue([])
   })
 
-  it('lists the tag index and each indexable tag in en/he/ru, and no thin or eo ones', async () => {
+  // The he/ru pages exist but stay out until the index re-check of 2027-01-09 (daatan#2379).
+  it('lists the tag index and each indexable tag in English only, and no thin ones', async () => {
     const list = await urls()
     expect(list.filter((u) => u.includes('/tags')).sort()).toEqual([
-      'https://daatan.com/he/tags',
-      'https://daatan.com/he/tags/politics',
-      'https://daatan.com/ru/tags',
-      'https://daatan.com/ru/tags/politics',
       'https://daatan.com/tags',
       'https://daatan.com/tags/politics',
     ])

@@ -138,9 +138,9 @@ export interface ExpressFlowState {
   // #2166: the one re-check the author gets — a picked option or a hand edit. After it, a
   // claim that is still unclear can be published anyway (the override is logged).
   definednessRechecked: boolean
-  // Requests in flight. They are not tied to a phase, and block Publish until they return:
-  // a re-check lands on whichever draft is under review then, and a guess only on a draft
-  // that still has the claim it was asked about.
+  // Requests in flight. They are not tied to a phase, and block Publish until they return.
+  // Each result lands only on a draft that still has the text it was asked about. A new run
+  // cancels the guess; a re-check is left to return.
   isGuessing: boolean
   isRechecking: boolean
   isPublishing: boolean
@@ -171,7 +171,7 @@ export type ExpressFlowAction =
   | { type: 'editCancelled' }
   | { type: 'editSaved' }
   | { type: 'recheckStarted' }
-  | { type: 'recheckFinished'; definedness: GeneratedPrediction['definedness'] }
+  | { type: 'recheckFinished'; claimText: string; resolutionRules: string; definedness: GeneratedPrediction['definedness'] }
   | { type: 'guessStarted' }
   | { type: 'guessSucceeded'; claimText: string; probability: number | null; reasoning: string }
   | { type: 'guessSettled' }
@@ -333,7 +333,7 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
       return { ...state, error: action.message }
 
     case 'generateStarted':
-      return { ...state, error: '', marketSuggestion: null, phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
+      return { ...state, error: '', marketSuggestion: null, isGuessing: false, phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
     case 'streamProgress': {
       const current = state.phase.kind === 'generating' ? state.phase : null
       // finalizing only moves the stepper row; outside a run there's nothing to move.
@@ -396,7 +396,7 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
         phase: state.phase.kind === 'error' ? { ...state.phase, noArticles: null } : state.phase,
       }
     case 'rewriteRequested':
-      return { ...state, userInput: action.claimText, phase: { kind: 'input' } }
+      return { ...state, userInput: action.claimText, definednessRechecked: false, phase: { kind: 'input' } }
 
     case 'definednessRecheckReset':
       return { ...state, definednessRechecked: false }
@@ -432,16 +432,21 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
 
     case 'recheckStarted':
       return { ...state, isRechecking: true }
+    // Like a guess, a verdict answers the text it was asked about: after a re-draft or a
+    // later saved edit of the claim or rules it is dropped.
     case 'recheckFinished':
       return {
-        ...onReviewDraft(state, review => ({ generated: { ...review.generated, definedness: action.definedness } })),
+        ...onReviewDraft(state, review => review.generated.claimText === action.claimText
+          && review.generated.resolutionRules === action.resolutionRules
+          ? { generated: { ...review.generated, definedness: action.definedness } }
+          : {}),
         isRechecking: false,
       }
 
     case 'guessStarted':
       return { ...state, isGuessing: true, error: '' }
-    // An estimate answers the claim it was asked about (#1784): after a re-draft or a
-    // saved claim edit it is dropped. An open edit's Save keeps it (applyEdit).
+    // An estimate answers the claim it was asked about (#1784): after a saved claim edit
+    // it is dropped. An open edit's Save keeps it (applyEdit).
     case 'guessSucceeded':
       return onReviewDraft(state, review => review.generated.claimText === action.claimText
         ? { generated: { ...review.generated, probabilitySuggestion: action.probability, probabilityReasoning: action.reasoning } }

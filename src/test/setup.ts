@@ -15,6 +15,7 @@ process.env.GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || 'dummy-cl
 // Mock next/navigation
 vi.mock('next/navigation', () => ({
   usePathname: () => '/',
+  useSelectedLayoutSegments: () => [],
   useRouter: () => ({
     push: vi.fn(),
     replace: vi.fn(),
