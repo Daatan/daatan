@@ -747,7 +747,7 @@ Analytics for Express forecast creation attempts. Returns success rate, daily br
 Replay ELO history from scratch over all resolved commitments. Used after data corrections.
 
 ### `GET /api/admin/approvals` — Admin / Resolver / Approver
-List forecasts with status `PENDING_APPROVAL`.
+List forecasts with status `PENDING_APPROVAL`. A retro draft carries `retroSimulation.figures`: the figures in its question that no report from before the event had (`docs/RETRO_SIMULATIONS.md`, "Figure mark").
 
 ### `GET /api/admin/users`
 List all users.
