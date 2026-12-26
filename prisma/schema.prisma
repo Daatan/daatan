@@ -1015,7 +1015,7 @@ model EvidencePoolArticle {
   // Consumer is Phase 3 S2's shared-information detector: the GAP between a
   // source's stated consensus and the pool is the shared component (Palley &
   // Satopää 2023). SHADOW / storage only — nothing in aggregation or the
-  // recompute reads it, and it is never sent to `/pool/aggregate`.
+  // recompute reads it; it is sent to `/pool/aggregate`, which does not use it.
   // Populated from the Oracle's per-source SourceSignal.consensus_view; null on
   // rows written before this field existed and on the `/pool/aggregate` recompute
   // path (compute-only, never re-extracts). No backfill without a reset→retry
