@@ -13,6 +13,10 @@ const MEMORY_LOG_INTERVAL_MS = 60_000
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
 
+  // A registry `primary` its provider can't carry must stop the server, not fail call by call.
+  const { assertStagePrimaries } = await import('@/lib/llm/validateStages')
+  assertStagePrimaries()
+
   // Self-hosted edition: warm the admin-editable settings cache (brand name,
   // OpenRouter key, /about content) from the DB, then rebuild the LLM service
   // so a key set in a previous session is live without a restart. No-op on
