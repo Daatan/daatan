@@ -1114,14 +1114,24 @@ Email + password sign-in (`POST /api/auth/callback/credentials`) is throttled tw
 - **nginx:** 10 requests/minute per IP, burst 5, `429` on excess (`signin_limit` zone in the prod, staging, combined and local configs under `infra/nginx/`).
 - **App (`src/lib/auth/credentials.ts`):** after 10 failed attempts in 15 minutes for one email (trimmed, lower-cased), further attempts for that email fail without a password check until the window ends. A throttled attempt returns the same `CredentialsSignin` failure as a wrong password, for known and unknown emails alike. A successful sign-in resets the count. The counter is in-memory, per app process.
 
+An account that still has to confirm its address gets `code=email_not_verified` in the failure, only when the password was right. Accounts created before this requirement, and Google sign-in, are not affected.
+
+**Ending sessions.** A password reset raises `users.session_version`. The `jwt` callback (`src/lib/auth/session-token.ts`) compares it on every session check and ends sessions signed in under an older value, at their next request. This costs one primary-key read per check (when the 5-minute profile cache is due for a re-read, the same query serves both).
+
+### `POST /api/auth/verify-email`
+**Body** `{ email, token }`. Confirms the address with the token from the sign-up email (valid 24 h, single use). `400` when the link is expired, used or unknown. The emailed link opens `/auth/verify-email`, which posts here on a button press. Rate-limited to 20 requests/hour per IP.
+
+### `POST /api/auth/resend-verification`
+**Body** `{ email }`. Sends a new link if that account is waiting for one; answers `200 { ok: true }` in every case. Rate-limited to 5 requests/hour per IP and 3/hour per address.
+
 ### `POST /api/auth/signup`
-Register a new account with email + password. **Body** `{ name, email, password, acceptedTerms, invite? }`; `400` unless `acceptedTerms` is `true`. The account records `termsAcceptedAt` and `termsVersion` (the server's `LEGAL_LAST_UPDATED`). Rate-limited to 5 requests/hour per IP. `403` when the email domain is not in `ALLOWED_EMAIL_DOMAINS` (self-host; no-op when unset), and — when open signup is off (self-host without `SELF_HOST_OPEN_SIGNUP`) — `403 Signup is invite-only` unless `invite` is a valid single-use invite token (see `/api/admin/invites`).
+Register a new account with email + password. **Body** `{ name, email, password, acceptedTerms, invite? }`; `400` unless `acceptedTerms` is `true`. The account records `termsAcceptedAt` and `termsVersion` (the server's `LEGAL_LAST_UPDATED`). Rate-limited to 5 requests/hour per IP. `403` when the email domain is not in `ALLOWED_EMAIL_DOMAINS` (self-host; no-op when unset), and — when open signup is off (self-host without `SELF_HOST_OPEN_SIGNUP`) — `403 Signup is invite-only` unless `invite` is a valid single-use invite token (see `/api/admin/invites`). `201` answers `{ id, name, email, username, verificationRequired, emailSent }`. With a mail provider configured (`RESEND_API_KEY`) the new account must confirm its address before email + password sign-in works; `emailSent: false` means the account exists but the link could not be sent. Without a provider nothing is asked for.
 
 ### `POST /api/auth/forgot-password`
 Send a password reset email. Rate-limited to 5 requests/hour per IP. Always returns 200 to prevent email enumeration.
 
 ### `POST /api/auth/reset-password`
-Reset password using a token from the reset email. **Body** `{ email, token, password }`. Rate-limited to 5 requests/hour per IP.
+Reset password using a token from the reset email (single use). Also confirms the address and ends the account's existing sessions. **Body** `{ email, token, password }`. Rate-limited to 5 requests/hour per IP.
 
 ---
 

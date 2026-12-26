@@ -707,7 +707,8 @@
       "error": "Okazis eraro dum ensaluto.",
       "googleFailed": "Google OAuth malsukcesis. Provu denove.",
       "invalidCreds": "Nevalidaj akreditaĵoj.",
-      "consentNotice": "Daŭrigante, vi konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>."
+      "consentNotice": "Daŭrigante, vi konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>.",
+      "emailNotVerified": "Via retpoŝtadreso ankoraŭ ne estas konfirmita. Malfermu la ligilon, kiun ni sendis, aŭ petu novan."
     },
     "signup": {
       "title": "Kreu vian konton",
@@ -761,6 +762,21 @@
       "oauthCallback": "La ensaluto ne kompletiĝis (sesia aŭ sekureca kontrolo malsukcesis). Provu denove. Se ĝi daŭre malsukcesas, viŝu la kuketojn de ĉi tiu retejo kaj reensalutu.",
       "unexpected": "Okazis neatendita eraro dum aŭtentikigo.",
       "backToSignIn": "Reen al ensaluto"
+    },
+    "verifyEmail": {
+      "title": "Konfirmu vian retpoŝton",
+      "emailLabel": "Retpoŝtadreso",
+      "confirmPrompt": "Konfirmu {email} nur se vi mem kreis ĉi tiun konton.",
+      "confirm": "Konfirmi retpoŝton",
+      "confirmed": "Via retpoŝto estas konfirmita. Vi nun povas ensaluti.",
+      "invalidLink": "Ĉi tiu ligilo eksvalidiĝis aŭ jam estis uzita. Se vi jam konfirmis vian retpoŝton, simple ensalutu.",
+      "failed": "Io misfunkciis. Bonvolu reprovi.",
+      "linkSent": "Ni sendis konfirman ligilon al {email}. Malfermu ĝin por fini la registriĝon.",
+      "linkNotSent": "Via konto estas kreita, sed ni ne povis sendi la konfirman mesaĝon al {email}. Bonvolu peti ĝin denove post kelkaj minutoj.",
+      "resend": "Resendi la ligilon",
+      "sent": "Se ĉi tiu adreso havas konton atendantan konfirmon, nova ligilo estas survoje.",
+      "tooMany": "Tro multaj petoj. Bonvolu reprovi post horo.",
+      "signIn": "Ensaluti"
     }
   },
   "forecastsFeed": {

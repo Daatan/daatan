@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { toError } from '@/lib/utils/error'
 import { safeCallbackPath } from '@/lib/auth/callback-path'
+import { ResendVerification } from '@/components/auth/ResendVerification'
 import { signIn } from 'next-auth/react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import Link from 'next/link'
@@ -15,6 +16,7 @@ import { LEGAL_LAST_UPDATED } from '@/components/legal/version'
 
 export default function SignupClient() {
   const t = useTranslations('auth.signup')
+  const tVerify = useTranslations('auth.verifyEmail')
   const router = useRouter()
   const searchParams = useSearchParams()
   const callbackUrl = safeCallbackPath(searchParams.get('callbackUrl'))
@@ -30,6 +32,7 @@ export default function SignupClient() {
   )
   const [isLoading, setIsLoading] = useState(false)
   const [acceptedTerms, setAcceptedTerms] = useState(false)
+  const [awaiting, setAwaiting] = useState<{ email: string; emailSent: boolean } | null>(null)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -43,9 +46,14 @@ export default function SignupClient() {
         body: JSON.stringify({ ...formData, invite, acceptedTerms }),
       })
 
+      const data = await res.json()
       if (!res.ok) {
-        const data = await res.json()
         throw new Error(data.error || 'Failed to sign up')
+      }
+
+      if (data.verificationRequired) {
+        setAwaiting({ email: formData.email, emailSent: data.emailSent })
+        return
       }
 
       // Automatically sign in after successful signup
@@ -77,6 +85,23 @@ export default function SignupClient() {
     const secure = window.location.protocol === 'https:' ? '; Secure' : ''
     document.cookie = `${CONSENT_COOKIE}=${LEGAL_LAST_UPDATED}; Path=/; Max-Age=${CONSENT_COOKIE_MAX_AGE_S}; SameSite=Lax${secure}`
     signIn('google', { callbackUrl })
+  }
+
+  if (awaiting) {
+    return (
+      <div className="min-h-screen bg-navy-800 flex flex-col items-center justify-center p-4">
+        <div className="max-w-md w-full bg-navy-700 rounded-2xl shadow-xs border border-navy-600 p-8 space-y-6 text-center">
+          <h1 className="text-2xl font-bold text-white">{tVerify('title')}</h1>
+          <p role="status" className="text-gray-400 break-words">
+            {tVerify(awaiting.emailSent ? 'linkSent' : 'linkNotSent', { email: awaiting.email })}
+          </p>
+          <ResendVerification email={awaiting.email} />
+          <Link href="/auth/signin" className="inline-block text-blue-400 hover:text-blue-300 font-medium">
+            {tVerify('signIn')}
+          </Link>
+        </div>
+      </div>
+    )
   }
 
   return (

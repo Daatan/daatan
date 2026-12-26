@@ -15,6 +15,7 @@ import { isEmailDomainAllowed, parseAllowedDomains } from "@/lib/auth/access"
 import { authorizeCredentials } from "@/lib/auth/credentials"
 import { logSignIn } from "@/lib/auth/sign-in-audit"
 import { consentRecord, hasConsentCookie, isUnconsentedGoogleSignUp } from "@/lib/auth/consent"
+import { refreshSessionToken } from "@/lib/auth/session-token"
 
 const log = createLogger('auth')
 
@@ -129,10 +130,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         token = await (authConfig.callbacks.jwt as unknown as JwtFn)({ token, user, trigger, session, account, profile })
       }
 
-      const TTL = 5 * 60 * 1000 // 5 minutes
       const isSignIn = !!user
-      const cachedAt = token.cachedAt as number | undefined
-      const stale = !cachedAt || Date.now() - cachedAt > TTL
 
       // Admin bootstrap: promote configured emails (e.g. the org's SSO admins) to
       // ADMIN on sign-in. No-op when OIDC_ADMIN_EMAILS is unset (the SaaS deploy).
@@ -148,33 +146,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
       }
 
-      // `update()` from the client (after an avatar upload, #2556) re-reads the row now instead of
-      // waiting out the TTL. Its payload is ignored: everything below comes from the database.
-      if ((isSignIn || stale || trigger === 'update') && token.sub) {
-        try {
-          const dbUser = await prisma.user.findUnique({
-            where: { id: token.sub },
-            select: { role: true, username: true, name: true, image: true, avatarUrl: true, rs: true, eloRating: true },
-          })
-
-          if (!dbUser) {
-            token.userDeleted = true
-            return token
-          }
-
-          token.role = dbUser.role
-          token.username = dbUser.username
-          token.name = dbUser.name ?? token.name
-          token.picture = dbUser.avatarUrl || dbUser.image || token.picture
-          token.rs = dbUser.rs
-          token.eloRating = dbUser.eloRating
-          token.cachedAt = Date.now()
-          token.userDeleted = undefined
-        } catch (error) {
-          log.error({ err: error }, 'Error fetching user for JWT cache')
-        }
-      }
-      return token
+      return refreshSessionToken(token, { isSignIn, trigger })
     },
   },
   events: {

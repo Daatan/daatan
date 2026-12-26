@@ -707,7 +707,8 @@
       "error": "An error occurred during sign in.",
       "googleFailed": "Google OAuth failed. Please try again.",
       "invalidCreds": "Invalid credentials provided.",
-      "consentNotice": "By continuing you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>."
+      "consentNotice": "By continuing you agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
+      "emailNotVerified": "Your email address is not confirmed yet. Open the link we emailed you, or ask for a new one."
     },
     "signup": {
       "title": "Create your account",
@@ -761,6 +762,21 @@
       "oauthCallback": "Sign-in could not be completed (session or security check failed). Try again. If it keeps failing, clear this site's cookies and sign in again.",
       "unexpected": "An unexpected error occurred during authentication.",
       "backToSignIn": "Back to Sign In"
+    },
+    "verifyEmail": {
+      "title": "Confirm your email",
+      "emailLabel": "Email Address",
+      "confirmPrompt": "Confirm {email} only if you created this account.",
+      "confirm": "Confirm email",
+      "confirmed": "Your email is confirmed. You can sign in now.",
+      "invalidLink": "This link has expired or was already used. If you already confirmed your email, just sign in.",
+      "failed": "Something went wrong. Please try again.",
+      "linkSent": "We sent a confirmation link to {email}. Open it to finish signing up.",
+      "linkNotSent": "Your account was created, but we could not send the confirmation email to {email}. Please ask for it again in a few minutes.",
+      "resend": "Send the link again",
+      "sent": "If this address has an account waiting for confirmation, a new link is on its way.",
+      "tooMany": "Too many requests. Please try again in an hour.",
+      "signIn": "Sign in"
     }
   },
   "forecastsFeed": {

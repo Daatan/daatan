@@ -33,6 +33,11 @@ model User {
   // Null on accounts created before it was recorded, and on bot and SSO accounts.
   termsAcceptedAt DateTime? @map("terms_accepted_at")
   termsVersion    String?   @map("terms_version") @db.VarChar(10)
+  // Set on password sign-ups made while a mail provider is configured (daatan#2220): credentials
+  // sign-in waits until `emailVerified` is set. False on every older account.
+  emailVerificationRequired Boolean @default(false) @map("email_verification_required")
+  // Bumped by a password reset; a session signed in under an older value is ended.
+  sessionVersion            Int     @default(0) @map("session_version")
 
   // Custom profile fields
   username           String? @unique
