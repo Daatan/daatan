@@ -11,6 +11,8 @@ import { checkRateLimit, rateLimitResponse, clientIp } from '@/lib/rate-limit'
 import { env } from '@/env'
 import { isEmailDomainAllowed, isOpenSignupEnabled, parseAllowedDomains } from '@/lib/auth/access'
 import { consumeInvite } from '@/lib/services/invite'
+import { issueVerificationEmail } from '@/lib/services/auth-email'
+import { getResend } from '@/lib/services/resend'
 
 const log = createLogger('api-auth-signup')
 
@@ -68,7 +70,14 @@ export async function POST(req: NextRequest) {
       counter++
     }
 
-    const newUser = await registerUser({ name, email, hashedPassword, username, slug })
+    // Without a mail provider (some self-hosted installs) a confirmation link could never
+    // arrive, so none is asked for.
+    const verificationRequired = getResend() !== null
+
+    const newUser = await registerUser({
+      name, email, hashedPassword, username, slug,
+      emailVerificationRequired: verificationRequired,
+    })
 
     log.info({ userId: newUser.id, email: newUser.email }, 'User registered successfully')
 
@@ -78,7 +87,19 @@ export async function POST(req: NextRequest) {
       provider: 'credentials',
     })
 
+    // The account exists by now: a failed send is reported, and the link can be asked for again.
+    let emailSent = false
+    if (verificationRequired) {
+      try {
+        emailSent = await issueVerificationEmail(email)
+      } catch (err) {
+        log.error({ err, userId: newUser.id }, 'Failed to issue the verification email')
+      }
+    }
+
     return NextResponse.json({
+      verificationRequired,
+      emailSent,
       id: newUser.id,
       name: newUser.name,
       email: newUser.email,
