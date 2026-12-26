@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import Link from 'next/link'
 import { Bot, Medal, Newspaper, Swords, Trophy } from 'lucide-react'
+import { localeHref } from '@/lib/forecast-href'
 import { brierGrade, type BrierGrade } from '@/lib/utils/brier-grade'
 
 // Shared by the user, AI-panel, source and versus leaderboards so the boards read as one surface.
@@ -8,10 +9,10 @@ import { brierGrade, type BrierGrade } from '@/lib/utils/brier-grade'
 
 export type Board = 'users' | 'ai' | 'sources' | 'versus'
 
-const BOARDS: { board: Board; href: string; icon: typeof Trophy }[] = [
-  { board: 'users', href: '/leaderboard', icon: Trophy },
+const BOARDS: { board: Board; href: string; icon: typeof Trophy; localized?: boolean }[] = [
+  { board: 'users', href: '/leaderboard', icon: Trophy, localized: true },
   { board: 'ai', href: '/leaderboard/ai', icon: Bot },
-  { board: 'sources', href: '/leaderboard/sources', icon: Newspaper },
+  { board: 'sources', href: '/leaderboard/sources', icon: Newspaper, localized: true },
   { board: 'versus', href: '/leaderboard/versus', icon: Swords },
 ]
 
@@ -26,8 +27,10 @@ const BOARDS: { board: Board; href: string; icon: typeof Trophy }[] = [
  * `p-4 sm:p-6 lg:p-8` so the background spans the padding and rows don't show beside it — the
  * same treatment as the feed's filter bar.
  */
-export function BoardTabs({ active, labels, ariaLabel }: {
+export function BoardTabs({ active, labels, ariaLabel, locale = 'en' }: {
   active: Board
+  /** The URL's locale: boards with a `/[locale]` twin are linked there (daatan#2213). */
+  locale?: string
   labels: Record<Board, string>
   ariaLabel: string
 }) {
@@ -36,10 +39,10 @@ export function BoardTabs({ active, labels, ariaLabel }: {
       aria-label={ariaLabel}
       className="sticky top-16 lg:top-0 z-30 -mx-4 sm:-mx-6 lg:-mx-8 px-4 sm:px-6 lg:px-8 bg-navy-900/90 backdrop-blur-xs flex border-b border-navy-600 mb-6 overflow-x-auto scrollbar-hide"
     >
-      {BOARDS.map(({ board, href, icon: Icon }) => (
+      {BOARDS.map(({ board, href, icon: Icon, localized }) => (
         <Link
           key={board}
-          href={href}
+          href={localized ? localeHref(href, locale) : href}
           aria-current={board === active ? 'page' : undefined}
           className={`-mb-px flex flex-1 sm:flex-none shrink-0 items-center justify-center gap-2 whitespace-nowrap border-b-2 px-1.5 sm:px-5 py-3 text-xs sm:text-base font-semibold transition-colors ${
             board === active
@@ -99,7 +102,7 @@ export function ColumnHint({ id, children }: { id: string; children: ReactNode }
     <span
       id={id}
       role="tooltip"
-      className="pointer-events-none hidden group-hover:block group-has-focus-visible:block absolute right-0 top-full z-20 mt-1 w-48 sm:w-64 rounded-lg border border-navy-600 bg-navy-800 p-3 text-left text-xs font-normal normal-case tracking-normal leading-relaxed text-gray-300 shadow-lg"
+      className="pointer-events-none hidden group-hover:block group-has-focus-visible:block absolute end-0 top-full z-20 mt-1 w-48 sm:w-64 rounded-lg border border-navy-600 bg-navy-800 p-3 text-start text-xs font-normal normal-case tracking-normal leading-relaxed text-gray-300 shadow-lg"
     >
       {children}
     </span>

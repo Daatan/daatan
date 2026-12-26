@@ -127,7 +127,7 @@ function HeMethodologyPage() {
           </p>
           <p>
             כל השיטות האלה, חוץ מניקוד המוניטין הגלובלי, ניתנות לסינון לפי נושא ב
-            <Link href="/leaderboard" className="text-blue-400 hover:text-blue-300 underline">
+            <Link href="/he/leaderboard" className="text-blue-400 hover:text-blue-300 underline">
               {' '}לוח המובילים
             </Link>
             .
@@ -242,7 +242,7 @@ function RuMethodologyPage() {
           </p>
           <p>
             Все эти системы, кроме глобального рейтинга репутации, можно отфильтровать по теме в
-            <Link href="/leaderboard" className="text-blue-400 hover:text-blue-300 underline">
+            <Link href="/ru/leaderboard" className="text-blue-400 hover:text-blue-300 underline">
               {' '}таблице лидеров
             </Link>
             .
@@ -358,7 +358,7 @@ function EoMethodologyPage() {
           <p>
             Ĉiuj ĉi tiuj sistemoj, krom la tutmonda Reputacia Poentaro, estas filtreblaj laŭ temo
             en la
-            <Link href="/leaderboard" className="text-blue-400 hover:text-blue-300 underline">
+            <Link href="/eo/leaderboard" className="text-blue-400 hover:text-blue-300 underline">
               {' '}estrolisto
             </Link>
             .
