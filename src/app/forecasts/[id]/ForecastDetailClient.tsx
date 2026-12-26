@@ -396,6 +396,9 @@ export default function ForecastDetailClient({
     Math.abs(claimDeadlineMs - resolveByMs) <= DEADLINE_AGREEMENT_TOLERANCE_MS
   const commitmentsLocked = resolveByMs <= nowMs || impossibilityPinned
 
+  // Before the claim's window opens the glide leaves the pool as it is (daatan#2695).
+  const claimWindowOpen = !prediction.claimStart || new Date(prediction.claimStart).getTime() <= nowMs
+
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       {/* Back Link — mobile also carries Share/Edit here (opposite side), since
@@ -728,7 +731,7 @@ export default function ForecastDetailClient({
 
                 {/* Temporal-clock annotation: only for diffuse-deadline claims the
                     daily glide actually prices (retro docs/TEMPORAL_MODEL_PLAN.md). */}
-                {!aiAbstained && prediction.claimArchetype === 'DIFFUSE' && prediction.claimDeadline && !commitmentsLocked && (() => {
+                {!aiAbstained && prediction.claimArchetype === 'DIFFUSE' && prediction.claimDeadline && claimWindowOpen && !commitmentsLocked && (() => {
                   const daysLeft = Math.ceil((new Date(prediction.claimDeadline).getTime() - Date.now()) / 86_400_000)
                   return daysLeft > 0 ? (
                     <p className="mt-3 text-center text-[11px] text-gray-500">

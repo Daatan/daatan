@@ -110,6 +110,7 @@ const fullRow = (overrides: Record<string, unknown> = {}) => ({
   lockedAt: date(4),
   resolvedAt: date(6),
   claimDeadline: date(20),
+  claimStart: date(10),
   resolveByDatetime: date(25),
   author: { id: OWNER, name: 'Alice', username: 'alice', image: 'https://img.example/a.png', rs: 120, eloRating: 1512, role: 'USER', isBot: false },
   newsAnchor: { id: 'na-1', title: 'Bridge works resume', url: 'https://news.example/bridge', source: 'News' },

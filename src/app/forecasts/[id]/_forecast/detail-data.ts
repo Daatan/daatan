@@ -80,6 +80,7 @@ export async function getForecastDetail(idOrSlug: string) {
     resolvedAt: prediction.resolvedAt?.toISOString(),
     lockedAt: prediction.lockedAt?.toISOString(),
     claimDeadline: prediction.claimDeadline?.toISOString() ?? null,
+    claimStart: prediction.claimStart?.toISOString() ?? null,
     outcomePayload:
       outcomePayload && typeof outcomePayload === 'object' && !Array.isArray(outcomePayload)
         ? outcomePayload
