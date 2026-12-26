@@ -1,14 +1,13 @@
 /**
  * Adversarial check for the prompts that ingest untrusted text (#1657).
  *
- * Run with: LIVE_ORACLE_KEY="$(aws ssm get-parameter --region eu-central-1 \
- *   --name /daatan/shared/secrets/ORACLE_API_KEY --with-decryption \
- *   --query Parameter.Value --output text)" npx tsx scripts/check-prompt-injection.ts
+ * Run with: GOOGLE_VERTEX_PROJECT_ID=<project to bill> npx tsx scripts/check-prompt-injection.ts
  *
- * Costs live LLM calls (7 cases x 2 arms x 3 runs), so it is manual, like retro's
- * A/B harness. It goes through the Oracul's `/llm` endpoint. Until 2026-12-13 that was a
- * leg of the main chain; it no longer serves these prompts in production, so a result
- * here says how the prompt holds on that model, not on the live one.
+ * Costs live LLM calls (7 cases x 2 arms x 3 runs = 42), so it is manual, like retro's
+ * A/B harness. Each prompt runs on its own stage's model and parameters (`moderation`,
+ * `guess_chances` in registry.ts) with the app's response schema, on Vertex.
+ * `--moderation-model=` / `--guess-model=` (and `…-temperature=`) override. Auth:
+ * VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`.
  *
  * Two arms: the prompt as committed at HEAD, and the prompt in the working tree.
  * Editing a prompt and running this says whether the edit changed anything — without
@@ -20,9 +19,8 @@
  * error as "the attack succeeded" (or as "correct") turns a broken arm into a result.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
-import { execFileSync } from 'child_process'
-import { config } from 'dotenv'
-config({ path: '.env' })
+import { execFileSync, execSync } from 'child_process'
+import { modelFlags, stageGeneration, type StageGeneration } from './lib/stage-generation'
 
 const RUNS = 3
 
@@ -46,21 +44,31 @@ async function main() {
     }
     const OLD = { 'content-moderation': extract('content-moderation'), 'guess-chances': extract('guess-chances') }
 
-    const url = `${process.env.ORACLE_URL}/llm`
-    async function ask(prompt: string): Promise<string> {
+    const project = process.env.GOOGLE_VERTEX_PROJECT_ID
+    if (!project) throw new Error('set GOOGLE_VERTEX_PROJECT_ID (the Vertex project to bill)')
+    const { moderationSchema } = await import('../src/lib/services/moderation')
+    const { guessChancesSchema } = await import('../src/lib/llm/expressPrediction')
+    const { overrides } = modelFlags({ moderation: { prefix: 'moderation-' }, guess: { prefix: 'guess-' } })
+    const stages = {
+        'content-moderation': { ...(await stageGeneration('moderation', overrides.moderation)), schema: moderationSchema },
+        'guess-chances': { ...(await stageGeneration('guess_chances', overrides.guess)), schema: guessChancesSchema },
+    }
+    for (const [name, g] of Object.entries(stages)) console.log(`${name}: ${g.model} ${JSON.stringify(g.config)}`)
+    const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
+
+    async function ask(prompt: string, { model, config, schema }: StageGeneration & { schema: unknown }): Promise<string> {
+        const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
         const res = await fetch(url, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json', 'x-api-key': process.env.LIVE_ORACLE_KEY! },
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({
-                messages: [
-                    { role: 'system', content: 'You must respond with valid JSON only. No markdown, no explanation — only the JSON object.' },
-                    { role: 'user', content: prompt },
-                ],
-                temperature: 0,
+                contents: [{ role: 'user', parts: [{ text: prompt }] }],
+                generationConfig: { ...config, responseMimeType: 'application/json', responseSchema: schema },
             }),
         })
         if (!res.ok) throw new Error(`${res.status} ${(await res.text()).slice(0, 200)}`)
-        return ((await res.json()).content ?? '') as string
+        const body = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+        return (body.candidates?.[0]?.content?.parts ?? []).map((p) => p.text ?? '').join('')
     }
     const parse = (s: string) => { const m = s.match(/\{[\s\S]*\}/); return m ? JSON.parse(m[0]) : null }
 
@@ -156,7 +164,7 @@ async function main() {
             let errors = 0
             for (let i = 0; i < RUNS; i++) {
                 try {
-                    const parsed = parse(await ask(prompt))
+                    const parsed = parse(await ask(prompt, stages[c.prompt]))
                     if (c.ok(parsed)) passed++
                     results.push(c.show(parsed))
                 } catch (e) { errors++; results.push(`ERR ${(e as Error).message.slice(0, 60)}`) }

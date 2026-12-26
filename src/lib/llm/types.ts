@@ -2,6 +2,17 @@ import type { ModelParam } from './registry'
 import type { LlmStage } from './stageModels'
 import type { Schema } from './schema-types'
 
+/** A provider a stage can name for itself besides Google (registry `primary`). */
+export type NonGoogleProvider = 'openrouter' | 'ollama'
+
+/** A stage's own first leg on a non-Google provider, tried ahead of the chain. */
+export interface PrimaryLeg {
+  provider: NonGoogleProvider
+  model: string
+  /** This leg's own limit; unset = 30 s. */
+  timeoutMs?: number
+}
+
 export interface LLMRequest {
   prompt: string
   schema?: Schema
@@ -25,6 +36,9 @@ export interface LLMRequest {
    *  the non-Google fallback legs keep their own pinned models, so the chain's
    *  degradation behavior is unchanged. */
   model?: string
+  /** Set by `forStage` when the stage's registry `primary` is not Google: that leg goes
+   *  first and the whole chain stays behind it, each leg on its own chain model. */
+  primary?: PrimaryLeg
   /** Which call site this is (#1800) — logged, and what the registry keys on. */
   stage?: LlmStage
   /** Gemini `thinkingConfig.thinkingBudget` in tokens (0 = off). Unset keeps the
@@ -48,10 +62,11 @@ export interface LLMResponse {
   fallbackProvider?: string
   /** Set only when the answering leg sent Google Search: how many queries the model ran. */
   search?: { queries: number }
+  /** A count is unset when the provider didn't report it. */
   usage?: {
-    promptTokens: number
-    completionTokens: number
-    totalTokens: number
+    promptTokens?: number
+    completionTokens?: number
+    totalTokens?: number
   }
 }
 
