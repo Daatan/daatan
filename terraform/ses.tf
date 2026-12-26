@@ -125,6 +125,13 @@ resource "aws_iam_role_policy" "lambda_forwarder" {
           "ses:SendRawEmail"
         ]
         Resource = "*"
+        # The only sender the function uses (VERIFIED_FROM). A condition, not an identity ARN as
+        # Resource: SES can also authorize against a recipient that is itself a verified identity.
+        Condition = {
+          StringEquals = {
+            "ses:FromAddress" = "forwarder@${var.domain_name}"
+          }
+        }
       },
       {
         Effect = "Allow"
