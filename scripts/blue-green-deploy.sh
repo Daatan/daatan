@@ -553,9 +553,12 @@ else
         abort_before_migrate "Only $((FREE_BYTES / 1048576)) MiB free in $DUMP_DIR, need $((NEED_BYTES / 1048576)) MiB for the dump"
 
     echo "💾 Dumping $DB_NAME to $DUMP_FILE ..."
+    # gzip -1, as in backup-db.sh (daatan#2495): the old container is serving on this VM, and
+    # at the default level gzip used several times the CPU of pg_dump and Postgres together
+    # (daatan#2710). The file is about a tenth larger.
     DUMP_START=$(date +%s)
     if ! ( set -o pipefail
-           docker exec "$DB_CONTAINER" pg_dump -U daatan "$DB_NAME" | nice -n 10 gzip > "$DUMP_FILE.part" ); then
+           docker exec "$DB_CONTAINER" pg_dump -U daatan "$DB_NAME" | nice -n 10 gzip -1 > "$DUMP_FILE.part" ); then
         rm -f "$DUMP_FILE.part"
         abort_before_migrate "pg_dump failed"
     fi

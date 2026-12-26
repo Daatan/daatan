@@ -368,7 +368,7 @@ most deploys) skips the dump. Anything else (pending migrations, diverged histor
 unreachable) dumps first:
 
 - **Where:** `~/app/backups/pre-migrate/<env>-<version>-<UTC timestamp>.sql.gz` on the host
-  (`pg_dump -U daatan <db> | gzip` via `docker exec` into the postgres container). Staging
+  (`pg_dump -U daatan <db> | gzip -1` via `docker exec` into the postgres container). Staging
   and `next` share the staging DB and the same directory.
 - **Retention:** the newest `PRE_MIGRATE_DUMP_KEEP` (default 1) files; older ones are
   pruned before each new dump, so with the default the previous dump is deleted before the
@@ -386,7 +386,10 @@ unreachable) dumps first:
   (daatan#2434) would trip on a dump that was fine.
 - **Cost:** the status check is one short container run (seconds). The dump itself only
   happens on migration deploys; on prod it took about 9.5 min in v1.66.38 and grows with
-  the DB. It runs inside the `gce-deploy` session (`infra/gcp/deploy-on-vm.sh`), under the
+  the DB. On 2026-12-26 (v1.96.134) it took 638 s for 1137 MiB, and the app logged
+  transaction timeouts during it (daatan#2710). The cause was not measured on the server. In a
+  local test gzip at its default level was the largest CPU user, so the dump now uses
+  `gzip -1`; its effect on the server is not yet measured. It runs inside the `gce-deploy` session (`infra/gcp/deploy-on-vm.sh`), under the
   production job's 30 min limit.
 
 These are separate from, and do not replace, the twice-daily backups (on GCE, the VM's
