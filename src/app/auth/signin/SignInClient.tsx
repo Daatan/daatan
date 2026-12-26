@@ -9,6 +9,7 @@ import { LogIn, Loader2, AlertCircle, Mail, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { analytics } from '@/lib/analytics'
 import { safeCallbackPath } from '@/lib/auth/callback-path'
+import { ResendVerification } from '@/components/auth/ResendVerification'
 import { useTranslations } from 'next-intl'
 
 export default function SignInClient() {
@@ -27,6 +28,7 @@ export default function SignInClient() {
   })
   const [isLoading, setIsLoading] = useState(false)
   const [credentialsError, setCredentialsError] = useState<string | null>(null)
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
 
   useEffect(() => {
     if (status === 'authenticated') {
@@ -43,6 +45,7 @@ export default function SignInClient() {
     e.preventDefault()
     setIsLoading(true)
     setCredentialsError(null)
+    setUnverifiedEmail(null)
 
     try {
       const result = await signIn('credentials', {
@@ -52,7 +55,10 @@ export default function SignInClient() {
         callbackUrl,
       })
 
-      if (result?.error) {
+      if (result?.code === 'email_not_verified') {
+        setCredentialsError(t('emailNotVerified'))
+        setUnverifiedEmail(formData.email)
+      } else if (result?.error) {
         setCredentialsError(t('invalidCredentials'))
       } else {
         analytics.signIn({ method: 'credentials' })
@@ -99,6 +105,8 @@ export default function SignInClient() {
             </div>
           </div>
         )}
+
+        {unverifiedEmail && <ResendVerification email={unverifiedEmail} />}
 
         <form onSubmit={handleCredentialsSignIn} className="space-y-4">
           <div>

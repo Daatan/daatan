@@ -707,7 +707,8 @@
       "error": "Okazis eraro dum ensaluto.",
       "googleFailed": "Google OAuth malsukcesis. Provu denove.",
       "invalidCreds": "Nevalidaj akreditaĵoj.",
-      "consentNotice": "Daŭrigante, vi konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>."
+      "consentNotice": "Daŭrigante, vi konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>.",
+      "emailNotVerified": "Via retpoŝtadreso ankoraŭ ne estas konfirmita. Malfermu la ligilon, kiun ni sendis, aŭ petu novan."
     },
     "signup": {
       "title": "Kreu vian konton",
@@ -725,7 +726,8 @@
       "google": "Google",
       "alreadyHaveAccount": "Ĉu vi jam havas konton?",
       "signIn": "Ensaluti",
-      "consent": "Mi havas almenaŭ 16 jarojn kaj konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>."
+      "consent": "Mi havas almenaŭ 16 jarojn kaj konsentas pri la <terms>Kondiĉoj de uzo</terms> kaj la <privacy>Privateca politiko</privacy>.",
+      "consentRequired": "Por krei konton, marku la skatolon, kiu konfirmas vian aĝon kaj konsenton kun la Uzkondiĉoj kaj la Privateca Politiko."
     },
     "forgotPassword": {
       "title": "Ĉu vi forgesis la pasvorton?",
@@ -760,6 +762,21 @@
       "oauthCallback": "La ensaluto ne kompletiĝis (sesia aŭ sekureca kontrolo malsukcesis). Provu denove. Se ĝi daŭre malsukcesas, viŝu la kuketojn de ĉi tiu retejo kaj reensalutu.",
       "unexpected": "Okazis neatendita eraro dum aŭtentikigo.",
       "backToSignIn": "Reen al ensaluto"
+    },
+    "verifyEmail": {
+      "title": "Konfirmu vian retpoŝton",
+      "emailLabel": "Retpoŝtadreso",
+      "confirmPrompt": "Konfirmu {email} nur se vi mem kreis ĉi tiun konton.",
+      "confirm": "Konfirmi retpoŝton",
+      "confirmed": "Via retpoŝto estas konfirmita. Vi nun povas ensaluti.",
+      "invalidLink": "Ĉi tiu ligilo eksvalidiĝis aŭ jam estis uzita. Se vi jam konfirmis vian retpoŝton, simple ensalutu.",
+      "failed": "Io misfunkciis. Bonvolu reprovi.",
+      "linkSent": "Ni sendis konfirman ligilon al {email}. Malfermu ĝin por fini la registriĝon.",
+      "linkNotSent": "Via konto estas kreita, sed ni ne povis sendi la konfirman mesaĝon al {email}. Bonvolu peti ĝin denove post kelkaj minutoj.",
+      "resend": "Resendi la ligilon",
+      "sent": "Se ĉi tiu adreso havas konton atendantan konfirmon, nova ligilo estas survoje.",
+      "tooMany": "Tro multaj petoj. Bonvolu reprovi post horo.",
+      "signIn": "Ensaluti"
     }
   },
   "forecastsFeed": {
@@ -1164,7 +1181,11 @@
     "noMatchesAddTag": "Neniu kongruo. Premu Enter por aldoni \"{tag}\"",
     "cancel": "Nuligi",
     "save": "Konservi",
-    "errorPrefix": "Eraro: {msg}"
+    "errorPrefix": "Eraro: {msg}",
+    "openReports": "Malfermitaj raportoj ({count})",
+    "closeReport": "Fermi raporton",
+    "viewForecast": "Vidi la prognozon",
+    "reportsFailed": "Ne eblis ŝargi aŭ fermi raportojn"
   },
   "wizard": {
     "stepNewsAnchorTitle": "Novaĵa Ankro",
@@ -2581,5 +2602,23 @@
     "decline": "Malakcepti",
     "ok": "Bone",
     "accept": "Akcepti"
+  },
+  "report": {
+    "button": "Raporti",
+    "reasonLabel": "Kialo",
+    "detailsLabel": "Detaloj (nedevige)",
+    "submit": "Sendi raporton",
+    "cancel": "Nuligi",
+    "sent": "Dankon. Via raporto estis sendita.",
+    "already": "Vi jam raportis tion ĉi.",
+    "tooMany": "Tro multaj raportoj. Provu denove poste.",
+    "failed": "Ne eblis sendi la raporton. Provu denove.",
+    "reasons": {
+      "spam": "Spamo",
+      "abuse": "Insultado aŭ ĝenado",
+      "unlawful": "Kontraŭleĝa aŭ kalumnia",
+      "infringement": "Rompas ies rajtojn",
+      "other": "Io alia"
+    }
   }
 }

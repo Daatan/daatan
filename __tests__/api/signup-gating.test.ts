@@ -40,7 +40,7 @@ function req(body: unknown) {
   })
 }
 
-const validBody = { name: 'Jane Doe', email: 'jane@acme.com', password: 'password123' }
+const validBody = { name: 'Jane Doe', email: 'jane@acme.com', password: 'password123', acceptedTerms: true }
 
 describe('POST /api/auth/signup — self-host access gates', () => {
   beforeEach(async () => {

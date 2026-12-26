@@ -1,4 +1,4 @@
-import type { User } from "next-auth"
+import { CredentialsSignin, type User } from "next-auth"
 import bcrypt from "bcryptjs"
 import { prisma } from "@/lib/prisma"
 import { createLogger } from "@/lib/logger"
@@ -9,6 +9,11 @@ const log = createLogger('auth-credentials')
 export const SIGNIN_MAX_FAILURES = 10
 export const SIGNIN_FAILURE_WINDOW_MS = 15 * 60_000
 const MAX_EMAIL_LENGTH = 254
+
+/** Reaches the sign-in form as `result.code`. Only ever thrown after the password matched. */
+export class EmailNotVerifiedError extends CredentialsSignin {
+  code = 'email_not_verified'
+}
 
 export async function authorizeCredentials(
   credentials: Partial<Record<"email" | "password", unknown>> | undefined,
@@ -53,6 +58,10 @@ export async function authorizeCredentials(
   }
 
   clearRateLimit(throttleKey)
+
+  if (user.emailVerificationRequired && !user.emailVerified) {
+    throw new EmailNotVerifiedError()
+  }
 
   return {
     id: user.id,

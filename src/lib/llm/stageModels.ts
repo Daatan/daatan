@@ -1,4 +1,5 @@
 import { chainModel, STAGES, type ModelParam } from './registry'
+import type { PrimaryLeg } from './types'
 
 /**
  * Every call site of the shared `llmService` chain, by stage (#1800). Before this, all of
@@ -46,6 +47,7 @@ export function stageModel(stage: LlmStage): string {
 export interface StageRequest {
   stage: LlmStage
   model?: string
+  primary?: PrimaryLeg
   temperature?: number
   thinkingBudget?: number
   maxTokens?: number
@@ -61,14 +63,20 @@ export interface StageRequest {
  */
 export function forStage(stage: LlmStage): StageRequest {
   const entry = STAGES[stage]
-  if (entry.primary && entry.primary.provider !== 'google') {
-    throw new Error(`model registry: stage ${stage} has a ${entry.primary.provider} primary, which needs the per-stage leg adapter (daatan#2287)`)
-  }
-  const model = entry.primary?.model
+  // A Google primary is a model override on the chain's Google legs. Another provider's is
+  // a leg of its own, and must not set `model`: the Google legs behind it would be asked
+  // for that provider's model id.
+  const own = entry.primary
+  const model = own?.provider === 'google' ? own.model : undefined
+  const primary: PrimaryLeg | undefined =
+    own && own.provider !== 'google'
+      ? { provider: own.provider, model: own.model, ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}) }
+      : undefined
   const { temperature, reasoningBudget, maxTokens, googleSearch } = entry.params
   return {
     stage,
     ...(model ? { model } : {}),
+    ...(primary ? { primary } : {}),
     ...(temperature !== undefined ? { temperature } : {}),
     ...(reasoningBudget !== undefined ? { thinkingBudget: reasoningBudget } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),

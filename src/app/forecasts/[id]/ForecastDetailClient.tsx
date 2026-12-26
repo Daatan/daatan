@@ -35,6 +35,7 @@ import ContextTimeline, { toAiEstimate, type AiEstimate, type Snapshot as Contex
 import { isLatchHold } from '@/components/forecasts/latch-hold'
 import { SourceLinks, settlingSources } from '@/components/forecasts/SourceLinks'
 import { RoleBadge } from '@/components/RoleBadge'
+import ReportButton from '@/components/ReportButton'
 import { UserLink } from '@/components/UserLink'
 import { ForecastInfoPanel } from './_forecast/ForecastInfoPanel'
 import { ResolutionInfo } from './_forecast/ResolutionInfo'
@@ -1082,6 +1083,12 @@ export default function ForecastDetailClient({
             ),
           })}
         </p>
+      )}
+
+      {prediction.author.isBot === false && (
+        <div className="mt-4">
+          <ReportButton target={{ predictionId: prediction.id }} authorId={prediction.author.id} />
+        </div>
       )}
 
       {/* Comments Section — inline on mobile/tablet; in the right column on desktop */}

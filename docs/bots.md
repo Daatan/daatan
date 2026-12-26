@@ -250,7 +250,7 @@ Sensitive credentials and infrastructure endpoints. Not stored in the DB, except
 | `BOT_RUNNER_SECRET` | `.env` / Docker + GitHub Actions | Shared secret for `/api/bots/run` (`x-bot-runner-secret`); also the `x-cron-secret` every `/api/cron/*` workflow sends |
 | `TELEGRAM_BOT_TOKEN` | `.env` / Docker | Telegram deployment notifications |
 | `TELEGRAM_CHAT_ID` | `.env` / Docker | Telegram target channel |
-| `AWS_REGION` | `.env` / Docker | AWS region for the `s3` storage driver and the AI panel's `bedrock` route (`src/lib/services/storage.ts`, `src/lib/llm/panel/client.ts`) |
+| `AWS_REGION` | `.env` / Docker | AWS region for the `s3` storage driver and the AI panel's `bedrock` route (`src/lib/services/storage.ts`, `src/lib/llm/panel/client.ts` → `src/lib/llm/providers/adapters/bedrock.ts`) |
 | `STAGING_URL` | GitHub Actions secrets | URL passed to bots cron workflow |
 
 ### 2. AWS SSM Parameter Store (`/daatan/{env}/secrets/...`) — no longer read

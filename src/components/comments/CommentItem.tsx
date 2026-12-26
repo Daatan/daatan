@@ -7,6 +7,7 @@ import { formatDistanceToNow } from 'date-fns'
 import { dateFnsLocale } from '@/lib/utils/date-fns-locale'
 import { ThumbsUp, Lightbulb, ThumbsDown, Reply, Trash2, Edit2, MessageSquare, Loader2, Languages, Info } from 'lucide-react'
 import CommentForm from './CommentForm'
+import ReportButton from '@/components/ReportButton'
 import type { Comment } from './CommentThread'
 import { RoleBadge } from '@/components/RoleBadge'
 import { UserLink } from '@/components/UserLink'
@@ -251,7 +252,7 @@ export default function CommentItem({
           )}
 
           {/* Actions */}
-          <div className="flex items-center gap-4 text-sm">
+          <div className="flex flex-wrap items-center gap-4 text-sm">
             {/* Reactions */}
             <button
               onClick={() => handleReact('LIKE')}
@@ -342,6 +343,8 @@ export default function CommentItem({
                 )}
               </>
             )}
+
+            <ReportButton target={{ commentId: comment.id }} authorId={comment.author.id} />
           </div>
 
           {/* Reply Form */}
