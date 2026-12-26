@@ -2,6 +2,7 @@
 import Link from 'next/link'
 import { Calendar, Target, User } from 'lucide-react'
 import { useLocale, useTranslations } from 'next-intl'
+import { localeHref } from '@/lib/forecast-href'
 import { UserLink } from '@/components/UserLink'
 import { RoleBadge } from '@/components/RoleBadge'
 import { formatDisplayDate, formatDisplayDateTime } from '@/lib/utils/date'
@@ -113,7 +114,7 @@ export function ForecastInfoPanel({ prediction, variant = 'desktop', section = '
                 prediction.tags.map((tag) => (
                   <Link
                     key={tag.id}
-                    href={`/tags/${tag.slug}`}
+                    href={localeHref(`/tags/${tag.slug}`, locale)}
                     title={t('filterByTagTooltip', { tag: tag.name })}
                     className="px-2 py-0.5 bg-navy-800 text-gray-400 hover:text-white hover:border-cobalt hover:bg-navy-600 text-[10px] font-bold uppercase tracking-wider rounded-sm border border-navy-600 transition-colors"
                   >

@@ -1,17 +1,21 @@
 import { Tag as TagIcon } from 'lucide-react'
+import { getTranslations } from 'next-intl/server'
 import ForecastCard, { type Prediction } from '@/components/forecasts/ForecastCard'
 import EmptyState from '@/components/ui/EmptyState'
 import PaginationLinks from '@/components/ui/PaginationLinks'
+import { localeHref } from '@/lib/forecast-href'
 
 interface TagFeedProps {
   tag: { name: string; slug: string }
+  locale: string
   predictions: Prediction[]
   total: number
   page: number
   limit: number
 }
 
-export default function TagFeed({ tag, predictions, total, page, limit }: TagFeedProps) {
+export default async function TagFeed({ tag, locale, predictions, total, page, limit }: TagFeedProps) {
+  const t = await getTranslations({ locale, namespace: 'tagPage' })
   const totalPages = Math.ceil(total / limit)
 
   return (
@@ -20,9 +24,7 @@ export default function TagFeed({ tag, predictions, total, page, limit }: TagFee
         <TagIcon className="w-6 h-6 sm:w-8 sm:h-8 text-blue-500" />
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold text-white">{tag.name}</h1>
-          <p className="text-sm text-gray-500">
-            {total} active forecast{total === 1 ? '' : 's'}
-          </p>
+          <p className="text-sm text-gray-500">{t('activeCount', { count: total })}</p>
         </div>
       </div>
 
@@ -31,9 +33,9 @@ export default function TagFeed({ tag, predictions, total, page, limit }: TagFee
           variant="dashed"
           icon={<TagIcon className="w-8 h-8 text-gray-400" />}
           iconBgClass="bg-navy-700"
-          title={`No active forecasts are tagged "${tag.name}" yet`}
-          description="Check back soon, or browse all open forecasts."
-          action={{ label: 'Browse forecasts', href: '/forecasts' }}
+          title={t('emptyTitle', { name: tag.name })}
+          description={t('emptyDescription')}
+          action={{ label: t('browse'), href: localeHref('/forecasts', locale) }}
         />
       ) : (
         <>
@@ -44,10 +46,10 @@ export default function TagFeed({ tag, predictions, total, page, limit }: TagFee
           </div>
 
           <PaginationLinks
-            base={`/tags/${tag.slug}`}
+            base={localeHref(`/tags/${tag.slug}`, locale)}
             page={page}
             totalPages={totalPages}
-            labels={{ previous: 'Previous', next: 'Next', status: `Page ${page} of ${totalPages}` }}
+            labels={{ previous: t('previous'), next: t('next'), status: t('pageStatus', { page, total: totalPages }) }}
           />
         </>
       )}
