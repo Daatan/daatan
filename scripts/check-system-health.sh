@@ -11,10 +11,8 @@ set -e
 MEM_THRESHOLD=90     # percent used
 LOAD_MULTIPLIER=2    # alert if load1 > cores × this
 ENVIRONMENT=${1:-staging}
-# The EC2 instance id; elsewhere (the GCE VM) the metadata server refuses this path, and -f keeps
-# its error page out of the HTML-mode alert.
-INSTANCE_ID=$(curl -sf --max-time 3 http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null) ||
-    INSTANCE_ID=$(hostname)
+# Names the box in the alert.
+INSTANCE_ID=$(hostname)
 # On the GCE timer (every 5 min, ALERT_COOLDOWN_SECONDS set by host-job.sh) a lasting condition
 # would alert every run: at most one memory and one CPU alert per cooldown while it lasts. 0, the
 # default, alerts every run, as on AWS where watchdog.yml runs this a few times a day.
