@@ -4,7 +4,8 @@ import type { PoolReport } from './types'
 /**
  * How precise a retro question may be, as far as code can tell (daatan#2237): a count, amount or
  * measure the outcome revealed makes the question a lottery. The judge prompt already forbids one;
- * this is the check for when it writes one anyway.
+ * this is the check for when it writes one anyway. It only marks the draft on /admin/approvals:
+ * code cannot tell such a figure from a threshold people argued about ("a 10% correction").
  */
 
 const WORD_NUMBERS: Record<string, number> = {
@@ -43,12 +44,12 @@ function figures(text: string): Figure[] {
 }
 
 /**
- * The figures in the question that are not needed to tell yes from no. A figure stays when the
+ * The figures in the question that the outcome may have revealed. A figure stays when the
  * question names a threshold that matters by itself, or when a report dated before the event day
  * already carried it, which makes it a number expected beforehand.
  */
-export function unneededFigures(claimTemplate: string, reports: PoolReport[], eventDay: string): string[] {
-  const claim = claimTemplate.replace(/\{DEADLINE\}/g, '')
+export function unneededFigures(claimText: string, reports: PoolReport[], eventDay: string): string[] {
+  const claim = claimText.replace(/\{DEADLINE\}/g, '')
   if (THRESHOLD_WORD.test(claim)) return []
   const expected = new Set(
     reports
@@ -61,4 +62,17 @@ export function unneededFigures(claimTemplate: string, reports: PoolReport[], ev
   return figures(claim)
     .filter((f) => !f.label && !expected.has(f.value))
     .map((f) => f.text)
+}
+
+/**
+ * The same for a saved draft, from the reports frozen on its retro row. It reads the claim as it
+ * is now, so rewriting the question clears the mark. Empty for a row without readable reports.
+ */
+export function draftFigures(claimText: string, retro: { eventDate: Date | null; evidence: unknown }): string[] {
+  const reports = (retro.evidence as { reports?: unknown } | null)?.reports
+  if (!retro.eventDate || !Array.isArray(reports)) return []
+  const pool = reports.map((r: Partial<PoolReport> | null): PoolReport => ({
+    url: r?.url ?? '', source: r?.source ?? null, publishedDate: r?.publishedDate ?? null, claim: r?.claim ?? '', quote: null,
+  }))
+  return unneededFigures(claimText, pool, retro.eventDate.toISOString().slice(0, 10))
 }

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { unneededFigures } from '../precision'
+import { draftFigures, unneededFigures } from '../precision'
 import type { PoolReport } from '../types'
 import { PRECISION_CASES } from './precision.cases'
 
@@ -43,5 +43,28 @@ describe('unneededFigures', () => {
 
   it('reads amounts with separators and decimals', () => {
     expect(unneededFigures('The deal will free 1,700 prisoners for $2.5 billion by {DEADLINE}.', [], EVENT_DAY)).toEqual(['1,700', '2.5'])
+  })
+})
+
+describe('draftFigures', () => {
+  // As frozenEvidence stores them, and with the deadline already written into the claim.
+  const claim = 'The opposition will file a request with 67 MK signatures by November 30, 2026.'
+  const stored = (publishedDate: string) => ({
+    eventDate: new Date(`${EVENT_DAY}T00:00:00Z`),
+    evidence: { reports: [{ url: 'https://a.com/1', source: 'a.com', publishedDate, claim: 'They have 67 signatures' }] },
+  })
+
+  it('reads the figure but not the deadline, and clears once the question is rewritten', () => {
+    expect(draftFigures(claim, stored('2026-11-17T09:00:00Z'))).toEqual(['67'])
+    expect(draftFigures('The opposition will file a request by November 30, 2026.', stored('2026-11-17T09:00:00Z'))).toEqual([])
+  })
+
+  it('keeps a figure reported before the event day', () => {
+    expect(draftFigures(claim, stored('2026-11-12T09:00:00Z'))).toEqual([])
+  })
+
+  it.each([null, {}, { reports: 'x' }])('says nothing about a row without readable reports: %j', (evidence) => {
+    expect(draftFigures(claim, { eventDate: new Date(), evidence })).toEqual([])
+    expect(draftFigures(claim, { eventDate: null, evidence: { reports: [] } })).toEqual([])
   })
 })

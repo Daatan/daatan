@@ -42,13 +42,6 @@ describe('validateJudgement', () => {
     expect(validateJudgement({ ...answer, eventDate: '' }, reports, now)).toMatchObject({ ok: false, reason: 'undated' })
     expect(validateJudgement({ ...answer, eventSummary: '' }, reports, now)).toMatchObject({ ok: false, reason: 'judge_incomplete' })
   })
-
-  it('skips a question with a figure the outcome revealed (daatan#2237)', () => {
-    const claim = 'The opposition will file a request with 67 signatures by {DEADLINE}.'
-    expect(validateJudgement({ ...answer, claim }, reports, now)).toMatchObject({ ok: false, reason: 'figure_in_claim', kind: 'event', detail: `67 — ${claim}` })
-    const expected = [...reports, report('https://c.com/3', '2026-11-05T10:00:00Z', 'The opposition is collecting 67 signatures')]
-    expect(validateJudgement({ ...answer, claim }, expected, now).ok).toBe(true)
-  })
 })
 
 describe('judgeReports', () => {

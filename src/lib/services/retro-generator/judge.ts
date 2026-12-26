@@ -3,7 +3,6 @@ import { llmService } from '@/lib/llm'
 import { retroEventJudgeSchema } from '@/lib/llm/schemas'
 import { forStage } from '@/lib/llm/stageModels'
 import { createLogger } from '@/lib/logger'
-import { unneededFigures } from './precision'
 import { parsePublished, retroTimeline, fillDeadline, type RetroTimeline } from './timeline'
 import type { PoolReport } from './types'
 
@@ -74,11 +73,6 @@ export function validateJudgement(
   const date = String(raw.eventDate ?? '').trim()
   const t = retroTimeline(date, dates, now)
   if (!t.ok) return { ok: false, reason: t.reason, kind, detail: date }
-
-  const extra = unneededFigures(claimTemplate, reports, date)
-  if (extra.length > 0) {
-    return { ok: false, reason: 'figure_in_claim', kind, detail: `${extra.join(', ')} — ${claimTemplate}` }
-  }
 
   const claimText = fillDeadline(claimTemplate, t.timeline.deadline)
   if (claimText.length > 499) return { ok: false, reason: 'claim_too_long', kind }
