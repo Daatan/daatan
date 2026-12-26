@@ -16,8 +16,9 @@
  * "there will be no ceasefire in Gaza by the end of the year" in 2 runs out of 8.
  *
  * The prompt gets no articles ("No relevant articles found."), so this checks the
- * rule, not retrieval. Override the model with EXPRESS_MODEL, the judge with
- * JUDGE_MODEL, the run count with RUNS (default 10).
+ * rule, not retrieval. `--model=` / `--temperature=` (or EXPRESS_MODEL) override the stage,
+ * `--judge-model=` / `--judge-temperature=` (or JUDGE_MODEL) the judge; RUNS sets the run
+ * count (default 10).
  *
  * Auth: VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`. Project:
  * GOOGLE_VERTEX_PROJECT_ID, else `daatan`. Costs live LLM calls, so it is manual.
@@ -26,7 +27,7 @@
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
-import { stageGeneration } from './lib/stage-generation'
+import { JUDGE_MODEL, modelFlags, stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 10)
 
@@ -61,12 +62,14 @@ async function main() {
     const { POLARITY_CASES } = await import('../src/lib/llm/__tests__/expressPolarity.cases')
     const { expressPredictionSchema } = await import('../src/lib/llm/expressPrediction')
 
-    const draft = await stageGeneration('express_draft', process.env.EXPRESS_MODEL)
-    const judgeModel = process.env.JUDGE_MODEL || 'gemini-2.5-flash'
+    const { overrides } = modelFlags({ draft: { prefix: '', env: 'EXPRESS_MODEL' }, judge: { prefix: 'judge-', env: 'JUDGE_MODEL' } })
+    const draft = await stageGeneration('express_draft', overrides.draft)
+    const judgeModel = overrides.judge.model ?? JUDGE_MODEL
+    const judgeConfig = { temperature: overrides.judge.temperature ?? 0 }
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const endpoint = (m: string) => `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${m}:generateContent`
-    console.log(`draft: ${draft.model} ${JSON.stringify(draft.config)}, judge: ${judgeModel} (Vertex, project ${project}), ${RUNS} runs per case\n`)
+    console.log(`draft: ${draft.model} ${JSON.stringify(draft.config)}, judge: ${judgeModel} ${JSON.stringify(judgeConfig)} (Vertex, project ${project}), ${RUNS} runs per case\n`)
 
     async function ask(m: string, prompt: string, config: object, responseSchema: unknown, attempt = 0): Promise<string> {
         const res = await fetch(endpoint(m), {
@@ -106,7 +109,7 @@ async function main() {
             STANDARD_TAGS: 'Politics, Economy, Technology, Sports, Culture, World',
         })
         const claim = (JSON.parse(await ask(draft.model, prompt, draft.config, expressPredictionSchema)) as { claimText: string }).claimText
-        const j = JSON.parse(await ask(judgeModel, judgePrompt(input, claim, now.toISOString().split('T')[0]), { temperature: 0 }, judgeSchema)) as { direction: string; proposition: string; note: string }
+        const j = JSON.parse(await ask(judgeModel, judgePrompt(input, claim, now.toISOString().split('T')[0]), judgeConfig, judgeSchema)) as { direction: string; proposition: string; note: string }
         return { claim, ...j }
     }
 
