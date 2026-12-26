@@ -38,7 +38,6 @@ export const APP_ROUTE_SEGMENTS = [
   'googled1d667f41fecd0d0.html',
   'help',
   'home',
-  'ibi',
   'leaderboard',
   'methodology',
   'notifications',

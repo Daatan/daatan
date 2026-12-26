@@ -188,11 +188,11 @@ describe('logOracleCall', () => {
   })
 
   it('writes null token columns when token_usage is absent or partial', async () => {
-    await logOracleCall({ callType: 'LLM', status: 'OK', meta: { source: 'ibi-llm' }, durationMs: 5 })
+    await logOracleCall({ callType: 'LLM', status: 'OK', meta: { source: 'context-update' }, durationMs: 5 })
     expect(mockCreate.mock.calls[0][0].data.totalTokens).toBeNull()
 
     await logOracleCall({
-      callType: 'LLM', status: 'OK', meta: { source: 'ibi-llm' }, durationMs: 5,
+      callType: 'LLM', status: 'OK', meta: { source: 'context-update' }, durationMs: 5,
       tokenUsage: { prompt_tokens: 10, completion_tokens: 2 },
     })
     const data = mockCreate.mock.calls[1][0].data

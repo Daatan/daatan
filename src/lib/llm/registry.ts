@@ -12,7 +12,6 @@
  *   Prisma schema; the bot chain's fallbacks are this file's chain models;
  * - the self-host edition's OpenRouter model (admin setting → `OPENROUTER_MODEL` →
  *   `SELF_HOST_OPENROUTER_DEFAULT` below), which replaces the chain's OpenRouter leg there;
- * - the Ibi tool's model menu (`components/ibi/IbiTool.tsx`): the user picks per request;
  * - `primaryOnly`, a call-site argument, because it depends on the caller;
  * - embeddings (`services/embedding.ts`): changing that model means re-embedding every row.
  * Still read from env until a follow-up PR drops them: `LLM_STAGE_MODELS` (a stage's Google

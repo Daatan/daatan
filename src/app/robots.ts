@@ -47,9 +47,6 @@ export default async function robots(): Promise<MetadataRoute.Robots> {
         '/forecasts/express$',
         '/forecasts/express?',
         '/forecasts/*/edit',
-        // Admin-only internal tool — same category as /admin, /settings, etc.
-        // above, just missed when this list was first written.
-        '/ibi',
         // Internal architecture docs served as static HTML (also carry a
         // noindex meta tag) — not indexable content.
         '/docs/',

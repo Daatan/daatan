@@ -185,7 +185,6 @@ src/
 │   │   ├── commitments/        # User commitment listing
 │   │   ├── forecasts/          # Forecast CRUD (new system)
 │   │   ├── health/             # Health check endpoint (version, commit, db, memory)
-│   │   ├── ibi/                # IBI tool endpoints (fetch-url, llm, search)
 │   │   ├── meta/               # timings — 30-day average context-update stage timings
 │   │   ├── news-anchors/       # News anchor management
 │   │   ├── news-indexer/       # news-indexer integration (active-forecasts, context push)

@@ -821,32 +821,9 @@ All of these reject an `[id]` / `[aliasId]` / `[outletId]` that is not a UUID wi
 
 ---
 
-## IBI Analysis (Admin only)
+## Safe URL fetching (SSRF)
 
-Server-side proxy routes for the IBI retro analysis tool at `/ibi`. All three routes require an authenticated ADMIN session. Oracle calls are made server-side using `ORACLE_API_KEY` — the key is never exposed to the browser.
-
-### `POST /api/ibi/fetch-url` — Admin
-Fetch and extract text/title/date from a URL. Proxies to Oracul `/fetch-url`.
-
-**Body** `{ "url": "https://..." }`
-
-**Response** `{ "text": "...", "title": "...", "date": "YYYY-MM-DD" }`
-
-**Safe URL fetching (SSRF).** Any server-side URL fetch goes through `assertSafeUrl` in `src/lib/utils/scraper.ts`: HTTPS-only, and after DNS resolution it rejects private, loopback, link-local, and IMDS (`169.254.0.0/16`) addresses. The ranges are `net.BlockList` subnets (`isPrivateIP`), so every spelling of an address matches, such as IPv4-mapped IPv6 `[::ffff:7f00:1]`, and a hostname is never mistaken for an address prefix. `localhost`, `*.localhost` and a name with no A or AAAA record in DNS are refused too, so `fetch()` never falls back to `/etc/hosts`. Redirects are followed manually (`redirect: 'manual'`) with the safety check re-run on every hop, so a public host cannot 30x-redirect into an internal target.
-
-### `POST /api/ibi/search` — Admin
-Article search via Oracul's provider fallback chain. Proxies to Oracul `/search`.
-
-**Body** `{ "query": "string", "limit": 10, "date_to": "YYYY-MM-DD" }`
-
-**Response** `{ "results": [{ "title", "url", "snippet", "source", "published_date" }] }`
-
-### `POST /api/ibi/llm` — Admin
-LLM call proxied to the Oracul `/llm` endpoint, which hands `model` to litellm. `model` is **required** (a non-empty string; the admin IBI tool defaults it to `google/gemini-2.5-flash`). Which model ids the Oracul accepts is decided on the Oracul side (retro#1082).
-
-**Body** `{ "model": "bedrock/amazon.nova-pro-v1:0", "messages": [{ "role": "user", "content": "..." }], "temperature": 0.1 }`
-
-**Response** `{ "content": "..." }`
+Any server-side URL fetch goes through `assertSafeUrl` in `src/lib/utils/scraper.ts`: HTTPS-only, and after DNS resolution it rejects private, loopback, link-local, and IMDS (`169.254.0.0/16`) addresses. The ranges are `net.BlockList` subnets (`isPrivateIP`), so every spelling of an address matches, such as IPv4-mapped IPv6 `[::ffff:7f00:1]`, and a hostname is never mistaken for an address prefix. `localhost`, `*.localhost` and a name with no A or AAAA record in DNS are refused too, so `fetch()` never falls back to `/etc/hosts`. Redirects are followed manually (`redirect: 'manual'`) with the safety check re-run on every hop, so a public host cannot 30x-redirect into an internal target.
 
 ---
 
