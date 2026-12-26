@@ -28,6 +28,7 @@ const TIMERS = [
   'daatan-market-sync.timer',
   'daatan-disk-check.timer',
   'daatan-health-check.timer',
+  'daatan-uploads-backup.timer',
 ]
 // daatan-block-metadata.service is not a scheduled job: vm-bootstrap.sh installs it itself.
 const units = readdirSync(UNIT_DIR).filter((u) => u !== 'daatan-block-metadata.service').sort()
@@ -212,12 +213,83 @@ exit \${FAKE_CHECK_RC:-0}
     expect(exec(dir, 'host-job.sh', ['disk-check'], { FAKE_CHECK_RC: '1' }).status).toBe(1)
   })
 
+  describe('uploads', () => {
+    const BUCKET = 'gs://daatan-prod-backups-654644841675/uploads'
+    // gcloud: logs argv; rsync copies nothing; objects list answers with $STUB_DIR/remote.
+    const GCLOUD = `#!/bin/bash
+echo "$*" >> "$STUB_DIR/gcloud.log"
+case "$2 $3" in
+  "rsync "*) exit \${FAKE_RSYNC_RC:-0} ;;
+  "objects list") cat "$STUB_DIR/remote" 2>/dev/null; exit \${FAKE_LIST_RC:-0} ;;
+  *) exit 2 ;;
+esac
+`
+    const DOCKER = `#!/bin/bash
+[ -z "\${FAKE_NO_VOLUME:-}" ] || { echo "no such volume" >&2; exit 1; }
+echo "$STUB_DIR/volume"
+`
+    function volume(files: Record<string, string>, remote: string) {
+      const dir = setup(ENV)
+      stub(dir, 'gcloud', GCLOUD)
+      stub(dir, 'docker', DOCKER)
+      mkdirSync(join(dir, 'volume', 'avatars', 'u1'), { recursive: true })
+      for (const [name, body] of Object.entries(files)) writeFileSync(join(dir, 'volume', name), body)
+      writeFileSync(join(dir, 'remote'), remote)
+      return dir
+    }
+    const FILES = { 'avatars/u1/a.webp': 'abc', 'avatars/u1/b.webp': 'defgh' }
+    const REMOTE = 'uploads/avatars/u1/a.webp\t3\nuploads/avatars/u1/b.webp\t5\nuploads/avatars/gone/c.webp\t1\n'
+
+    it('copies the volume without ever deleting or overwriting, then checks every file is there', () => {
+      const dir = volume(FILES, REMOTE)
+      const r = exec(dir, 'host-job.sh', ['uploads'], {})
+      expect(r.status).toBe(0)
+      const calls = r.read('gcloud.log')
+      expect(calls).toContain(`storage rsync --recursive --no-clobber --ignore-symlinks ${join(dir, 'volume')} ${BUCKET}\n`)
+      expect(calls).not.toContain('delete')
+      expect(r.out).toContain('2 file(s) in the volume, all in ')
+    })
+
+    it.each([
+      ['a file is missing from the bucket', 'uploads/avatars/u1/a.webp\t3\n'],
+      ['a size differs', 'uploads/avatars/u1/a.webp\t3\nuploads/avatars/u1/b.webp\t4\n'],
+    ])('fails when %s', (_, remote) => {
+      const r = exec(volume(FILES, remote), 'host-job.sh', ['uploads'], {})
+      expect(r.status).toBe(1)
+      expect(r.out).toContain('uploads/avatars/u1/b.webp')
+    })
+
+    it.each([
+      ['the volume is empty', {}, 'holds no files'],
+      ['there is no volume', { FAKE_NO_VOLUME: '1' }, 'no docker volume daatan-uploads-production'],
+    ])('fails without touching the bucket when %s', (_, env, message) => {
+      const dir = volume({}, REMOTE)
+      const r = exec(dir, 'host-job.sh', ['uploads'], env as Record<string, string>)
+      expect(r.status).toBe(1)
+      expect(r.out).toContain(message)
+      expect(r.read('gcloud.log')).toBe('')
+    })
+
+    it('fails when the volume directory is gone', () => {
+      const dir = volume({}, REMOTE)
+      rmSync(join(dir, 'volume'), { recursive: true })
+      const r = exec(dir, 'host-job.sh', ['uploads'], {})
+      expect(r.status).toBe(1)
+      expect(r.out).toContain('does not exist')
+      expect(r.read('gcloud.log')).toBe('')
+    })
+
+    it.each(['FAKE_RSYNC_RC', 'FAKE_LIST_RC'])('fails when gcloud fails (%s)', (rc) => {
+      expect(exec(volume(FILES, REMOTE), 'host-job.sh', ['uploads'], { [rc]: '1' }).status).toBe(1)
+    })
+  })
+
   it('refuses an unknown job', () => {
     const dir = setup(ENV)
     const r = exec(dir, 'host-job.sh', ['restore'], {})
     expect(r.status).toBe(1)
     expect(r.out).toContain(
-      "usage: host-job.sh backup|backup-dump|strip|market-sync|disk-check|health-check (got 'restore')",
+      "usage: host-job.sh backup|backup-dump|strip|uploads|market-sync|disk-check|health-check (got 'restore')",
     )
   })
 })
@@ -404,6 +476,7 @@ describe('infra/gcp/systemd unit files', () => {
     'daatan-market-sync.service',
     'daatan-disk-check.service',
     'daatan-health-check.service',
+    'daatan-uploads-backup.service',
   ]
 
   it('every job alerts on failure through the template that exists here', () => {
@@ -432,6 +505,8 @@ describe('infra/gcp/systemd unit files', () => {
     expect(value('daatan-backup-dump.service', 'ExecStart')).toMatch(/host-job\.sh backup-dump$/)
     expect(value('daatan-snapshot-strip.timer', 'OnCalendar')).toBe('*-*-* 10:00:00 UTC')
     expect(value('daatan-market-sync.timer', 'OnCalendar')).toBe('*-*-* *:47:00 UTC')
+    expect(value('daatan-uploads-backup.timer', 'OnCalendar')).toBe('*-*-* 02:30:00 UTC')
+    expect(value('daatan-uploads-backup.service', 'ExecStart')).toMatch(/host-job\.sh uploads$/)
   })
 
   it('the backup units and the snapshot strip yield the CPU to the site: low weight, capped (daatan#2495, daatan#2509)', () => {
