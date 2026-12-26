@@ -66,6 +66,12 @@ and the claim, or the skip reason.
   skipped, unless something distinct was known in advance — then the question is tied to that
   occasion or says "a new …", so an earlier one does not settle it. The judge sees only the
   reports, so a repeat they don't call one (a Witkoff–Putin meeting) still passes as `event`.
+- **Figure check** (`precision.ts`, #2237). The judge still adds a figure now and then, so code
+  skips a claim that has one (`figure_in_claim`, the figure and the claim in `detail`). A figure
+  stays when a report dated before the event day already carried it, or when the claim names a
+  majority, a quorum or a record. Dates, years, names (`H200`, `S&P 500`), ordinals and hyphenated
+  words are not figures. It errs on a threshold no earlier report mentions ("a 10% correction").
+  Code cannot tell that a question is too coarse, or that two runs worded one event differently.
 - **Same-event fold.** One big story splits across clusters: on 2026-11-16's pool, "Herzog
   tasked Eisenkot" came out of 8. Judged claims at cosine ≥ **0.95** (`SAME_EVENT_MIN_SCORE`) are
   folded into the member with the most outlets, and their reports are pooled. Without the fold a
