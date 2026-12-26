@@ -6,7 +6,7 @@ import { getAppUrl } from '@/lib/branding'
 import { JsonLd } from '@/components/JsonLd'
 import { parsePageParam } from '@/components/ui/PaginationLinks'
 import { localeHref } from '@/lib/forecast-href'
-import { tagAlternates } from '@/lib/tag-alternates'
+import { localeAlternates } from '@/lib/locale-alternates'
 import { getTopicLabel } from '@/lib/topic-label'
 import { getTranslations } from 'next-intl/server'
 import TagFeed from './TagFeed'
@@ -43,7 +43,7 @@ export async function tagMetadata({ params, searchParams }: TagPageProps, locale
   const indexable = total >= MIN_INDEXABLE_TAG_FORECASTS
   // Each ?page=N self-canonicals, like /forecasts (daatan#2449); page 1 and junk values keep the
   // bare URL.
-  const { canonical, languages } = tagAlternates(`/tags/${tag.slug}`, locale, page)
+  const { canonical, languages } = localeAlternates(`/tags/${tag.slug}`, locale, page)
 
   return {
     title,
