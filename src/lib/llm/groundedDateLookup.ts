@@ -96,7 +96,7 @@ export async function lookupGroundedEventDate(
   try {
     const token = await vertexAccessToken(env)
     const model = stageModel('grounded_date')
-    const { temperature, reasoningBudget } = applyQuirks(model, LOOKUP.params, LOOKUP.force)
+    const { temperature, reasoningBudget, maxTokens } = applyQuirks(model, LOOKUP.params, LOOKUP.force)
     const res = await fetch(vertexEndpoint(env, model, 'generateContent'), {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
@@ -105,6 +105,7 @@ export async function lookupGroundedEventDate(
         tools: [{ googleSearch: {} }],
         generationConfig: {
           ...(temperature !== undefined ? { temperature } : {}),
+          ...(maxTokens !== undefined ? { maxOutputTokens: maxTokens } : {}),
           ...(reasoningBudget !== undefined ? { thinkingConfig: { thinkingBudget: reasoningBudget } } : {}),
         },
       }),

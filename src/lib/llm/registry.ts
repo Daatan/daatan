@@ -14,10 +14,7 @@
  *   `SELF_HOST_OPENROUTER_DEFAULT` below), which replaces the chain's OpenRouter leg there;
  * - `primaryOnly`, a call-site argument, because it depends on the caller;
  * - embeddings (`services/embedding.ts`): changing that model means re-embedding every row.
- * Still read from env until a follow-up PR drops them: `LLM_STAGE_MODELS` (a stage's Google
- * model) and `EVIDENCE_SECOND_OPINION_MODEL`. Both win over this file while they exist.
- * Empty in the prod container (checked 2026-11-23); the staging bundle gets checked before
- * they go.
+ * No env variable overrides a stage's model or the second-opinion model.
  */
 import type { PanelMember } from './panel/roster'
 import type { QuirkHookName } from './quirks'
@@ -141,8 +138,7 @@ export interface StageEntry {
    * next PR), and the registry test refuses it until then.
    */
   primary?: { provider: ChainProvider; model: string }
-  /** `maxTokens` is not wired on the main chain yet. */
-  params: Pick<ModelParams, 'temperature' | 'reasoningBudget' | 'googleSearch'>
+  params: Pick<ModelParams, 'temperature' | 'reasoningBudget' | 'maxTokens' | 'googleSearch'>
   /** Params sent even where a model quirk says otherwise. */
   force?: ModelParam[]
   /** The primary leg's timeout in ms; unset = the provider default (Google legs: 30 s). */

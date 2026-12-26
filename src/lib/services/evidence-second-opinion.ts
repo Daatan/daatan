@@ -1,7 +1,6 @@
 import { Prisma, type ClaimDirection, type ClaimArchetype } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
-import { env } from '@/env'
 import { getOraculForecast, type OracleFailureClass } from '@/lib/services/oracle'
 import type { EvidenceSecondOpinionIssue } from '@/lib/services/telegram'
 import { EVIDENCE_SECOND_OPINION } from '@/lib/llm/registry'
@@ -83,11 +82,6 @@ export const MAX_REEXTRACTIONS_PER_RUN = 10
  *  than detector 1's bar since a source's story legitimately shifting over time
  *  is expected, not itself evidence of a bug. */
 export const SOURCE_DRIFT_TRIGGER_PP = 25
-
-/** The registry's model; the env override goes once the registry is verified (daatan#2287). */
-function expensiveModel(): string {
-  return env.EVIDENCE_SECOND_OPINION_MODEL || EVIDENCE_SECOND_OPINION.model
-}
 
 function stancePct(stance: number): number {
   return Math.round(((stance + 1) / 2) * 100 * 10) / 10
@@ -212,7 +206,7 @@ async function secondOpinion(
           publishedDate: row.published_date ?? undefined,
         },
       ],
-      model: expensiveModel(),
+      model: EVIDENCE_SECOND_OPINION.model,
       timeoutMs: Math.min(SECOND_OPINION_TIMEOUT_MS, remainingMs),
       claimDirection: row.claim_direction,
       claimDeadline: row.claim_deadline,

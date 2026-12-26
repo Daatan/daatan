@@ -8,7 +8,7 @@ import { createLogger } from '@/lib/logger'
 import { isSelfHosted } from '@/lib/edition'
 import { getOpenRouterKey, getOpenRouterModel } from '@/lib/services/settings'
 import { CHAIN, chainModel, EVIDENCE_SECOND_OPINION } from './registry'
-import { LLM_STAGES, stageModel, stageModelSource } from './stageModels'
+import { LLM_STAGES, stageModel } from './stageModels'
 
 const log = createLogger('llm')
 
@@ -63,7 +63,7 @@ function buildProviders(): LLMProvider[] {
 let modelConfigLogged = false
 
 /** One `model_config` line per role at startup, so the server shows which values are live
- *  and where each came from (daatan#2287) — the check before env overrides are removed. */
+ *  and where each came from (daatan#2287). */
 function logModelConfigOnce(): void {
   if (modelConfigLogged) return
   modelConfigLogged = true
@@ -71,16 +71,10 @@ function logModelConfigOnce(): void {
     log.info({ event: 'model_config', role: `chain.${leg.provider}`, model: leg.model, source: 'registry' }, 'model_config')
   }
   for (const stage of LLM_STAGES) {
-    log.info({ event: 'model_config', role: `stage.${stage}`, model: stageModel(stage), source: stageModelSource(stage) }, 'model_config')
+    log.info({ event: 'model_config', role: `stage.${stage}`, model: stageModel(stage), source: 'registry' }, 'model_config')
   }
-  const secondOpinionEnv = process.env.EVIDENCE_SECOND_OPINION_MODEL
   log.info(
-    {
-      event: 'model_config',
-      role: 'evidence_second_opinion',
-      model: secondOpinionEnv || EVIDENCE_SECOND_OPINION.model,
-      source: secondOpinionEnv ? 'env' : 'registry',
-    },
+    { event: 'model_config', role: 'evidence_second_opinion', model: EVIDENCE_SECOND_OPINION.model, source: 'registry' },
     'model_config',
   )
 }

@@ -101,8 +101,8 @@ Per-stage notes worth keeping in mind:
   registry entry: set `primary` to `gemini-3.5-flash-lite`, add `googleSearch: true` to
   `params` and drop `reasoningBudget`. Then re-run `scripts/eval-express-grounded.ts` (its
   `search` arm against `current`), point `evalResult` at that run and `UPDATE_GOLDENS=1`.
-  `LLM_STAGE_MODELS=express_draft=gemini-3.5-flash-lite` swaps only the model. It keeps the
-  512 budget and adds no search, so it is not that configuration.
+  Changing only the model keeps the 512 budget and adds no search, so it is not that
+  configuration.
 - **`research_verdict` (#2096).** `gemini-3.8-flash` (`gemini-2.5-pro` until #1763), 75 s on the Google legs instead of 30 s. A
   resolver's manual research uses the first leg only (`primaryOnly`), so a failure is an error
   to retry, not a verdict from another vendor's model. So does the daily check of waiting
@@ -116,13 +116,16 @@ Per-stage notes worth keeping in mind:
 - When a later provider rescues a call, `llm: served by fallback provider` is logged at WARN
   with the `stage` — the stage ran on another vendor's model. Not paged.
 - At startup the app logs one `model_config` line per chain leg and stage (`role`, `model`,
-  `source`: `registry` or `env`).
+  `source`: `registry`).
 
-**Env overrides, on their way out.** `LLM_STAGE_MODELS="moderation=gemini-2.5-flash-lite,…"`
-(a stage's Google model) and `EVIDENCE_SECOND_OPINION_MODEL` still win over the registry. Both
-are empty in the prod container (2026-11-23); they go once the registry's `model_config` lines
-have been checked on the server and the staging bundle has been checked for them. That also removes the self-host edition's only per-stage
-override: self-hosters change `registry.ts` like everyone else.
+**No env overrides.** The registry is the only place that sets a stage's model and the
+evidence second-opinion model. The former `LLM_STAGE_MODELS` and
+`EVIDENCE_SECOND_OPINION_MODEL` variables are no longer read; a self-hoster who set one edits
+`registry.ts` (`STAGES.<stage>.primary`, `EVIDENCE_SECOND_OPINION.model`) and builds the image
+from source (`docker-compose.selfhost.yml`); a prebuilt image can't be changed this way.
+
+A stage's `params.maxTokens` caps the answer on every leg (`maxOutputTokens` on Vertex and
+Gemini, `max_tokens` on OpenRouter, `options.num_predict` on Ollama). No stage sets it today.
 
 **Deliberately outside the registry** (runtime choices): each bot's `Bot.modelPreference`
 (DB, admin-editable) and the calls that run on it (bot runner, admin bot-config generation);

@@ -40,6 +40,7 @@ export class OpenRouterProvider implements LLMProvider {
       model: this.modelName,
       messages,
       temperature: request.temperature ?? 0.7,
+      ...(request.maxTokens !== undefined ? { max_tokens: request.maxTokens } : {}),
     }
 
     if (systemContent) {

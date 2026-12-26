@@ -41,6 +41,7 @@ export class OllamaProvider implements LLMProvider {
           stream: false,
           options: {
             temperature: request.temperature,
+            num_predict: request.maxTokens,
           }
         }),
       })

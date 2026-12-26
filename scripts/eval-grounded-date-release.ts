@@ -24,7 +24,7 @@ const RUNS = Number(process.env.RUNS ?? 1)
 const OUT = process.env.OUT
 
 // The chain must be the Vertex leg alone; drop every other provider before the app loads.
-for (const k of ['GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_BASE_URL', 'ORACLE_URL', 'ORACLE_API_KEY', 'LLM_STAGE_MODELS', 'TELEGRAM_BOT_TOKEN']) {
+for (const k of ['GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_BASE_URL', 'ORACLE_URL', 'ORACLE_API_KEY', 'TELEGRAM_BOT_TOKEN']) {
   delete process.env[k]
 }
 process.env.GOOGLE_VERTEX_CLIENT_EMAIL = 'eval-grounded-date-release@local.invalid'

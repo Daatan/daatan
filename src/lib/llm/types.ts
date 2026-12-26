@@ -25,11 +25,13 @@ export interface LLMRequest {
    *  the non-Google fallback legs keep their own pinned models, so the chain's
    *  degradation behavior is unchanged. */
   model?: string
-  /** Which call site this is (#1800) — logged, and what `LLM_STAGE_MODELS` keys on. */
+  /** Which call site this is (#1800) — logged, and what the registry keys on. */
   stage?: LlmStage
   /** Gemini `thinkingConfig.thinkingBudget` in tokens (0 = off). Unset keeps the
    *  model's default dynamic thinking. Vertex and Gemini legs only. */
   thinkingBudget?: number
+  /** Cap on the answer's length in tokens. Every leg sends it; unset keeps the model's default. */
+  maxTokens?: number
   /** Params sent even where the leg's model quirk says otherwise (registry `force`). */
   forceParams?: ModelParam[]
   /** Ground the call with Google Search (daatan#2290). Honored by the Vertex leg only, and
