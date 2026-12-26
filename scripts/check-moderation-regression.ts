@@ -7,7 +7,8 @@
  * actually moderates with: Vertex Gemini, the `moderation` stage's model and parameters
  * (registry.ts), with the same response schema as checkContent(). The first version sent the prompt to the Oracul /llm (Bedrock), a
  * fallback leg, so it passed 11/11 while Gemini kept blocking the very case the
- * rewrite was for (#1818). Override the model with MODERATION_MODEL to compare.
+ * rewrite was for (#1818). `--model=` / `--temperature=` (or MODERATION_MODEL) override the
+ * stage, to compare.
  *
  * Auth: VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`. Project:
  * GOOGLE_VERTEX_PROJECT_ID, else `daatan`. Costs live LLM calls, so it is manual.
@@ -16,7 +17,7 @@
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
-import { stageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 
@@ -25,11 +26,12 @@ async function main() {
     const { MODERATION_CASES } = await import('../src/lib/services/__tests__/moderationRegression.cases')
     const { moderationSchema } = await import('../src/lib/services/moderation')
 
-    const { model, config } = await stageGeneration('moderation', process.env.MODERATION_MODEL)
+    const { overrides } = modelFlags({ stage: { prefix: '', env: 'MODERATION_MODEL' } })
+    const { model, config } = await stageGeneration('moderation', overrides.stage)
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
-    console.log(`model: ${model} (Vertex, project ${project}), ${RUNS} runs per case\n`)
+    console.log(`model: ${model} ${JSON.stringify(config)} (Vertex, project ${project}), ${RUNS} runs per case\n`)
 
     async function ask(prompt: string): Promise<string> {
         const res = await fetch(url, {

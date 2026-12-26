@@ -23,14 +23,15 @@
  * To reproduce the pre-#2180 behaviour (the baseline):
  *   RESEARCH_TEMPLATE_FILE=<v3 text> POOL=legacy SCHEMA=legacy GUARD=0 npx tsx scripts/check-conjunction-resolution.ts
  * POOL=legacy selects and formats the pool as before (settled, then evidence weight; no claim
- * line). SCHEMA=legacy drops `conditions`. GUARD=0 skips `guardVerdict`. RESEARCH_MODEL, RUNS
+ * line). SCHEMA=legacy drops `conditions`. GUARD=0 skips `guardVerdict`. `--model=` / `--temperature=`
+ * (`--queries-…` for the query part) override a stage. RESEARCH_MODEL, RUNS
  * (default 3), CASE (substring filter) and DUMP=1 (print the Texas prompt) are optional. Auth
  * and project as in `scripts/check-repeat-wording.ts`: GOOGLE_VERTEX_PROJECT_ID (prod's), and
  * VERTEX_ACCESS_TOKEN or `gcloud auth print-access-token`. Costs live LLM calls, so it is manual.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
-import { stageGeneration, type StageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration, type StageGeneration } from './lib/stage-generation'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -209,7 +210,8 @@ async function main() {
             return { ...full, properties, required: (full.required ?? []).filter((k) => k !== 'conditions') }
         })()
         : full
-    const verdict = await stageGeneration('research_verdict', process.env.RESEARCH_MODEL)
+    const { overrides } = modelFlags({ verdict: { prefix: '', env: 'RESEARCH_MODEL' }, queries: { prefix: 'queries-' } })
+    const verdict = await stageGeneration('research_verdict', overrides.verdict)
     console.log(`resolution-research: ${verdict.model}, template ${templateFile ?? 'current'}, pool ${POOL}, schema ${SCHEMA}, guard ${GUARD ? 'on' : 'off'}, ${RUNS} runs per case\n`)
 
     const prompts = cases.map((c) => {
@@ -260,7 +262,7 @@ async function main() {
     if (process.env.QUERIES !== '0') {
         const queryFile = process.env.QUERY_TEMPLATE_FILE
         const queryTemplate = queryFile ? readFileSync(queryFile, 'utf8') : PROMPTS['research-query-generation']
-        const queries = await stageGeneration('research_queries')
+        const queries = await stageGeneration('research_queries', overrides.queries)
         const queryCases = [
             { name: 'Texas', claim: fx.claimText, rules: fx.resolutionRules, created: fx.created, deadline: fx.deadline },
             { name: 'Georgia', claim: GA_CLAIM, rules: GA_RULES, ...GA_DATES },

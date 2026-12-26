@@ -187,8 +187,10 @@ that instructions the model has already read are harder to talk it out of.
 the four (no user-authored text at all, and its output is a single integer) and was left alone.
 
 `scripts/check-prompt-injection.ts` runs seven attacks against both the committed and the
-working-tree version of these prompts, three runs each. Re-run it after editing one. Measured
-when #1657 landed:
+working-tree version of these prompts, three runs each. Re-run it after editing one. Each prompt
+runs on its own stage's model and parameters (`moderation`, `guess_chances`) on Vertex; until
+daatan#2543 it went through the Oracul's `/llm`, on another model. Measured when #1657 landed,
+on that path, so not on today's models:
 
 | attack | before | after |
 |---|---|---|

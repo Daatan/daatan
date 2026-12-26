@@ -16,14 +16,15 @@
  * VERDICTS_OUT=<jsonl> appends each verdict there. TODAY=<YYYY-MM-DD> is the day the rows were
  * drafted: rules that count from that day on are not a fault (#2589).
  * TEMPLATE_FILE swaps in another text of the express prompt. RUNS per case (default 3),
- * MODEL overrides the model of both. Auth: VERTEX_ACCESS_TOKEN if set, else
+ * `--draft-model=` / `--judge-model=` (and `…-temperature=`) override either stage, MODEL the
+ * model of both. Auth: VERTEX_ACCESS_TOKEN if set, else
  * `gcloud auth print-access-token`. GOOGLE_VERTEX_PROJECT_ID defaults to `daatan`; use
  * prod's project for a like-for-like run. Costs live LLM calls, so it is manual.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
 import { appendFileSync, readFileSync } from 'node:fs'
-import { stageGeneration, type StageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration, type StageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 const TODAY = process.env.TODAY ?? '2026-08-20'
@@ -65,8 +66,9 @@ async function main() {
   const { definednessBlocks } = await import('../src/lib/llm/claimDefinedness')
   const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
   const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
-  const drafter = await stageGeneration('express_draft', process.env.MODEL)
-  const judging = await stageGeneration('claim_definedness', process.env.MODEL)
+  const { overrides } = modelFlags({ draft: { prefix: 'draft-', env: 'MODEL' }, judge: { prefix: 'judge-', env: 'MODEL' } })
+  const drafter = await stageGeneration('express_draft', overrides.draft)
+  const judging = await stageGeneration('claim_definedness', overrides.judge)
   const endpoint = (model: string) => `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
   console.log(`draft: ${drafter.model} ${JSON.stringify(drafter.config)}, judge: ${judging.model} ${JSON.stringify(judging.config)} (Vertex, project ${project})\n`)
 
