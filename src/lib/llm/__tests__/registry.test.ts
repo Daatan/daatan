@@ -18,6 +18,7 @@ import {
   type ModelParams,
 } from '../registry'
 import { LLM_STAGES, stageModel, type LlmStage } from '../stageModels'
+import { stagePrimaryProblems } from '../validateStages'
 import { scanSource } from './goldens/callSites'
 
 const paramsSchema = z
@@ -34,7 +35,10 @@ const stages = Object.entries(STAGES) as [LlmStage, (typeof STAGES)[LlmStage]][]
 /** The models a stage's request can reach: its primary, then every non-Google chain leg. */
 function stageModels(stage: LlmStage): string[] {
   if (stage === 'grounded_date' || stage === 'translation_grounded') return [stageModel(stage)]
-  return [stageModel(stage), ...CHAIN.filter((l) => l.provider !== 'google').map((l) => l.model)]
+  // Behind a non-Google primary the chain's Google leg stays too, on the chain's model.
+  const own = STAGES[stage].primary?.provider ?? 'google'
+  const fallbacks = CHAIN.filter((l) => own !== 'google' || l.provider !== 'google')
+  return [stageModel(stage), ...fallbacks.map((l) => l.model)]
 }
 
 function quirkProblems(where: string, model: string, params: ModelParams, force: readonly ModelParam[] = []): string[] {
@@ -64,9 +68,8 @@ describe('model registry (daatan#2287)', () => {
     expect(STAGES.grounded_date.timeoutMs).toBeGreaterThan(0)
   })
 
-  it("a stage's own primary is a Google model until per-stage legs exist", () => {
-    const off = stages.filter(([, e]) => e.primary && e.primary.provider !== 'google').map(([s]) => s)
-    expect(off, 'a per-stage primary on another provider needs the per-stage leg adapter first').toEqual([])
+  it("every stage's primary provider can carry the stage's settings", () => {
+    expect(stagePrimaryProblems(STAGES)).toEqual([])
   })
 
   it("a stage's own primary takes every param the stage sets", () => {
