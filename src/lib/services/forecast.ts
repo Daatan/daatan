@@ -17,6 +17,7 @@ import { createLogger } from '@/lib/logger'
 import { auditResolveByDatetime, auditClaimDeadlineMismatch } from '@/lib/services/deadline-normalisation'
 import { notifySearchEngines } from '@/lib/services/indexnow'
 import { recordEstimate } from '@/lib/services/context'
+import { draftFigures } from '@/lib/services/retro-generator/precision'
 import { findForecastView } from '@/lib/services/forecast-view'
 import { isPrivilegedVisitor, PUBLISHED_FORECAST_SQL, type VisitorContext } from '@/lib/forecast-visibility'
 import {
@@ -1213,7 +1214,7 @@ export async function listPendingApprovals({ page, limit }: { page: number; limi
         retroSimulation: {
           select: {
             asOf: true, cutoffAt: true, outcome: true,
-            eventText: true, eventDate: true, eventUrl: true, oraculProbability: true, articlesUsed: true,
+            eventText: true, eventDate: true, eventUrl: true, oraculProbability: true, articlesUsed: true, evidence: true,
           },
         },
       },
@@ -1224,7 +1225,13 @@ export async function listPendingApprovals({ page, limit }: { page: number; limi
     prisma.prediction.count({ where }),
   ])
 
-  return { predictions, total, pages: Math.ceil(total / limit) }
+  // The frozen evidence is large and only the figure check reads it, so it stays on the server.
+  const listed = predictions.map(({ retroSimulation, ...p }) => {
+    if (!retroSimulation) return { ...p, retroSimulation: null }
+    const { evidence, ...retro } = retroSimulation
+    return { ...p, retroSimulation: { ...retro, figures: draftFigures(p.claimText, { eventDate: retro.eventDate, evidence }) } }
+  })
+  return { predictions: listed, total, pages: Math.ceil(total / limit) }
 }
 
 /** Fetch a prediction with its options — for the research route. */

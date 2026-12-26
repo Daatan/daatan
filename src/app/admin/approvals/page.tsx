@@ -1,6 +1,6 @@
 'use client'
 import { useState, useEffect, useCallback } from 'react'
-import { Loader2, CheckCircle, XCircle, ExternalLink, Bot, History, Compass, Pencil } from 'lucide-react'
+import { Loader2, CheckCircle, XCircle, ExternalLink, Bot, History, Compass, Hash, Pencil } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Link from 'next/link'
 import Image from 'next/image'
@@ -35,6 +35,8 @@ type PendingForecast = {
         eventUrl: string | null
         oraculProbability: number | null
         articlesUsed: number | null
+        /** Figures in the question that the outcome may have revealed. */
+        figures: string[]
     } | null
 }
 
@@ -351,6 +353,14 @@ export default function ApprovalsPage() {
                                                 title={`Retro simulation as of ${p.retroSimulation.asOf.slice(0, 10)}. Approving resolves it as ${p.retroSimulation.outcome === 'correct' ? 'YES' : 'NO'} and shows the event on the public /who-foresaw pages; the forecast itself stays private.`}
                                             >
                                                 <History className="w-3 h-3" /> Retro · resolves {p.retroSimulation.outcome === 'correct' ? 'YES' : 'NO'}
+                                            </span>
+                                        )}
+                                        {p.retroSimulation && p.retroSimulation.figures.length > 0 && (
+                                            <span
+                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700"
+                                                title="No report from before the event carries this figure, so it may have become known only from the outcome. Such a question is a lottery: edit the figure out, or approve it if people argued about that very threshold."
+                                            >
+                                                <Hash className="w-3 h-3" /> Check the figure: {p.retroSimulation.figures.join(', ')}
                                             </span>
                                         )}
                                         {p.source === 'topic_suggestion' && (
