@@ -29,6 +29,10 @@ model User {
   image         String? // Avatar URL from Google
   avatarUrl     String? // Custom uploaded avatar URL from S3
   password      String? // bcrypt hash; null for Google-only accounts
+  // Consent given at sign-up: when, and to which LEGAL_LAST_UPDATED version of the texts.
+  // Null on accounts created before it was recorded, and on bot and SSO accounts.
+  termsAcceptedAt DateTime? @map("terms_accepted_at")
+  termsVersion    String?   @map("terms_version") @db.VarChar(10)
   // Set on password sign-ups made while a mail provider is configured (daatan#2220): credentials
   // sign-in waits until `emailVerified` is set. False on every older account.
   emailVerificationRequired Boolean @default(false) @map("email_verification_required")
@@ -103,6 +107,7 @@ model User {
   // Comments & reactions
   comments         Comment[]
   commentReactions CommentReaction[]
+  contentReports   ContentReport[]
 
   // Notifications
   notifications           Notification[]
@@ -613,6 +618,7 @@ model Prediction {
   retroSimulation         RetroSimulation?
   // Set only when an admin published this forecast as Daatan (#2301).
   realCreator PredictionCreator?
+  reports     ContentReport[]
 
   @@index([status])
   @@index([authorId])
@@ -1685,6 +1691,7 @@ model Comment {
   // Relations
   reactions    CommentReaction[]
   translations CommentTranslation[]
+  reports      ContentReport[]
 
   @@index([predictionId])
   @@index([authorId])
@@ -1693,6 +1700,29 @@ model Comment {
   @@index([predictionId, createdAt])
   @@index([deletedAt])
   @@map("comments")
+}
+
+// A signed-in person's report of a comment or a forecast. Exactly one of predictionId /
+// commentId is set (CHECK constraint), and a person has at most one open report per item
+// (partial unique indexes); both live in migration SQL only. A report hides nothing.
+model ContentReport {
+  id           String      @id @default(cuid())
+  reporterId   String      @map("reporter_id")
+  reporter     User        @relation(fields: [reporterId], references: [id], onDelete: Cascade)
+  predictionId String?     @map("prediction_id")
+  prediction   Prediction? @relation(fields: [predictionId], references: [id], onDelete: Cascade)
+  commentId    String?     @map("comment_id")
+  comment      Comment?    @relation(fields: [commentId], references: [id], onDelete: Cascade)
+  reason       String      @db.VarChar(20) // REPORT_REASONS in src/lib/validations/report.ts
+  details      String?     @db.VarChar(1000)
+  createdAt    DateTime    @default(now()) @map("created_at")
+  closedAt     DateTime?   @map("closed_at") // null = open
+  closedById   String?     @map("closed_by_id")
+
+  @@index([closedAt, createdAt])
+  @@index([predictionId])
+  @@index([commentId])
+  @@map("content_reports")
 }
 
 // ============================================

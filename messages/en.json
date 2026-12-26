@@ -726,7 +726,8 @@
       "google": "Google",
       "alreadyHaveAccount": "Already have an account?",
       "signIn": "Sign in",
-      "consent": "I am at least 16 years old and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>."
+      "consent": "I am at least 16 years old and agree to the <terms>Terms of Service</terms> and <privacy>Privacy Policy</privacy>.",
+      "consentRequired": "To create an account, tick the box confirming your age and agreement to the Terms and Privacy Policy."
     },
     "forgotPassword": {
       "title": "Forgot your password?",
@@ -1180,7 +1181,11 @@
     "noMatchesAddTag": "No matches. Press Enter to add \"{tag}\"",
     "cancel": "Cancel",
     "save": "Save",
-    "errorPrefix": "Error: {msg}"
+    "errorPrefix": "Error: {msg}",
+    "openReports": "Open reports ({count})",
+    "closeReport": "Close report",
+    "viewForecast": "View forecast",
+    "reportsFailed": "Could not load or close reports"
   },
   "wizard": {
     "stepNewsAnchorTitle": "News Anchor",
@@ -2597,5 +2602,23 @@
     "decline": "Decline",
     "ok": "OK",
     "accept": "Accept"
+  },
+  "report": {
+    "button": "Report",
+    "reasonLabel": "Reason",
+    "detailsLabel": "Details (optional)",
+    "submit": "Send report",
+    "cancel": "Cancel",
+    "sent": "Thank you. Your report was sent.",
+    "already": "You have already reported this.",
+    "tooMany": "Too many reports. Try again later.",
+    "failed": "Could not send the report. Please try again.",
+    "reasons": {
+      "spam": "Spam",
+      "abuse": "Abuse or harassment",
+      "unlawful": "Unlawful or defamatory",
+      "infringement": "Infringes someone’s rights",
+      "other": "Something else"
+    }
   }
 }

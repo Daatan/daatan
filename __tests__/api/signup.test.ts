@@ -2,6 +2,7 @@ import { vi, describe, it, expect, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 import { POST } from '@/app/api/auth/signup/route'
 import bcrypt from 'bcryptjs'
+import { LEGAL_LAST_UPDATED } from '@/components/legal/version'
 
 vi.mock('@/lib/rate-limit', () => ({
   checkRateLimit: vi.fn().mockReturnValue({ allowed: true, remaining: 4, resetAt: Date.now() + 3600000 }),
@@ -73,6 +74,7 @@ describe('POST /api/auth/signup', () => {
       name: 'Test User',
       email: 'test@example.com',
       password: 'password123',
+      acceptedTerms: true,
     }
 
     const req = new NextRequest('http://localhost/api/auth/signup', {
@@ -88,7 +90,22 @@ describe('POST /api/auth/signup', () => {
     expect(data.username).toBe('test_user')
     
     expect(bcrypt.hash).toHaveBeenCalledWith('password123', 12)
-    expect(prisma.user.create).toHaveBeenCalled()
+    expect(prisma.user.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ termsAcceptedAt: expect.any(Date), termsVersion: LEGAL_LAST_UPDATED }),
+    })
+  })
+
+  it.each([undefined, false, 'true'])('refuses to create an account when acceptedTerms is %o', async (acceptedTerms) => {
+    const { prisma } = await import('@/lib/prisma')
+    vi.mocked(prisma.user.findUnique).mockResolvedValue(null)
+
+    const res = await POST(new NextRequest('http://localhost/api/auth/signup', {
+      method: 'POST',
+      body: JSON.stringify({ name: 'Test User', email: 'test@example.com', password: 'password123', acceptedTerms }),
+    }))
+
+    expect(res.status).toBe(400)
+    expect(prisma.user.create).not.toHaveBeenCalled()
   })
 
   it('returns 400 if user email already exists', async () => {
@@ -100,6 +117,7 @@ describe('POST /api/auth/signup', () => {
       name: 'Test User',
       email: 'test@example.com',
       password: 'password123',
+      acceptedTerms: true,
     }
 
     const req = new NextRequest('http://localhost/api/auth/signup', {

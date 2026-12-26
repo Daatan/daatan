@@ -11,6 +11,8 @@ import { BrandLogo } from '@/components/BrandLogo'
 import { UserPlus, Loader2, AlertCircle } from 'lucide-react'
 import { Button } from '@/components/ui/Button'
 import { useTranslations } from 'next-intl'
+import { CONSENT_COOKIE, CONSENT_COOKIE_MAX_AGE_S } from '@/lib/auth/consent-cookie'
+import { LEGAL_LAST_UPDATED } from '@/components/legal/version'
 
 export default function SignupClient() {
   const t = useTranslations('auth.signup')
@@ -25,7 +27,9 @@ export default function SignupClient() {
     email: '',
     password: '',
   })
-  const [error, setError] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(
+    searchParams.get('error') === 'ConsentRequired' ? t('consentRequired') : null,
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [acceptedTerms, setAcceptedTerms] = useState(false)
   const [awaiting, setAwaiting] = useState<{ email: string; emailSent: boolean } | null>(null)
@@ -39,7 +43,7 @@ export default function SignupClient() {
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formData, invite }),
+        body: JSON.stringify({ ...formData, invite, acceptedTerms }),
       })
 
       const data = await res.json()
@@ -71,6 +75,16 @@ export default function SignupClient() {
     } finally {
       setIsLoading(false)
     }
+  }
+
+  const handleGoogleSignUp = () => {
+    if (!acceptedTerms) {
+      setError(t('consentRequired'))
+      return
+    }
+    const secure = window.location.protocol === 'https:' ? '; Secure' : ''
+    document.cookie = `${CONSENT_COOKIE}=${LEGAL_LAST_UPDATED}; Path=/; Max-Age=${CONSENT_COOKIE_MAX_AGE_S}; SameSite=Lax${secure}`
+    signIn('google', { callbackUrl })
   }
 
   if (awaiting) {
@@ -198,7 +212,7 @@ export default function SignupClient() {
         <Button
           variant="outline"
           className="w-full py-3 border-navy-600 hover:bg-navy-800"
-          onClick={() => signIn('google', { callbackUrl })}
+          onClick={handleGoogleSignUp}
           leftIcon={
             <svg className="w-5 h-5" viewBox="0 0 24 24">
               <path

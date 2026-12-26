@@ -129,6 +129,8 @@ export interface RegisterUserData {
   hashedPassword: string
   username: string
   slug: string
+  termsAcceptedAt: Date
+  termsVersion: string
   emailVerificationRequired: boolean
 }
 
@@ -141,6 +143,8 @@ export async function registerUser(data: RegisterUserData) {
       emailVerificationRequired: data.emailVerificationRequired,
       username: data.username,
       slug: data.slug,
+      termsAcceptedAt: data.termsAcceptedAt,
+      termsVersion: data.termsVersion,
     },
   })
 }
