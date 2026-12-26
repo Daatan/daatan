@@ -149,7 +149,13 @@ Per-stage notes worth keeping in mind:
 - At startup the app logs one `model_config` line per chain leg and stage (`role`, `model`,
   `source`: `registry`).
 
-**No env overrides.** The registry is the only place that sets a stage's model and the
+**Eval scripts** (`scripts/check-*`, `scripts/eval-*`) read the stage's entry and print the
+model they use. `--model=` / `--temperature=` override it for one run; a script with more
+than one role prefixes them (`--judge-model=`, `--retry-model=`, …), and an unknown flag is an
+error (`scripts/lib/stage-generation.ts`). The older env variables (`MODEL`, `RULES_MODEL`, …)
+still work. They only call Google models: a stage on another provider is refused.
+
+**No env overrides** in the app. The registry is the only place that sets a stage's model and the
 evidence second-opinion model. The former `LLM_STAGE_MODELS` and
 `EVIDENCE_SECOND_OPINION_MODEL` variables are no longer read; a self-hoster who set one edits
 `registry.ts` (`STAGES.<stage>.primary`, `EVIDENCE_SECOND_OPINION.model`) and builds the image

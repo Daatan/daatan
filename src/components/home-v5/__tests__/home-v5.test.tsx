@@ -25,6 +25,7 @@ describe('home-v5 links', () => {
     const links = buildLinks('en')
     expect(links.sources).toBe('/leaderboard/sources')
     expect(links.elections).toBe('https://elections.daatan.com/?lang=en')
+    expect(buildLinks('he').sources).toBe('/he/leaderboard/sources')
   })
 
   it('opens the elections app in the viewer\'s language; Hebrew is its default, Esperanto falls back to English (#2332)', () => {

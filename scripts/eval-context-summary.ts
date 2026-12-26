@@ -14,12 +14,13 @@
  * inputs, sentences that say something has not happened (each must be backed by an article), and
  * the time. Whether the text is right needs a person: read `out.json` next to the articles.
  *
- * MODEL overrides the stage's model, PROMPT_FILE the prompt. Costs live LLM calls, so it is manual.
+ * `--model=` / `--temperature=` (or MODEL) override the stage, PROMPT_FILE the prompt. Costs live LLM calls, so it is manual.
  * 2026-12-24, 72 cases: gemini-2.5-flash on prompt v2 said nothing on 8 and wrote 8 "not
  * happened" sentences; gemini-3.8-flash on v3, two runs, 9 and 11, and 10 and 13.
  */
 import { readFileSync, writeFileSync } from 'node:fs'
 import { runOnVertexOnly } from './lib/vertex-only'
+import { modelFlags, applyStage } from './lib/stage-generation'
 
 const NOT_HAPPENED = /\b(no (?!longer|immediate)|not yet|have not|has not|remains? (well|far))\b/
 
@@ -30,16 +31,17 @@ interface Case {
 }
 
 async function main() {
-  const [casesPath, outPath] = process.argv.slice(2)
-  if (!casesPath) throw new Error('usage: eval-context-summary.ts <cases.json> [out.json]')
+  const { overrides, args } = modelFlags({ stage: { prefix: '', env: 'MODEL' } })
+  const [casesPath, outPath] = args
+  if (!casesPath) throw new Error('usage: eval-context-summary.ts <cases.json> [out.json] [--model=…] [--temperature=…]')
   runOnVertexOnly()
   const { STAGES } = await import('../src/lib/llm/registry')
   const { stageModel, forStage } = await import('../src/lib/llm/stageModels')
   const { llmService } = await import('../src/lib/llm')
   const { buildContextPrompt, usableSummary } = await import('../src/lib/llm/contextSummary')
   const prompts = await import('../src/lib/llm/bedrock-prompts')
-  const stage = STAGES.context_summary as { primary?: { provider: string; model: string }; timeoutMs?: number }
-  if (process.env.MODEL) stage.primary = { provider: 'google', model: process.env.MODEL }
+  await applyStage('context_summary', overrides.stage)
+  const stage: { timeoutMs?: number } = STAGES.context_summary
   stage.timeoutMs = 60_000 // measure the slow tail instead of cutting it
   if (process.env.PROMPT_FILE) prompts.PROMPTS['update-context'] = readFileSync(process.env.PROMPT_FILE, 'utf8').trimEnd()
 
