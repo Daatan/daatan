@@ -98,6 +98,15 @@ describe('sitemap source pages (daatan#2337)', () => {
   })
 })
 
+describe('sitemap localized leaderboards (daatan#2213)', () => {
+  it('leaves /he|ru|eo/leaderboard out until the 2027-01-09 index re-check', async () => {
+    mockBoardOutlets.mockReset().mockResolvedValue([])
+    const list = await urls()
+    expect(list).toContain('https://daatan.com/leaderboard')
+    expect(list.filter((u) => /\/(he|ru|eo)\/leaderboard/.test(u))).toEqual([])
+  })
+})
+
 describe('sitemap profiles (#2218)', () => {
   it('lists a user only for a forecast or commitment the profile shows', async () => {
     const { prisma } = await import('@/lib/prisma')

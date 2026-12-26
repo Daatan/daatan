@@ -344,6 +344,12 @@
     }
   },
   "leaderboard": {
+    "metaTitle": "Leaderboard — Top Forecasters by ELO Rating",
+    "metaDescription": "See who leads on DAATAN. Forecasters ranked by ELO rating, with accuracy and Brier calibration alongside — across all forecasts and filtered by topic.",
+    "jsonLdName": "DAATAN Leaderboard",
+    "jsonLdDescription": "Top forecasters on DAATAN ranked by ELO rating.",
+    "sortByLabel": "Sort by {label}",
+    "anonymous": "Anonymous",
     "title": "Leaderboard",
     "subtitle": "Forecasters ranked by ELO rating. Prove your accuracy and climb the ranks.",
     "boards": {
@@ -1370,6 +1376,8 @@
     }
   },
   "sourceLeaderboard": {
+    "metaTitle": "Source Leaderboard — bloggers & outlets scored on their own calls",
+    "metaDescription": "Shadow-scoring track record for byline authors and outlets: their own directional forecasts (author_lean), resolved against outcomes.",
     "title": "Source Leaderboard",
     "explainer": "Byline authors and outlets scored on their own directional forecasts (author_lean), resolved against outcomes — the same accountability the user leaderboard gives predictors. Lower Brier is better; 0.25 is a coin flip.",
     "view": {
