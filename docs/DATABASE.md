@@ -283,31 +283,17 @@ docs#57 item 3) — the observability layer for the search/forecast chain).
 `scripts/strip-snapshot-sources.sh` removes `oracle_snapshot.sources` from every row created
 before `CUTOFF` that a newer row has superseded. It keeps the newest non-empty pool per
 (forecast, `kind`, `insufficientData`). First it streams those blobs to a new object,
-`s3://daatan-db-backups-272007598366/archive/context-snapshot-sources/<cutoff>-<written at>.jsonl.gz`.
-`deploy.yml` ships the script to `~/app/scripts` on prod and staging. The prod instance role
-may write the whole bucket (checked live on 2026-12-01). The script's header lists the steps.
+`gs://daatan-prod-backups-654644841675/archive/context-snapshot-sources/<cutoff>-<written at>.jsonl.gz`
+(another bucket via `GCS_BACKUP_BUCKET`). The bucket refuses deletes for 14 days and never expires
+`archive/`. The AWS-era archives were copied there on 2026-12-03 and 2026-12-07, so a restore finds
+all of them in this one place. `deploy.yml` ships the script to `~/app/scripts` on prod and staging.
+The script's header lists the steps.
 
-On the GCE VM (`DEPLOY_PLATFORM=gcp`, Daatan/platform#74) the archive goes to
-`gs://daatan-prod-backups-654644841675/archive/context-snapshot-sources/` instead (another bucket
-via `GCS_BACKUP_BUCKET`), through `gcloud storage`; everything else is the same. That bucket also
-refuses deletes for 14 days and never expires `archive/`. A restore reads only from the bucket of
-the platform it runs on, so copy `archive/` from S3 to GCS, and compare object counts and sizes,
-before the first strip or restore on GCE. The daily run there is `daatan-snapshot-strip.timer`
-(10:00 UTC, the same `APPLY=1 STRIP_NOTIFY=1` run): it is installed off and turned on only after
-that sync (`docs/GCP_MIGRATION.md`, "Scheduled host jobs").
-
-**On prod it is scheduled daily** at 10:00 UTC, midway between the 04:00 and 16:00 backups. On the AWS
-box that was `terraform/snapshot_strip_schedule.tf` (EventBridge Scheduler → SSM, since v1.93.5),
-disabled at the 2026-12-07 cutover and deleted with the box on 2026-12-15 (#2566); on the GCE VM
-it is `daatan-snapshot-strip.timer`, on only
-once the archive sync above is done (`docs/GCP_MIGRATION.md`). The SSM-specific notes below
-(wrapper lines, the 3 h SSM limit, the SSM command history) are the AWS era; on the VM a failed
-run shows in `journalctl -u daatan-snapshot-strip.service` and alerts through `OnFailure=`. The run uses
-`APPLY=1 STRIP_NOTIFY=1`, with no `VACUUM FULL`: plain `VACUUM` lets the table reuse the space
-it frees. Each run should archive several hundred rows in a few minutes: about 0.8 GB of pools a
-day, going by a dry run on 2026-12-01 (169 rows holding 190 MB in 5.5 h). The backfill's archive
-came to about half its freed size gzipped (6.7 GB for 38,233 rows), so S3 should grow by about
-0.4 GB a day. Check both against the first daily archives. How you hear about it:
+**On prod it runs daily** at 10:00 UTC, between the 04:00 and 16:00 backups, from
+`daatan-snapshot-strip.timer` on the VM (units in `infra/gcp/systemd`). The run uses
+`APPLY=1 STRIP_NOTIFY=1`, with no `VACUUM FULL`: plain `VACUUM` lets the table reuse the space it
+frees. On 2026-12-24 and 2026-12-25 it archived 507 and 433 rows and took about 20 minutes. The
+archive grew by about 0.16 GB a day over 2026-12-16 to 2026-12-25. How you hear about it:
 
 - a failure posts `[production] Snapshot strip FAILED` with the reason to the **clean**
   Telegram channel;
@@ -317,16 +303,10 @@ came to about half its freed size gzipped (6.7 GB for 38,233 rows), so S3 should
   `archive/context-snapshot-sources/` is more than 3 days old. That catches a schedule that never
   fires.
 
-Some failures send no alert, because the script never sees them:
-
-- a failure in the SSM wrapper lines (the version check, the copy);
-- SSM killing the run at its 3 h limit.
-
-The watchdog catches these only once the newest archive is 3 days old. A kill after the archive
-step even leaves a fresh archive, so the watchdog stays quiet. The SSM history shows all of them.
-Find past runs in the SSM command history under the comment `Daily snapshot strip`. Archives are
-kept indefinitely (Mark, 2026-12-02): at 0.4 GB a day that is about 150 GB, or $3–4 a month of
-S3 Standard, after a year.
+A failure the script itself cannot report, such as systemd stopping the run at its 3 h limit, is
+posted to the clean channel by `daatan-job-failed@` (`OnFailure=`), with the last journal lines. Past
+runs: `sudo journalctl -u daatan-snapshot-strip.service`. Archives are kept indefinitely (Mark,
+2026-12-02).
 
 What it guarantees:
 
