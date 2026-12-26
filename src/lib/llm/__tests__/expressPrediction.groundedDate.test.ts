@@ -246,6 +246,47 @@ describe('generateExpressPrediction — grounded event-date lookup (#1706)', () 
     expect(result.dateBasis).toBe('assumed')
   })
 
+  // daatan#2445: a looked-up date with no source is used, but the author is told to check it.
+  describe('a looked-up date with no source (daatan#2445)', () => {
+    // The recorded prod case (2026-11-26): the date of a new election, answered for a claim
+    // about the next government.
+    const RECORDED = {
+      status: 'found' as const,
+      event: 'Last possible deadline for forming a government or triggering new elections after the October 2026 Israeli election',
+      date: '2027-05-25',
+      sourceUrl: '',
+    }
+    const ON_RECORDED = { ...BASE, resolveByDatetime: '2027-05-25T23:59:59Z', dateBasis: 'from_sources' }
+
+    it.each([false, true])('does not report it as from_sources (skipSources %s)', async skipSources => {
+      mockDrafts(BASE, ON_RECORDED)
+      vi.mocked(lookupGroundedEventDate).mockResolvedValue(RECORDED)
+
+      const result = await generateExpressPrediction('An Arab party will be part of the next government', undefined, skipSources)
+
+      expect(result.resolveByDatetime).toBe(ON_RECORDED.resolveByDatetime)
+      expect(result.dateBasis).toBe('assumed')
+      expect(result.isDefaultHorizonDate).toBe(false)
+      expect(result.groundedDate).toEqual({ fired: true, ...RECORDED, adopted: true })
+    })
+
+    it('still warns when the date equals a default horizon', async () => {
+      const yearEnd = `${new Date().getFullYear() + 1}-12-31`
+      vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${yearEnd.slice(0, 4)}-03-01T12:00:00Z`) })
+      try {
+        mockDrafts(BASE, { ...ON_RECORDED, resolveByDatetime: `${yearEnd}T23:59:59Z` })
+        vi.mocked(lookupGroundedEventDate).mockResolvedValue({ ...RECORDED, date: yearEnd })
+
+        const result = await generateExpressPrediction('some input')
+
+        expect(result.dateBasis).toBe('assumed')
+        expect(result.isDefaultHorizonDate).toBe(false)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
+
   it('omits the Source line when the lookup has no usable URL', async () => {
     mockDrafts(BASE, REDRAFT)
     vi.mocked(lookupGroundedEventDate).mockResolvedValue({ ...FOUND, sourceUrl: '' })
