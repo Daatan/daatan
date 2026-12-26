@@ -133,15 +133,17 @@ export function chainModel(provider: ChainProvider): string {
 
 export interface StageEntry {
   /**
-   * The stage's own primary model, instead of the chain's first leg. Only `google` for
-   * now: a per-stage leg on another provider needs the per-stage adapter (daatan#2287,
-   * next PR), and the registry test refuses it until then.
+   * The stage's own primary model. On `google` it replaces the chain's Google model. On
+   * another provider it is a leg of its own ahead of the whole chain (`stageLeg.ts`), and
+   * this stage's params and timeout are translated for it. A setting the provider can't
+   * take stops the app at startup (`validateStages.ts`).
    */
   primary?: { provider: ChainProvider; model: string }
   params: Pick<ModelParams, 'temperature' | 'reasoningBudget' | 'maxTokens' | 'googleSearch'>
   /** Params sent even where a model quirk says otherwise. */
   force?: ModelParam[]
-  /** The primary leg's timeout in ms; unset = the provider default (Google legs: 30 s). */
+  /** The primary leg's timeout in ms; unset = the provider default (30 s). The chain's Google
+   *  legs take it too. */
   timeoutMs?: number
   note?: string
   /** How to re-measure the stage after a model change. */

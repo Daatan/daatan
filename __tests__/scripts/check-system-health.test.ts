@@ -22,12 +22,9 @@ case "$1" in
   restart) echo "$*" >> "$STUB_DIR/docker.log" ;;
 esac
 `,
-  // The EC2 metadata path fails as off EC2; Telegram answers $TG_HTTP, and each call is logged.
+  // Telegram answers $TG_HTTP, and each call is logged.
   curl: `#!/bin/bash
-case "$*" in
-  *169.254.169.254*) exit 22 ;;
-  *) echo "$*" >> "$STUB_DIR/telegram.log"; printf '%s' "\${TG_HTTP:-200}" ;;
-esac
+echo "$*" >> "$STUB_DIR/telegram.log"; printf '%s' "\${TG_HTTP:-200}"
 `,
 }
 

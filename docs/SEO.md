@@ -177,6 +177,9 @@ It returns an empty sitemap unless `APP_ENV=production`, so staging is never sub
     sitemap** until the index re-check of 2027-01-09 (daatan#2379). The pages are `src/app/[locale]/tags`; their chrome and standard
     topic names are translated, any other tag name shows as stored. `/eo/tags` exists and is
     `noindex` like every `/eo` page.
+  - `/he|ru|eo/leaderboard` and `/he|ru|eo/leaderboard/sources` follow the same rules: hreflang
+    (x-default/en/he/ru), a self-canonical per locale, `eo` `noindex`, and **not in the sitemap**
+    until the 2027-01-09 re-check. The AI and versus boards are English only.
   - The tag page uses the same threshold: below 3 it sets `noindex`.
     - It keeps `follow` while the page lists any forecast.
     - With none it sets `nofollow`.

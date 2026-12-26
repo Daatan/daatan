@@ -306,8 +306,8 @@ const ORIGIN_POLICY: Record<EstimateOrigin, OriginPolicy> = {
   backfill: { kind: 'evidence', notifyOnCrossing: true, canSettle: true, touchesUserContext: false },
   // The admin re-publish tool (daatan#1508). `canSettle: false` is load-bearing: an
   // operator tool must never pin a forecast — if the pool genuinely settles, the
-  // ordinary push path will latch it. `kind: 'evidence'` so the write anchors the
-  // temporal clock, which is half the point of re-publishing over a stale anchor.
+  // ordinary push path will latch it. `kind: 'evidence'` so an apply publishes the pool
+  // the way any evidence write does (glided by its evidence age on an open-ended forecast).
   republish: { kind: 'evidence', notifyOnCrossing: true, canSettle: false, touchesUserContext: false },
   clock: { kind: 'clock', notifyOnCrossing: false, canSettle: false, touchesUserContext: false },
 }
@@ -1231,36 +1231,20 @@ export async function getLatestOracleSnapshot(predictionId: string) {
 }
 
 /**
- * The anchor for the requote cron's glide: the most recent evidence-driven
- * (non-clock) snapshot that actually carries a probability, wasn't an
- * abstention, and was MATERIAL (F17, daatan#1236) — its probability moved
- * meaningfully from the anchor before it, so it carries new information.
- * A same-probability re-write (e.g. a push whose only article was
- * gatekeeper-rejected, recomputing an otherwise-unchanged pool) still gets
- * written by `recordEstimate` — no check-then-act dedup — but is excluded
- * here so it can't reset the glide clock. Deliberately NOT Prediction.confidence
- * — the clock overwrites that daily, so anchoring on it would compound the
- * glide against itself.
- *
- * Returns the anchor's CI for exactly that reason (daatan#1489): the band used to
- * be glided from Prediction.aiCiLow/aiCiHigh, which is the very compounding this
- * docstring warns about, one field over. The band now anchors here with the point.
+ * The most recent evidence-driven (non-clock) snapshot that carries a probability, wasn't an
+ * abstention, and was MATERIAL (F17, daatan#1236). `recordEstimate` compares a new write with
+ * it to set `materialChange`; other callers use it to ask whether a forecast has an estimate.
+ * The glide does not read it (daatan#2525): it works from the pool's own evidence age.
  */
 export interface EvidenceAnchor {
   externalProbability: number
   createdAt: Date
   evidenceAt: Date | null
-  /** The band the pool published alongside `externalProbability`, percent 0-100.
-   *  Read from oracleSnapshot (ContextSnapshot has no CI column) so the glide can
-   *  anchor the band the same way it anchors the point — daatan#1489. Null on the
-   *  rare legacy snapshot whose oracleSnapshot predates these keys. */
+  /** The band the pool published alongside `externalProbability`, percent 0-100, read from
+   *  oracleSnapshot. Null on a legacy snapshot without these keys. */
   ciLow: number | null
   ciHigh: number | null
-  /** Did the pool that produced this anchor assert settlement? Only the clock reads
-   *  it (daatan#1498). A settlement-asserting snapshot is supposed to have latched
-   *  `Prediction.settled`, which takes the forecast out of the clock's candidate set
-   *  entirely — so seeing this true on a candidate means the latch is missing, and
-   *  the clock would otherwise glide a settlement pin as if it were an estimate. */
+  /** Did the pool behind this snapshot assert settlement? */
   settled: boolean
 }
 
@@ -1451,7 +1435,7 @@ export async function saveOracleSnapshotOnly(input: SaveOracleSnapshotInput): Pr
     predictionId: input.predictionId,
     origin: 'backfill',
     // Funnel fix (ORACLE_VARIABLES.md §4.3 asymmetry 4): the backfill estimate now
-    // lands on the snapshot too, so the chart and the glide anchor can see it.
+    // lands on the snapshot too, so the chart can see it.
     probability: input.confidence,
     ciLow: input.aiCiLow,
     ciHigh: input.aiCiHigh,

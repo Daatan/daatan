@@ -344,6 +344,12 @@
     }
   },
   "leaderboard": {
+    "metaTitle": "Rangolisto de prognozantoj — kiu prognozas pli precize",
+    "metaDescription": "Vidu kiu gvidas ĉe DAATAN: prognozantoj rangigitaj laŭ ELO-takso, kun precizeco kaj Brier-poentaro — por ĉiuj prognozoj kaj laŭ temo.",
+    "jsonLdName": "Rangolisto de DAATAN",
+    "jsonLdDescription": "La plej bonaj prognozantoj de DAATAN laŭ ELO-takso.",
+    "sortByLabel": "Ordigi laŭ: {label}",
+    "anonymous": "Anonimulo",
     "title": "Rangolisto",
     "subtitle": "Prognozistoj rangigitaj laŭ ELO-takso. Pruvu vian precizecon kaj grimpu la rangojn.",
     "boards": {
@@ -1354,6 +1360,8 @@
     }
   },
   "sourceLeaderboard": {
+    "metaTitle": "Rangolisto de fontoj — kiuj amaskomunikiloj kaj aŭtoroj pravas",
+    "metaDescription": "La rezultoj de aŭtoroj kaj gazetoj: iliaj propraj direktaj prognozoj, kontrolitaj kontraŭ la efektiva rezulto.",
     "title": "Rangolisto de Fontoj",
     "explainer": "Aŭtoroj kaj fontoj poentitaj laŭ siaj propraj direktaj prognozoj (author_lean), kontrolitaj kontraŭ la rezulto — la sama respondigo kiun la rangolisto donas al prognozistoj. Malpli alta Brier estas pli bone; 0,25 estas monero-ĵeto.",
     "view": {

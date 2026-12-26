@@ -15,13 +15,14 @@
  * consistent negated claims are the regression guard: a prompt that "fixes" correct
  * rules is worse than none.
  *
- * Override the model with RULES_MODEL and the run count with RUNS (default 3).
+ * `--model=` / `--temperature=` (or RULES_MODEL) override the stage; RUNS sets the run count
+ * (default 3).
  * Auth: VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`. Project:
  * GOOGLE_VERTEX_PROJECT_ID, else `daatan`. Costs live LLM calls, so it is manual.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
-import { stageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 3)
 
@@ -30,11 +31,12 @@ async function main() {
     const { RULES_DIRECTION_CASES } = await import('../src/lib/llm/__tests__/rulesDirection.cases')
     const { rulesDirectionSchema } = await import('../src/lib/llm/schemas')
 
-    const { model, config } = await stageGeneration('rules_direction', process.env.RULES_MODEL)
+    const { overrides } = modelFlags({ stage: { prefix: '', env: 'RULES_MODEL' } })
+    const { model, config } = await stageGeneration('rules_direction', overrides.stage)
     const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
     const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
     const url = `https://aiplatform.googleapis.com/v1/projects/${project}/locations/global/publishers/google/models/${model}:generateContent`
-    console.log(`model: ${model} (Vertex, project ${project}), ${RUNS} runs per case\n`)
+    console.log(`model: ${model} ${JSON.stringify(config)} (Vertex, project ${project}), ${RUNS} runs per case\n`)
 
     const template = await getPromptTemplate('rules-direction')
 

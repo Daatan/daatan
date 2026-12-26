@@ -15,7 +15,7 @@
  * outside this set (registry.ts). So a PASS is necessary, not sufficient: before a new prompt or
  * model ships, also compare it with the current one on all active forecasts.
  *
- * MODEL overrides the model, TEMPLATE_FILE the prompt text, RUNS the number of runs (default 2).
+ * `--model=` / `--temperature=` (or MODEL) override the stage, TEMPLATE_FILE the prompt text, RUNS the number of runs (default 2).
  * A call that fails is not scored, and the run then has no verdict.
  *
  * Auth: VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`. Project:
@@ -26,7 +26,7 @@ process.env.SKIP_ENV_VALIDATION = '1'
 process.env.LOG_LEVEL ??= 'silent'
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { stageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration } from './lib/stage-generation'
 
 const RUNS = Number(process.env.RUNS ?? 2)
 const WORKERS = 6
@@ -38,7 +38,8 @@ async function main() {
   const { temporalClassifierSchema } = await import('../src/lib/services/temporal-classifier')
   const { TEMPORAL_CASES } = await import('../src/lib/llm/__tests__/temporalClassifier.cases')
 
-  const { model, config } = await stageGeneration('temporal_classifier', process.env.MODEL)
+  const { overrides } = modelFlags({ stage: { prefix: '', env: 'MODEL' } })
+  const { model, config } = await stageGeneration('temporal_classifier', overrides.stage)
   const file = process.env.TEMPLATE_FILE
   const template = file ? readFileSync(file, 'utf8') : await getPromptTemplate('temporal-classifier')
   const project = process.env.GOOGLE_VERTEX_PROJECT_ID || 'daatan'
