@@ -29,6 +29,11 @@ model User {
   image         String? // Avatar URL from Google
   avatarUrl     String? // Custom uploaded avatar URL from S3
   password      String? // bcrypt hash; null for Google-only accounts
+  // Set on password sign-ups made while a mail provider is configured (daatan#2220): credentials
+  // sign-in waits until `emailVerified` is set. False on every older account.
+  emailVerificationRequired Boolean @default(false) @map("email_verification_required")
+  // Bumped by a password reset; a session signed in under an older value is ended.
+  sessionVersion            Int     @default(0) @map("session_version")
 
   // Custom profile fields
   username           String? @unique

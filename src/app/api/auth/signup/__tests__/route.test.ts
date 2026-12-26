@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { NextRequest } from 'next/server'
 
-const { mockRegisterUser, mockFindUsernameCollisions } = vi.hoisted(() => ({
+const { mockRegisterUser, mockFindUsernameCollisions, mockGetResend, mockIssue } = vi.hoisted(() => ({
+  mockGetResend: vi.fn(),
+  mockIssue: vi.fn(),
   mockRegisterUser: vi.fn(),
   mockFindUsernameCollisions: vi.fn(),
 }))
@@ -10,6 +12,8 @@ vi.mock('@/lib/services/user', () => ({
   findUsernameCollisions: mockFindUsernameCollisions,
   registerUser: mockRegisterUser,
 }))
+vi.mock('@/lib/services/resend', () => ({ getResend: mockGetResend }))
+vi.mock('@/lib/services/auth-email', () => ({ issueVerificationEmail: mockIssue }))
 vi.mock('@/lib/services/telegram', () => ({ notifyNewUserRegistered: vi.fn() }))
 vi.mock('@/lib/services/invite', () => ({ consumeInvite: vi.fn().mockResolvedValue(true) }))
 vi.mock('bcryptjs', () => ({ default: { hash: vi.fn().mockResolvedValue('hashed') } }))
@@ -41,5 +45,41 @@ describe('POST /api/auth/signup — the Daatan account name is reserved (#2301)'
   it('leaves other names alone', async () => {
     await signup('Dana')
     expect(mockRegisterUser.mock.calls[0][0]).toMatchObject({ username: 'dana', slug: 'dana' })
+  })
+})
+
+describe('POST /api/auth/signup — email confirmation (#2220)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+    resetRateLimitStore()
+    mockFindUsernameCollisions.mockResolvedValue([])
+    mockRegisterUser.mockImplementation(async (d) => ({ id: 'u1', email: d.email, name: d.name, username: d.username }))
+    mockGetResend.mockReturnValue({})
+    mockIssue.mockResolvedValue(true)
+  })
+
+  it('asks a new account to confirm and sends the link', async () => {
+    const res = await signup('Dana')
+    expect(await res.json()).toMatchObject({ verificationRequired: true, emailSent: true })
+    expect(mockRegisterUser.mock.calls[0][0].emailVerificationRequired).toBe(true)
+    expect(mockIssue).toHaveBeenCalledWith('someone@example.com')
+  })
+
+  it.each([
+    ['refuses the email', () => mockIssue.mockResolvedValue(false)],
+    ['throws', () => mockIssue.mockRejectedValue(new Error('down'))],
+  ])('still creates the account and says so when the provider %s', async (_name, arrange) => {
+    arrange()
+    const res = await signup('Dana')
+    expect(res.status).toBe(201)
+    expect(await res.json()).toMatchObject({ verificationRequired: true, emailSent: false })
+  })
+
+  it('asks for nothing when no mail provider is configured', async () => {
+    mockGetResend.mockReturnValue(null)
+    const res = await signup('Dana')
+    expect(await res.json()).toMatchObject({ verificationRequired: false })
+    expect(mockRegisterUser.mock.calls[0][0].emailVerificationRequired).toBe(false)
+    expect(mockIssue).not.toHaveBeenCalled()
   })
 })

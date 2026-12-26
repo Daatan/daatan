@@ -1367,6 +1367,12 @@ RESOLVER | APPROVER | ADMIN. Self-hosted edition adds `invites` (SHA-256 of
 the token, single-use via `acceptedAt`) and `settings` (key/value overrides of
 .env — SaaS never writes rows).
 
+`users.email_verification_required` is set on password sign-ups made while a mail provider is
+configured; credentials sign-in then waits for `emailVerified`. It is `false` on older accounts,
+so they were not locked out. Don't gate anything on `emailVerified` alone: it is null on many
+valid accounts. `users.session_version` is raised by a password reset and ends older sessions
+(daatan#2220).
+
 `users.feed_tags` (`feedTags String[]`, default `{}`) is the remembered home-feed tag filter
 (daatan#2203). It is written only by `PATCH /api/user/preferences` on an explicit tag toggle or
 clear, and applied by `ForecastFeed` (every feed URL) when the URL carries no `?tags=`. Guests keep the same filter in
