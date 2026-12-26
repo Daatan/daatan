@@ -30,6 +30,8 @@ export type Prediction = {
   awaitingAiResolution?: boolean
   /** Parsed from claim TEXT by the temporal classifier — may diverge from resolveByDatetime. */
   claimDeadline?: string | null
+  /** First day of the period the claim text states; the time adjustment starts there. */
+  claimStart?: string | null
   claimArchetype?: 'DIFFUSE' | 'SCHEDULED' | 'THRESHOLD' | 'NONE' | null
   extractedEntities?: string[]
   consensusLine?: string | null
