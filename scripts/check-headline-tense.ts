@@ -14,14 +14,16 @@
  */
 import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
-import { stageGeneration, type StageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration, type StageGeneration } from './lib/stage-generation'
 
 process.env.SKIP_ENV_VALIDATION = '1'
 
 async function main() {
   const { headlinePrompt, polarityMatches, polarityRetryHint, yearsNotInClaim, yearRetryHint } = await import('../src/lib/llm/headline')
-  const headline = await stageGeneration('headline', process.env.HEADLINE_MODEL)
-  const translation = await stageGeneration('translation', process.env.TRANSLATE_MODEL)
+  const { overrides } = modelFlags({ headline: { prefix: '', env: 'HEADLINE_MODEL' }, translate: { prefix: 'translate-', env: 'TRANSLATE_MODEL' } })
+  const headline = await stageGeneration('headline', overrides.headline)
+  const translation = await stageGeneration('translation', overrides.translate)
+  console.log(`headline: ${headline.model} ${JSON.stringify(headline.config)}, translate: ${translation.model} ${JSON.stringify(translation.config)}\n`)
   const token = process.env.VERTEX_ACCESS_TOKEN || execSync('gcloud auth print-access-token', { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim()
   const cases: { claim: string; old?: string }[] = JSON.parse(readFileSync(process.env.CLAIMS_FILE || 'claims.json', 'utf8'))
 
