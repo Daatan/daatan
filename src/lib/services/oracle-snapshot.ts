@@ -9,7 +9,7 @@ import type { EvidencePoolArticle } from '@prisma/client'
  * margin (system-model §6.2).
  *
  * Deliberately wider than the clock path's `[PIN_LOW, PIN_HIGH]` = [3, 97]
- * (`temporal-clock.ts`): that is the settlement *pin value* convention, and
+ * (`evidence-glide.ts`): that is the settlement *pin value* convention, and
  * imposing it here would compress honestly-wide intervals — a forecast that
  * means 2–98 should be allowed to say so. The only rule this bound encodes is
  * the one §6.2 states: not 0, not 100.
