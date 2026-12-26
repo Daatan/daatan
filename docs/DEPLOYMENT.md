@@ -621,6 +621,57 @@ scheduled run only with the next `v*` release.
   `journalctl -u daatan-backup.service` (or `daatan-backup-dump.service`), and the newest
   `backups/` objects in the bucket.
 
+### Uploads backup
+
+Uploaded files (avatars) are in the Docker volume `daatan-uploads-production` on `daatan-prod`.
+`daatan-uploads-backup.timer`, 02:30 UTC, runs `infra/gcp/host-job.sh uploads` (daatan#2563):
+`gcloud storage rsync` of the volume to `gs://daatan-prod-backups-654644841675/uploads/`, as the
+VM's service account (`roles/storage.objectUser` on the bucket, the same grant the dumps use).
+
+- **The copy only grows.** Nothing is deleted or overwritten there: a wiped volume cannot wipe it,
+  and the lifecycle rule that expires dumps covers `backups/` only. A file removed from the volume
+  stays in the bucket; remove it there by hand if it must go (refused for its first 14 days).
+- **It fails loudly:** no volume, an empty volume, a failed `gcloud` call, or a volume file that is
+  not in the bucket with the same size fails the unit, and `OnFailure=` posts to Telegram.
+- **The certificates are not in it.** `certbot/conf` holds private keys, and the bucket refuses to
+  delete an object for 14 days, so a key copied there could not be withdrawn at once. Certificates
+  are re-issued on a new VM instead.
+
+**Install** (each step is a production action):
+
+1. Release a `v*` tag that contains the job. The deploy installs both units and, because
+   production is live, leaves the new timer off (the log says it is OFF).
+2. On the VM (`gcloud compute ssh daatan-prod --project daatan --zone europe-west3-a
+   --tunnel-through-iap`):
+
+   ```bash
+   sudo systemctl start daatan-uploads-backup.service     # one run by hand, the first copy
+   sudo systemctl enable --now daatan-uploads-backup.timer
+   ```
+
+**Check** (on the VM):
+
+```bash
+journalctl -u daatan-uploads-backup.service -n 30        # ends with "✅ uploads: N file(s) …"
+systemctl list-timers daatan-uploads-backup.timer        # next run at 02:30 UTC
+sudo find "$(sudo docker volume inspect -f '{{.Mountpoint}}' daatan-uploads-production)" -type f | wc -l
+sudo gcloud storage objects list 'gs://daatan-prod-backups-654644841675/uploads/**' --format='value(name)' | wc -l
+```
+
+The two counts match on the first run. Later the bucket count may be higher (files since removed
+from the volume).
+
+**Restore** into a new or emptied volume, on the VM, after the deploy that starts the app (it
+creates the volume). The app's user in the container, `nodejs`, is uid and gid 1001:
+
+```bash
+v=$(sudo docker volume inspect -f '{{.Mountpoint}}' daatan-uploads-production)
+sudo gcloud storage rsync --recursive gs://daatan-prod-backups-654644841675/uploads "$v"
+sudo chown -R 1001:1001 "$v"
+```
+
+Then open a profile that has an uploaded avatar.
+
 **The old S3 bucket.** Until the 2026-12-07 cutover the backups went to
 `s3://daatan-db-backups-272007598366/backups/`, from EventBridge Scheduler over SSM. Nothing writes
 there now and nothing there is a backup of the live database. Its Object Lock (GOVERNANCE, 14 days)

@@ -198,6 +198,7 @@ What else differs from staging:
   |---|---|---|
   | `daatan-backup.timer` | 04:00 | `backup-db.sh`, then `verify-backup.sh` |
   | `daatan-backup-dump.timer` | 16:00 | `backup-db.sh` only: no restore check in the day (daatan#2495) |
+  | `daatan-uploads-backup.timer` | 02:30 | copy of the uploads volume to the backup bucket (daatan#2563) |
   | `daatan-snapshot-strip.timer` | 10:00 | `strip-snapshot-sources.sh`, `APPLY=1` |
   | `daatan-market-sync.timer` | hourly at :47 | GET `/api/cron/external-market-sync` |
   | `daatan-disk-check.timer` | every 15 min | `check-disk-space.sh production` |
@@ -242,7 +243,8 @@ What else differs from staging:
     them on but a person**, in the cutover window (platform#74, W7):
     ```bash
     sudo systemctl enable --now daatan-backup.timer daatan-backup-dump.timer \
-      daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer
+      daatan-market-sync.timer daatan-disk-check.timer daatan-health-check.timer \
+      daatan-uploads-backup.timer
     # Only after archive/context-snapshot-sources/ is synced from S3 and compared (docs/DATABASE.md):
     sudo systemctl enable --now daatan-snapshot-strip.timer
     systemctl list-timers 'daatan-*'
@@ -259,7 +261,7 @@ What else differs from staging:
   - **Taking the VM out of production after the timers are on:** removing the marker does not stop
     them. Run `sudo systemctl disable --now daatan-backup.timer daatan-backup-dump.timer
     daatan-snapshot-strip.timer daatan-market-sync.timer daatan-disk-check.timer
-    daatan-health-check.timer` first, or deploy
+    daatan-health-check.timer daatan-uploads-backup.timer` first, or deploy
     once more after the marker is gone.
   - Staging has none of these units; `install-host-jobs.sh staging` removes any it finds.
 
@@ -448,7 +450,7 @@ Not wired up in this change.
   - Every surface shows the upload: the Prisma client returns `user.image` as `avatarUrl || image` (daatan#2556, `docs/DATABASE.md`).
 - **Ownership:** the image creates `/data/uploads` owned by `nodejs`. Docker seeds a new named volume from it, so the first deploy needs no step on the VM.
 - **Upload size:** nginx allows 6 MB on `/api/profile/avatar`, above the route's 5 MB limit. The default is 1 MB.
-- **Backup:** the volume lives on the VM's boot disk, so the daily disk snapshots cover it (platform `gcp/compute.tf`, 7 kept).
+- **Backup:** the volume lives on the VM's boot disk, so the daily disk snapshots cover it (platform `gcp/compute.tf`, 7 kept). `daatan-uploads-backup.timer` also copies it daily to `gs://<prod backup bucket>/uploads/` (daatan#2563; restore and checks in `docs/DEPLOYMENT.md`, "Uploads backup").
 - **Moving to another host:** copy the volume's directory. `docker volume inspect daatan-uploads-production` shows where it is on disk.
 
 Before this, the S3 driver had no bucket name in the container, and every upload failed with `Uploads bucket is not configured`. The AWS uploads buckets never held an object and are removed (Daatan/platform#76).

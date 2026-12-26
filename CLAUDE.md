@@ -62,7 +62,7 @@ Detailed architecture and feature docs: see [`docs/`](./docs/).
 - Secrets: Google Secret Manager `daatan-env-prod` / `daatan-env-staging` (project `daatan`), written to `.env` by `scripts/fetch-secrets.sh`; change one there and redeploy (`docs/SECRETS.md`). Container logs: Google Cloud Logging (`gcplogs`); CloudWatch `/daatan/prod/containers` stopped at the cutover.
 - Use `docker compose` (v2 plugin, no hyphen) on prod, not `docker-compose`
 - Production uses containers `daatan-app`, `daatan-nginx`, `daatan-postgres`, `daatan-certbot`
-- Backups: 04:00 and 16:00 UTC daily (RPO ≤ 12h), from systemd timers on `daatan-prod` to GCS `daatan-prod-backups-654644841675`. GitHub `backup.yml` (manual-only) takes none: it checks that the newest backup is under 13 h old (daatan#2466). One by hand on the VM: `sudo systemctl start daatan-backup-dump.service` (a production action). Superseded snapshot pools are archived to the backup bucket and stripped daily at 10:00 UTC by `daatan-snapshot-strip.timer` (daatan#2434, runbook in `docs/DATABASE.md`). Details: `docs/DEPLOYMENT.md` "DB backups"
+- Backups: 04:00 and 16:00 UTC daily (RPO ≤ 12h), from systemd timers on `daatan-prod` to GCS `daatan-prod-backups-654644841675`. GitHub `backup.yml` (manual-only) takes none: it checks that the newest backup is under 13 h old (daatan#2466). One by hand on the VM: `sudo systemctl start daatan-backup-dump.service` (a production action). Superseded snapshot pools are archived to the backup bucket and stripped daily at 10:00 UTC by `daatan-snapshot-strip.timer` (daatan#2434, runbook in `docs/DATABASE.md`). Uploaded avatars are copied to `uploads/` there daily by `daatan-uploads-backup.timer` (daatan#2563). Details: `docs/DEPLOYMENT.md` "DB backups"
 
 ## Before opening a PR
 
