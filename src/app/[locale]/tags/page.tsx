@@ -1,6 +1,6 @@
 import type { Metadata } from 'next'
 import { getTranslations } from 'next-intl/server'
-import { tagAlternates } from '@/lib/tag-alternates'
+import { localeAlternates } from '@/lib/locale-alternates'
 import TagsIndex from '@/app/tags/TagsIndex'
 
 interface Props {
@@ -10,7 +10,7 @@ interface Props {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { locale } = await params
   const t = await getTranslations({ locale, namespace: 'tagsIndex' })
-  const alternates = tagAlternates('/tags', locale)
+  const alternates = localeAlternates('/tags', locale)
   return {
     title: t('metaTitle'),
     description: t('metaDescription'),

@@ -79,6 +79,28 @@ describe('leaderboard server render', () => {
   })
 })
 
+// daatan#2213: on /he|ru|eo the boards link each other and their own views within the locale.
+describe('localized leaderboard links', () => {
+  it('keeps the user board links in the locale where a localized page exists', () => {
+    const html = renderToString(<LeaderboardClient initialUsers={[user({})]} initialTags={[]} initialTag={null} locale="he" />)
+    expect(html).toContain('href="/he/leaderboard"')
+    expect(html).toContain('href="/he/leaderboard/sources"')
+    expect(html).toContain('href="/he/methodology"')
+    // No localized page: these stay unprefixed.
+    expect(html).toContain('href="/leaderboard/ai"')
+    expect(html).toContain('href="/leaderboard/versus"')
+    expect(html).toContain('href="/profile/ada"')
+  })
+
+  it('keeps the sources board view and sort links under the locale', () => {
+    const html = renderToString(
+      <SourceLeaderboardClient authorRows={[]} outletRows={[]} hidden={{ authors: 0, outlets: 0, min: 4 }} tags={[]} tagViews={[]} locale="ru" />,
+    )
+    expect(html).toContain('href="/ru/leaderboard/sources?view=authors')
+    expect(html).not.toContain('href="/leaderboard/sources?')
+  })
+})
+
 // #2259: bits vs a coin flip — signed, isolated LTR, highest first, rows without a value last.
 describe('source leaderboard bits column', () => {
   const author = (author: string, bits: number | null, skillConservative = 0) => ({
