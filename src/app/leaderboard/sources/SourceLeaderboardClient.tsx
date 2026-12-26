@@ -18,6 +18,7 @@ import {
 } from '@/components/leaderboard/LeaderboardParts'
 import { compareSideRate } from '@/lib/utils/side-rate'
 import { compareBits, formatBits } from '@/lib/utils/bits'
+import { localeHref } from '@/lib/forecast-href'
 import { parseView, VIEWS } from './view'
 
 const VIEW_ICON = { outlets: Newspaper, authors: PenLine }
@@ -36,20 +37,23 @@ function breakAfterDots(name: string) {
   return name.split(/(?<=\.)/).flatMap((part, i) => (i ? [<wbr key={i} />, part] : [part]))
 }
 
-function boardHref(view: SourceLeaderboardView, sort: SortKey, dir: SortDir, tag: string | null): string {
-  return `/leaderboard/sources?view=${view}&sort=${sort}&dir=${dir}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`
+function boardHref(base: string, view: SourceLeaderboardView, sort: SortKey, dir: SortDir, tag: string | null): string {
+  return `${base}?view=${view}&sort=${sort}&dir=${dir}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}`
 }
 
 /** Rows for the URL's view and tag, rendered on the server (#2212); a view or tag change is a
  *  Link navigation, so the server page re-renders with fresh props. */
-export default function SourceLeaderboardClient({ authorRows, outletRows, hidden, tags, tagViews }: {
+export default function SourceLeaderboardClient({ authorRows, outletRows, hidden, tags, tagViews, locale = 'en' }: {
   authorRows: AuthorLeaderboardRow[]
   outletRows: OutletLeaderboardRow[]
   hidden: { authors: number; outlets: number; min: number }
   tags: { slug: string; name: string }[]
   /** The views in which the open topic ranks somebody; switching to another view drops the topic. */
   tagViews: SourceLeaderboardView[]
+  /** The URL's locale: view, sort and topic links stay under it (daatan#2213). */
+  locale?: string
 }) {
+  const base = localeHref('/leaderboard/sources', locale)
   const t = useTranslations('sourceLeaderboard')
   const tl = useTranslations('leaderboard')
   const topicLabel = useTopicLabel()
@@ -144,24 +148,25 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
   // past the right edge of a 360 px screen.
   const sideVisibility = sort === 'side' ? '' : 'hidden sm:table-cell'
 
-  const columns: { key: SortKey; label: string; hint?: string; lowerIsBetter?: boolean; align: 'left' | 'right'; className: string }[] = [
-    { key: 'name', label: view === 'outlets' ? t('outlet') : t('author'), align: 'left', className: 'px-2 sm:px-4' },
-    { key: 'secondary', label: view === 'outlets' ? t('authors') : t('outlet'), align: 'left', className: `px-2 sm:px-4 ${secondaryVisibility}` },
-    { key: 'skill', label: t('skillConservative'), hint: t('legend.skillDesc'), align: 'right', className: 'px-2 sm:px-4' },
-    { key: 'brier', label: t('brierScore'), hint: t('legend.brierDesc'), lowerIsBetter: true, align: 'right', className: 'px-2 sm:px-4' },
+  const columns: { key: SortKey; label: string; hint?: string; lowerIsBetter?: boolean; align: 'start' | 'end'; className: string }[] = [
+    { key: 'name', label: view === 'outlets' ? t('outlet') : t('author'), align: 'start', className: 'px-2 sm:px-4' },
+    { key: 'secondary', label: view === 'outlets' ? t('authors') : t('outlet'), align: 'start', className: `px-2 sm:px-4 ${secondaryVisibility}` },
+    { key: 'skill', label: t('skillConservative'), hint: t('legend.skillDesc'), align: 'end', className: 'px-2 sm:px-4' },
+    { key: 'brier', label: t('brierScore'), hint: t('legend.brierDesc'), lowerIsBetter: true, align: 'end', className: 'px-2 sm:px-4' },
     ...(view === 'authors'
-      ? [{ key: 'side' as const, label: t('sideRate'), hint: t('sideRateHint'), align: 'right' as const, className: `px-2 sm:px-4 ${sideVisibility}` }]
+      ? [{ key: 'side' as const, label: t('sideRate'), hint: t('sideRateHint'), align: 'end' as const, className: `px-2 sm:px-4 ${sideVisibility}` }]
       : []),
     ...(hasBits
-      ? [{ key: 'bits' as const, label: t('bits'), hint: t('legend.bitsDesc'), align: 'right' as const, className: 'px-2 sm:px-4' }]
+      ? [{ key: 'bits' as const, label: t('bits'), hint: t('legend.bitsDesc'), align: 'end' as const, className: 'px-2 sm:px-4' }]
       : []),
-    { key: 'predictions', label: t('predictions'), hint: t('legend.predictionsDesc'), align: 'right', className: 'px-2 sm:px-4' },
+    { key: 'predictions', label: t('predictions'), hint: t('legend.predictionsDesc'), align: 'end', className: 'px-2 sm:px-4' },
   ]
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       <BoardTabs
         active="sources"
+        locale={locale}
         ariaLabel={tl('boards.nav')}
         labels={{ users: tl('boards.users'), ai: tl('boards.ai'), sources: tl('boards.sources'), versus: tl('boards.versus') }}
       />
@@ -179,7 +184,7 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
             <Link
               key={v}
               rel="nofollow"
-              href={boardHref(v, sort, dir, v === view || tagViews.includes(v) ? tag : null)}
+              href={boardHref(base, v, sort, dir, v === view || tagViews.includes(v) ? tag : null)}
               aria-current={v === view ? 'page' : undefined}
               className={`flex items-center gap-1.5 px-3 sm:px-4 py-2 rounded-lg text-xs sm:text-sm font-medium transition-all whitespace-nowrap shrink-0 ${
                 v === view ? 'bg-blue-600 text-white shadow-xs' : 'bg-navy-700 text-text-secondary hover:bg-navy-600'
@@ -204,7 +209,7 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
                 <Link
                   key={tg.slug ?? 'all'}
                   rel="nofollow"
-                  href={boardHref(view, sort, dir, tg.slug)}
+                  href={boardHref(base, view, sort, dir, tg.slug)}
                   aria-current={active ? 'true' : undefined}
                   className={`px-3 py-1.5 rounded-full text-xs font-medium transition-all whitespace-nowrap ${pillClass(active)}`}
                 >
@@ -231,7 +236,7 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
               than the screen (the authors view, long names) and must scroll sideways; any
               non-visible overflow still clips to the rounded corners (#2236). */}
           <div className={`${TABLE_CARD} overflow-x-auto`}>
-            <table className="w-full text-left">
+            <table className="w-full text-start">
               <thead>
                 <tr className={HEAD_ROW}>
                   <th className={`px-1 sm:px-4 ${HEAD_CELL} text-gray-500 text-center w-10 sm:w-20`}>
@@ -247,13 +252,13 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
                       <th
                         key={c.key}
                         aria-sort={active ? (dir === 'asc' ? 'ascending' : 'descending') : 'none'}
-                        className={`${c.className} ${HEAD_CELL} relative group ${c.align === 'right' ? 'text-right' : 'text-left'} ${
+                        className={`${c.className} ${HEAD_CELL} relative group ${c.align === 'end' ? 'text-end' : 'text-start'} ${
                           active ? 'text-white' : 'text-gray-500'
                         }`}
                       >
                         <Link
                           rel="nofollow"
-                          href={boardHref(view, c.key, nextDir, tag)}
+                          href={boardHref(base, view, c.key, nextDir, tag)}
                           replace
                           aria-describedby={hintId}
                           className="inline-block hover:text-white transition-colors"
@@ -289,15 +294,15 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
                         )}
                       </td>
                       <td className={`px-2 sm:px-4 py-3 sm:py-4 text-sm text-gray-400 ${secondaryVisibility}`}>{row.secondary}</td>
-                      <td className={`px-2 sm:px-4 py-3 sm:py-4 text-right tabular-nums ${valueSize(sort === 'skill')} ${sort === 'skill' ? 'text-white' : 'text-text-secondary'}`}>
+                      <td className={`px-2 sm:px-4 py-3 sm:py-4 text-end tabular-nums ${valueSize(sort === 'skill')} ${sort === 'skill' ? 'text-white' : 'text-text-secondary'}`}>
                         {/* dir=ltr: in he a leading minus otherwise lands after the digits (#2253) */}
                         <span dir="ltr">{row.skillConservative.toFixed(3)}</span>
                       </td>
-                      <td className={`px-2 sm:px-4 py-3 sm:py-4 text-right tabular-nums ${valueSize(sort === 'brier')} ${brierTone(row.brierScore)}`}>
+                      <td className={`px-2 sm:px-4 py-3 sm:py-4 text-end tabular-nums ${valueSize(sort === 'brier')} ${brierTone(row.brierScore)}`}>
                         {row.brierScore.toFixed(3)}
                       </td>
                       {view === 'authors' && (
-                        <td className={`px-2 sm:px-4 py-3 sm:py-4 text-right tabular-nums whitespace-nowrap ${sideVisibility} ${valueSize(sort === 'side')} ${sort === 'side' ? 'text-white' : 'text-text-secondary'}`}>
+                        <td className={`px-2 sm:px-4 py-3 sm:py-4 text-end tabular-nums whitespace-nowrap ${sideVisibility} ${valueSize(sort === 'side')} ${sort === 'side' ? 'text-white' : 'text-text-secondary'}`}>
                           {/* The rate is what the column sorts by; X/Y underneath keeps the sample size. */}
                           {row.sideTotal ? (
                             <>
@@ -308,11 +313,11 @@ export default function SourceLeaderboardClient({ authorRows, outletRows, hidden
                         </td>
                       )}
                       {hasBits && (
-                        <td className={`px-2 sm:px-4 py-3 sm:py-4 text-right tabular-nums whitespace-nowrap ${valueSize(sort === 'bits')} ${sort === 'bits' ? 'text-white' : 'text-text-secondary'}`}>
+                        <td className={`px-2 sm:px-4 py-3 sm:py-4 text-end tabular-nums whitespace-nowrap ${valueSize(sort === 'bits')} ${sort === 'bits' ? 'text-white' : 'text-text-secondary'}`}>
                           <span dir="ltr">{formatBits(row.bits)}</span>
                         </td>
                       )}
-                      <td className={`px-2 sm:px-4 py-3 sm:py-4 text-right tabular-nums ${valueSize(sort === 'predictions')} ${sort === 'predictions' ? 'text-white' : 'text-gray-400'}`}>
+                      <td className={`px-2 sm:px-4 py-3 sm:py-4 text-end tabular-nums ${valueSize(sort === 'predictions')} ${sort === 'predictions' ? 'text-white' : 'text-gray-400'}`}>
                         {row.predictions}
                       </td>
                     </tr>

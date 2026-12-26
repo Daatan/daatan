@@ -1,0 +1,52 @@
+[
+  {
+    "leg": "bedrock",
+    "url": "converse",
+    "region": "eu-central-1",
+    "body": {
+      "modelId": "test.bedrock-member",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "<prompt>"
+            }
+          ]
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 64,
+        "temperature": 0
+      }
+    },
+    "timers": [
+      30000
+    ]
+  },
+  {
+    "leg": "bedrock",
+    "url": "converse",
+    "region": "us-east-1",
+    "body": {
+      "modelId": "test.bedrock-member",
+      "messages": [
+        {
+          "role": "user",
+          "content": [
+            {
+              "text": "<prompt>"
+            }
+          ]
+        }
+      ],
+      "inferenceConfig": {
+        "maxTokens": 64,
+        "temperature": 0
+      }
+    },
+    "timers": [
+      30000
+    ]
+  }
+]

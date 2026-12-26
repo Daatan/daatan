@@ -5,6 +5,7 @@
 #   host-job.sh backup        DB backup, then restore verification (04:00 UTC)
 #   host-job.sh backup-dump   DB backup only (16:00 UTC, daatan#2495)
 #   host-job.sh strip         snapshot strip with APPLY=1
+#   host-job.sh uploads       copy of the uploads volume (avatars) to the backup bucket (daatan#2563)
 #   host-job.sh market-sync   linked Polymarket/Kalshi price sync
 #   host-job.sh disk-check    disk space alert
 #   host-job.sh health-check  memory/CPU alerts, memory-pressure restart of daatan-app
@@ -54,6 +55,28 @@ snapshot_strip() {
   APPLY=1 STRIP_NOTIFY=1 STATE_ROOT="${STATE_ROOT:-/root/strip-runs}" bash "$RUN_DIR/strip-snapshot-sources.sh"
 }
 
+# Uploaded files to gs://<bucket>/uploads/ (daatan#2563). The copy only ever grows: rsync gets no
+# --delete-unmatched-destination-objects, so a wiped volume cannot wipe it, and a missing or empty
+# volume fails the job. --no-clobber: a key is the hash of its content, and the bucket's retention
+# refuses an overwrite, which a restored file (new mtime) would otherwise attempt.
+# --ignore-symlinks (gcloud's default, kept explicit): the job runs as root and the app can write
+# the volume, so a link there must not pull a host file into the bucket.
+uploads() {
+  local volume="daatan-uploads-production" bucket="${GCS_BACKUP_BUCKET:-daatan-prod-backups-654644841675}"
+  local src local_list remote_list missing
+  src=$(docker volume inspect -f '{{.Mountpoint}}' "$volume") || die "no docker volume $volume"
+  [ -d "$src" ] || die "$volume: its directory '$src' does not exist"
+  local_list=$(cd "$src" && find . -type f -printf 'uploads/%P\t%s\n' | LC_ALL=C sort) || die "cannot read $src"
+  [ -n "$local_list" ] || die "$volume holds no files: nothing copied, the copies in gs://$bucket/uploads/ are untouched"
+  gcloud storage rsync --recursive --no-clobber --ignore-symlinks "$src" "gs://$bucket/uploads"
+  # Every file listed before the copy must be there now, with its size.
+  remote_list=$(gcloud storage objects list "gs://$bucket/uploads/**" --format='value(name,size)' | LC_ALL=C sort) ||
+    die "cannot list gs://$bucket/uploads/"
+  missing=$(LC_ALL=C comm -23 <(printf '%s\n' "$local_list") <(printf '%s\n' "$remote_list"))
+  [ -z "$missing" ] || die "not in gs://$bucket/ with the same size: $(printf '%s\n' "$missing" | head -n 5)"
+  echo "✅ uploads: $(printf '%s\n' "$local_list" | wc -l) file(s) in the volume, all in gs://$bucket/uploads/"
+}
+
 market_sync() {
   local secret out http
   secret=$(grep -m1 '^BOT_RUNNER_SECRET=' .env | cut -d= -f2-) || true
@@ -81,10 +104,11 @@ main() {
     backup) backup ;;
     backup-dump) backup_dump ;;
     strip) snapshot_strip ;;
+    uploads) uploads ;;
     market-sync) market_sync ;;
     disk-check) check check-disk-space.sh ;;
     health-check) check check-system-health.sh ;;
-    *) die "usage: host-job.sh backup|backup-dump|strip|market-sync|disk-check|health-check (got '${1:-}')" ;;
+    *) die "usage: host-job.sh backup|backup-dump|strip|uploads|market-sync|disk-check|health-check (got '${1:-}')" ;;
   esac
 }
 

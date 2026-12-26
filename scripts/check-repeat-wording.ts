@@ -13,14 +13,14 @@
  * How drafts get their start date is checked by scripts/check-start-date.ts.
  *
  * RESEARCH_TEMPLATE_FILE swaps in another text of the prompt, to compare against an older
- * version. RESEARCH_MODEL overrides the verdict model. RUNS sets the run count (default 3).
+ * version. `--model=` / `--temperature=` or RESEARCH_MODEL override the verdict stage. RUNS sets the run count (default 3).
  * Auth: VERTEX_ACCESS_TOKEN if set, else `gcloud auth print-access-token`.
  * GOOGLE_VERTEX_PROJECT_ID is required and should be prod's project: `gemini-2.5-pro` is not
  * available on every project. Costs live LLM calls, so it is manual.
  */
 process.env.SKIP_ENV_VALIDATION = '1'
 import { execSync } from 'node:child_process'
-import { stageGeneration, type StageGeneration } from './lib/stage-generation'
+import { modelFlags, stageGeneration, type StageGeneration } from './lib/stage-generation'
 import { readFileSync } from 'node:fs'
 
 const RUNS = Number(process.env.RUNS ?? 3)
@@ -167,7 +167,8 @@ async function main() {
 
     const researchFile = process.env.RESEARCH_TEMPLATE_FILE
     const researchTemplate = researchFile ? readFileSync(researchFile, 'utf8') : PROMPTS['resolution-research']
-    const verdict = await stageGeneration('research_verdict', process.env.RESEARCH_MODEL)
+    const { overrides } = modelFlags({ verdict: { prefix: '', env: 'RESEARCH_MODEL' } })
+    const verdict = await stageGeneration('research_verdict', overrides.verdict)
     console.log(`resolution-research: ${verdict.model}${researchFile ? `, template ${researchFile}` : ''}, ${RUNS} runs per case\n`)
     const researchRuns = await Promise.all(RESEARCH_CASES.map((c) => Promise.all(Array.from({ length: RUNS }, () => call(verdict, fillPrompt(researchTemplate, {
         claimText: c.claim,

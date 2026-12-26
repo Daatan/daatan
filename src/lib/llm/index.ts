@@ -3,6 +3,8 @@ import { VertexProvider, vertexEnv } from './providers/vertex'
 import { OllamaProvider } from './providers/ollama'
 import { OpenRouterProvider } from './providers/openrouter'
 import { ResilientLLMService } from './service'
+import { stageLeg } from './stageLeg'
+import { assertStagePrimaries } from './validateStages'
 import type { LLMProvider } from './types'
 import { createLogger } from '@/lib/logger'
 import { isSelfHosted } from '@/lib/edition'
@@ -11,6 +13,8 @@ import { CHAIN, chainModel, EVIDENCE_SECOND_OPINION } from './registry'
 import { LLM_STAGES, stageModel } from './stageModels'
 
 const log = createLogger('llm')
+
+assertStagePrimaries()
 
 // Configuration
 const geminiApiKey = process.env.GEMINI_API_KEY || ''
@@ -82,7 +86,7 @@ function logModelConfigOnce(): void {
 // Main service with fallback strategy; tries providers in registration order.
 // `let` (not `const`) + a live ES binding so rebuildLlmService() can swap in a
 // service that reflects a newly-configured OpenRouter key without a restart.
-export let llmService = new ResilientLLMService(buildProviders())
+export let llmService = new ResilientLLMService(buildProviders(), stageLeg)
 
 /**
  * Rebuild the main LLM service from current settings. Called after the settings
@@ -92,7 +96,7 @@ export let llmService = new ResilientLLMService(buildProviders())
  * live binding.
  */
 export function rebuildLlmService(): void {
-  llmService = new ResilientLLMService(buildProviders())
+  llmService = new ResilientLLMService(buildProviders(), stageLeg)
 }
 
 /**
@@ -154,5 +158,5 @@ export function createBotLLMService(modelName: string): ResilientLLMService {
     log.warn({ modelName, hasOpenRouter: !!openrouterApiKey, hasGemini: !!geminiApiKey, hasVertex: !!vertex }, 'No LLM providers available for bot')
   }
 
-  return new ResilientLLMService(providers)
+  return new ResilientLLMService(providers, stageLeg)
 }

@@ -23,7 +23,7 @@ const { capturedConfig, mockNextAuth } = vi.hoisted(() => {
   return { capturedConfig, mockNextAuth }
 })
 
-vi.mock('next-auth', () => ({ default: mockNextAuth }))
+vi.mock('next-auth', () => ({ default: mockNextAuth, CredentialsSignin: class extends Error {} }))
 
 vi.mock('./auth.config', () => ({
   default: {
@@ -156,7 +156,7 @@ describe('auth.ts NextAuth callbacks', () => {
     it('promotes a configured admin email to ADMIN on sign-in', async () => {
       envMock.OIDC_ADMIN_EMAILS = 'admin@acme.com'
       mockUserFindUnique.mockResolvedValue({
-        role: 'ADMIN', username: 'admin', name: 'Admin', image: null, avatarUrl: null, rs: 0,
+        sessionVersion: 0, role: 'ADMIN', username: 'admin', name: 'Admin', image: null, avatarUrl: null, rs: 0,
       })
       const { jwt } = await loadAuthCallbacks()
 
@@ -175,7 +175,7 @@ describe('auth.ts NextAuth callbacks', () => {
     it('does not promote a non-admin email', async () => {
       envMock.OIDC_ADMIN_EMAILS = 'admin@acme.com'
       mockUserFindUnique.mockResolvedValue({
-        role: 'USER', username: 'u', name: 'U', image: null, avatarUrl: null, rs: 0,
+        sessionVersion: 0, role: 'USER', username: 'u', name: 'U', image: null, avatarUrl: null, rs: 0,
       })
       const { jwt } = await loadAuthCallbacks()
 
@@ -209,7 +209,7 @@ describe('auth.ts NextAuth callbacks', () => {
 
     it('refreshes role/username from the DB on sign-in and caches the timestamp', async () => {
       mockUserFindUnique.mockResolvedValue({
-        role: 'APPROVER', username: 'mod1', name: 'Mod One', image: null, avatarUrl: 'http://x/a.png', rs: 42,
+        sessionVersion: 0, role: 'APPROVER', username: 'mod1', name: 'Mod One', image: null, avatarUrl: 'http://x/a.png', rs: 42,
       })
       const { jwt } = await loadAuthCallbacks()
 
@@ -229,7 +229,8 @@ describe('auth.ts NextAuth callbacks', () => {
       expect(typeof result.cachedAt).toBe('number')
     })
 
-    it('skips the DB refresh when the cache is fresh and not a sign-in', async () => {
+    it('reads only the session version when the cache is fresh and not a sign-in', async () => {
+      mockUserFindUnique.mockResolvedValue({ sessionVersion: 0 })
       const { jwt } = await loadAuthCallbacks()
 
       const result = await jwt({
@@ -241,13 +242,22 @@ describe('auth.ts NextAuth callbacks', () => {
         profile: undefined,
       })
 
-      expect(mockUserFindUnique).not.toHaveBeenCalled()
+      expect(mockUserFindUnique).toHaveBeenCalledWith({ where: { id: 'u1' }, select: { sessionVersion: true } })
       expect(result.role).toBe('USER')
+    })
+
+    it('ends a session signed in before a password reset (#2220)', async () => {
+      mockUserFindUnique.mockResolvedValue({ sessionVersion: 1 })
+      const { jwt } = await loadAuthCallbacks()
+
+      const result = await jwt({ token: { sub: 'u1', sessionVersion: 0, cachedAt: Date.now() }, user: undefined })
+
+      expect(result).toBeNull()
     })
 
     it('refreshes a fresh cache when the client calls update() (avatar upload, #2556)', async () => {
       mockUserFindUnique.mockResolvedValue({
-        role: 'USER', username: 'u', name: 'U', image: '/new.webp', avatarUrl: '/new.webp', rs: 1,
+        sessionVersion: 0, role: 'USER', username: 'u', name: 'U', image: '/new.webp', avatarUrl: '/new.webp', rs: 1,
       })
       const { jwt } = await loadAuthCallbacks()
 
@@ -266,7 +276,7 @@ describe('auth.ts NextAuth callbacks', () => {
 
     it('refreshes when the cache is stale even without a fresh sign-in', async () => {
       mockUserFindUnique.mockResolvedValue({
-        role: 'ADMIN', username: 'a', name: 'A', image: null, avatarUrl: null, rs: 1,
+        sessionVersion: 0, role: 'ADMIN', username: 'a', name: 'A', image: null, avatarUrl: null, rs: 1,
       })
       const { jwt } = await loadAuthCallbacks()
 
