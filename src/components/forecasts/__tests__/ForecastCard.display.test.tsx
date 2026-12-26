@@ -222,7 +222,7 @@ describe('ForecastCard topic chips (daatan#2330)', () => {
   it('translates standard topics in any spelling and leaves other tags as stored', () => {
     const prediction = { ...basePrediction, tags: [{ name: 'politics', slug: 'politics' }, { name: 'Israel', slug: 'israel' }] }
     render(<NextIntlClientProvider locale="ru" messages={ruMessages}><ForecastCard prediction={prediction} /></NextIntlClientProvider>)
-    expect(screen.getByRole('link', { name: 'Политика' })).toHaveAttribute('href', '/tags/politics')
+    expect(screen.getByRole('link', { name: 'Политика' })).toHaveAttribute('href', '/ru/tags/politics')
     expect(screen.getByRole('link', { name: 'Israel' })).toBeInTheDocument()
   })
 })

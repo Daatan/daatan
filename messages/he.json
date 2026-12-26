@@ -790,7 +790,23 @@
     "subtitle": "כל הנושאים שיש בהם תחזיות פתוחות. בחרו נושא כדי לראות את התחזיות שלו.",
     "count": "{count, plural, one {תחזית אחת} other {# תחזיות}}",
     "empty": "כרגע אין נושאים עם תחזיות פתוחות.",
-    "browseForecasts": "לכל התחזיות"
+    "browseForecasts": "לכל התחזיות",
+    "metaTitle": "נושאים — תחזיות לפי תגית",
+    "metaDescription": "כל הנושאים שיש בהם תחזיות פתוחות ב-DAATAN: גאופוליטיקה, כלכלה, טכנולוגיה ועוד. בחרו נושא כדי לראות את תחזיות הקהילה."
+  },
+  "tagPage": {
+    "title": "תחזיות: {name}",
+    "titlePage": "תחזיות: {name} — עמוד {page}",
+    "description": "{count, plural, =0 {תחזיות בנושא {name} ב-Daatan.} one {תחזית קהילה אחת בנושא {name} ב-Daatan.} other {# תחזיות קהילה בנושא {name} ב-Daatan.}}",
+    "activeCount": "{count, plural, one {תחזית פעילה אחת} other {# תחזיות פעילות}}",
+    "emptyTitle": "עדיין אין תחזיות פעילות בנושא {name}",
+    "emptyDescription": "חזרו בקרוב, או עיינו בכל התחזיות הפתוחות.",
+    "browse": "לכל התחזיות",
+    "previous": "הקודם",
+    "next": "הבא",
+    "pageStatus": "עמוד {page} מתוך {total}",
+    "home": "דף הבית",
+    "forecasts": "תחזיות"
   },
   "expressForecast": {
     "inputLabel": "צור תחזית",

@@ -6,7 +6,13 @@ vi.mock('@/env', () => ({ env: { APP_ENV: 'production' } }))
 vi.mock('@/lib/branding', () => ({ getAppUrl: () => 'https://daatan.com' }))
 vi.mock('@/lib/prisma', () => {
   const empty = { findMany: vi.fn().mockResolvedValue([]) }
-  return { prisma: { prediction: empty, predictionTranslation: empty, user: empty, tag: empty } }
+  const tag = {
+    findMany: vi.fn().mockResolvedValue([
+      { slug: 'politics', _count: { predictions: 3 }, predictions: [] },
+      { slug: 'thin', _count: { predictions: 2 }, predictions: [] },
+    ]),
+  }
+  return { prisma: { prediction: empty, predictionTranslation: empty, user: empty, tag } }
 })
 
 const { mockBoardOutlets } = vi.hoisted(() => ({ mockBoardOutlets: vi.fn() }))
@@ -51,6 +57,21 @@ describe('sitemap static routes (daatan#2057)', () => {
       en: 'https://daatan.com/retroanalysis/ukraine-2022',
       ru: 'https://daatan.com/ru/retroanalysis/ukraine-2022',
     })
+  })
+})
+
+describe('sitemap tag pages (daatan#2213, daatan#2379)', () => {
+  beforeEach(() => {
+    mockBoardOutlets.mockReset().mockResolvedValue([])
+  })
+
+  // The he/ru pages exist but stay out until the index re-check of 2027-01-09 (daatan#2379).
+  it('lists the tag index and each indexable tag in English only, and no thin ones', async () => {
+    const list = await urls()
+    expect(list.filter((u) => u.includes('/tags')).sort()).toEqual([
+      'https://daatan.com/tags',
+      'https://daatan.com/tags/politics',
+    ])
   })
 })
 

@@ -790,7 +790,23 @@
     "subtitle": "Ĉiuj temoj kun malfermitaj prognozoj. Elektu temon por vidi ĝiajn prognozojn.",
     "count": "{count, plural, one {# prognozo} other {# prognozoj}}",
     "empty": "Nun neniu temo havas malfermitajn prognozojn.",
-    "browseForecasts": "Ĉiuj prognozoj"
+    "browseForecasts": "Ĉiuj prognozoj",
+    "metaTitle": "Temoj — prognozoj laŭ etikedo",
+    "metaDescription": "Ĉiuj temoj kun malfermitaj prognozoj en DAATAN: geopolitiko, ekonomio, teknologio kaj pli. Elektu temon por vidi la prognozojn de la komunumo."
+  },
+  "tagPage": {
+    "title": "{name}: prognozoj",
+    "titlePage": "{name}: prognozoj — paĝo {page}",
+    "description": "{count, plural, =0 {Prognozoj pri «{name}» en Daatan.} one {# komunuma prognozo pri «{name}» en Daatan.} other {# komunumaj prognozoj pri «{name}» en Daatan.}}",
+    "activeCount": "{count, plural, one {# aktiva prognozo} other {# aktivaj prognozoj}}",
+    "emptyTitle": "Ankoraŭ ne estas aktivaj prognozoj pri «{name}»",
+    "emptyDescription": "Revenu baldaŭ, aŭ foliumu ĉiujn malfermitajn prognozojn.",
+    "browse": "Ĉiuj prognozoj",
+    "previous": "Antaŭa",
+    "next": "Sekva",
+    "pageStatus": "Paĝo {page} el {total}",
+    "home": "Hejmo",
+    "forecasts": "Prognozoj"
   },
   "expressForecast": {
     "inputLabel": "Krei prognozon",

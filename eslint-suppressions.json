@@ -1,9 +1,4 @@
 {
-  "src/app/FeedClient.tsx": {
-    "daatan/no-literal-ui-string": {
-      "count": 1
-    }
-  },
   "src/app/[locale]/disclaimer/page.tsx": {
     "daatan/no-literal-ui-string": {
       "count": 1
@@ -92,11 +87,6 @@
   "src/app/privacy/page.tsx": {
     "daatan/no-literal-ui-string": {
       "count": 1
-    }
-  },
-  "src/app/tags/[slug]/TagFeed.tsx": {
-    "daatan/no-literal-ui-string": {
-      "count": 3
     }
   },
   "src/app/terms/page.tsx": {
