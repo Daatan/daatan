@@ -4,16 +4,6 @@
       "count": 1
     }
   },
-  "src/app/[locale]/privacy/page.tsx": {
-    "daatan/no-literal-ui-string": {
-      "count": 1
-    }
-  },
-  "src/app/[locale]/terms/page.tsx": {
-    "daatan/no-literal-ui-string": {
-      "count": 1
-    }
-  },
   "src/app/accessibility/page.tsx": {
     "daatan/no-literal-ui-string": {
       "count": 7

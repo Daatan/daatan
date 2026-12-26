@@ -155,10 +155,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { route: '/tags',     lastModified: new Date(),              frequency: 'daily'   as const, priority: 0.6, localized: false },
     // "Who foresaw X?" hub (daatan#2217); its event pages are noindex and stay out of the sitemap.
     { route: '/who-foresaw', lastModified: new Date(),           frequency: 'weekly'  as const, priority: 0.6, localized: false },
-    // Legal pages render English under /he and /ru and canonical to the EN page until they are
-    // translated (legal review, #1934), so no locale entries or hreflang (daatan#2057).
-    { route: '/privacy',     lastModified: new Date('2026-03-26'), frequency: 'monthly' as const, priority: 0.3, localized: false },
-    { route: '/terms',       lastModified: new Date('2026-03-26'), frequency: 'monthly' as const, priority: 0.3, localized: false },
+    { route: '/privacy',     lastModified: new Date('2026-12-26'), frequency: 'monthly' as const, priority: 0.3, localized: true  },
+    { route: '/terms',       lastModified: new Date('2026-12-26'), frequency: 'monthly' as const, priority: 0.3, localized: true  },
+    // The disclaimer is not translated: it renders English under /he and /ru and canonicals to
+    // the EN page, so no locale entries or hreflang (daatan#2057).
     { route: '/disclaimer',  lastModified: new Date('2026-06-12'), frequency: 'monthly' as const, priority: 0.3, localized: false },
     { route: '/accessibility', lastModified: new Date('2026-07-06'), frequency: 'monthly' as const, priority: 0.3, localized: false },
     { route: '/contact',     lastModified: new Date('2026-08-08'), frequency: 'monthly' as const, priority: 0.3, localized: false },
@@ -204,6 +204,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
       priority: 0.6,
       alternates: { languages: localizedAlternates('/methodology') },
     },
+    ...['/privacy', '/terms'].map((path) => ({
+      url: `${BASE_URL}/${locale}${path}`,
+      lastModified: new Date('2026-12-26'),
+      changeFrequency: 'monthly' as const,
+      priority: 0.3,
+      alternates: { languages: localizedAlternates(path) },
+    })),
     ...RETRO_PATHS.map((path) => ({
       url: `${BASE_URL}/${locale}${path}`,
       lastModified: RETRO_LAST_MODIFIED,

@@ -237,6 +237,14 @@ formatting without a locale. Hits that predate the rules are counted per file in
 en.json or component change needed. Russian requires this: a bare `{count} результатов` renders
 "1 результатов". Prefer it over adding a second `*Plural` key.
 
+### Legal pages
+
+Terms and Privacy are translated by hand, one component per document and language
+(`src/components/legal/translations/`); the English components stay the binding text and each
+translation says so at its top. `src/components/legal/__tests__/translations.test.tsx` holds a
+hash of the English text: when you change English, update all three translations, then the hash.
+The Disclaimer is not translated.
+
 ### Glossary
 
 Concept definitions come from [Daatan/docs: glossary.md](https://github.com/Daatan/docs/blob/main/glossary.md).
