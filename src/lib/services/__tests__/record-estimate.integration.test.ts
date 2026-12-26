@@ -5,16 +5,17 @@ vi.mock('@/lib/services/telegram', async (importOriginal) => {
   return Object.fromEntries(Object.keys(actual).map((key) => [key, typeof actual[key] === 'function' ? vi.fn() : actual[key]]))
 })
 
+import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { clearSettledLatch, recordEstimate, type RecordEstimateInput } from '@/lib/services/context'
-import { notifySettled } from '@/lib/services/telegram'
+import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
 
 /**
  * The estimate write path against a real Postgres (daatan#2540). `record-estimate.test.ts`
  * checks one write at a time on mocks; here each write reads back what the previous ones
  * stored, which is where the latch, the held pin and the 3-point rule live. The glide has
- * its own real-database test (`glide-replay.integration.test.ts`), so these forecasts have
- * no archetype and publish their pool as is.
+ * its own real-database test (`glide-replay.integration.test.ts`), so most forecasts here
+ * have no archetype and publish their pool as is.
  */
 
 const NOW = new Date('2026-12-01T00:00:00.000Z')
@@ -73,8 +74,37 @@ const snapshots = (predictionId: string) =>
   prisma.contextSnapshot.findMany({ where: { predictionId }, orderBy: [{ createdAt: 'asc' }, { id: 'asc' }] })
 const lastSnapshot = async (predictionId: string) => (await snapshots(predictionId)).at(-1)
 
+/**
+ * Run two writes so that both read the forecast before either commits: `late` is stopped just
+ * before its transaction, `early` runs from start to finish, then `late` commits.
+ */
+async function overlapping(early: () => Promise<unknown>, late: () => Promise<unknown>) {
+  const transaction = prisma.$transaction.bind(prisma)
+  let lateHasRead!: () => void
+  let release!: () => void
+  const read = new Promise<void>((resolve) => { lateHasRead = resolve })
+  const gate = new Promise<void>((resolve) => { release = resolve })
+  const spy = vi.spyOn(prisma, '$transaction').mockImplementationOnce((async (ops: Prisma.PrismaPromise<unknown>[]) => {
+    lateHasRead()
+    await gate
+    return transaction(ops)
+  }) as never)
+  try {
+    const lateWrite = late()
+    await read
+    await early()
+    release()
+    await lateWrite
+  } finally {
+    spy.mockRestore()
+  }
+}
+
 describe('recordEstimate on a real database', () => {
-  beforeEach(() => vi.mocked(notifySettled).mockClear())
+  beforeEach(() => {
+    vi.mocked(notifySettled).mockClear()
+    vi.mocked(notifyHighConfidence).mockClear()
+  })
 
   it('stores the number, the band and the snapshot that explains them', async () => {
     const { id } = await makeForecast()
@@ -176,6 +206,53 @@ describe('recordEstimate on a real database', () => {
     await push(id, 61, { origin: 'analyze', summary: 'New text' })
     expect(await forecast(id)).toMatchObject({ detailsText: 'New text', contextUpdatedAt: NOW })
     expect(await left()).toEqual(['claimText'])
+  })
+
+  it('a forecast with no estimate yet keeps none through an abstention, then takes the first number', async () => {
+    const { id } = await makeForecast()
+    await push(id, 0, { probability: null, ciLow: null, ciHigh: null, insufficientData: true, insufficientReason: 'all_off_topic' })
+    expect((await forecast(id)).confidence).toBeNull()
+
+    await push(id, 85)
+    expect(await forecast(id)).toMatchObject({ confidence: 85, aiCiLow: 75, aiCiHigh: 95 })
+    expect(await lastSnapshot(id)).toMatchObject({ publishedProbability: 85, publishCause: 'evidence' })
+    expect(notifyHighConfidence).toHaveBeenCalledTimes(1)
+  })
+
+  it('an open-ended forecast takes its first number from an undated pool as is, then holds it', async () => {
+    const { id } = await makeForecast({
+      claimArchetype: 'DIFFUSE',
+      claimDirection: 'ARRIVAL',
+      claimDeadline: new Date('2026-12-31T00:00:00.000Z'),
+      tauLeadDays: 0,
+    })
+    await push(id, 40, { meanEvidenceAgeDays: null })
+    expect(await forecast(id)).toMatchObject({ confidence: 40, aiCiLow: 30, aiCiHigh: 50 })
+    expect(await lastSnapshot(id)).toMatchObject({ publishedProbability: 40, publishCause: 'evidence' })
+
+    await push(id, 70, { meanEvidenceAgeDays: null })
+    expect(await forecast(id)).toMatchObject({ confidence: 40, aiCiLow: 30, aiCiHigh: 50 })
+    expect(await lastSnapshot(id)).toMatchObject({ externalProbability: 70, publishedProbability: 40, publishCause: 'held' })
+  })
+
+  it('two writers at once both leave a row, and the later commit is published with its own band', async () => {
+    const { id } = await makeForecast()
+    await push(id, 50)
+    await overlapping(() => push(id, 60), () => push(id, 30))
+
+    expect(await forecast(id)).toMatchObject({ confidence: 30, aiCiLow: 20, aiCiHigh: 40 })
+    expect((await snapshots(id)).map((s) => s.externalProbability).sort()).toEqual([30, 50, 60])
+  })
+
+  // Current behaviour, not the intended one: each writer reads the latch before its transaction,
+  // so one that read before a pin committed overwrites the pinned number (daatan#2540).
+  it('an unpinned write that overlaps a pin overwrites its number and leaves the latch set', async () => {
+    const { id } = await makeForecast()
+    await push(id, 70)
+    await overlapping(() => pushPin(id, 97), () => push(id, 60))
+
+    expect(await forecast(id)).toMatchObject({ confidence: 60, settled: true })
+    expect((await snapshots(id)).map((s) => s.publishedProbability).sort()).toEqual([60, 70, 97])
   })
 
   it('writes nothing at all when the forecast row cannot be updated', async () => {
