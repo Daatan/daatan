@@ -418,6 +418,13 @@ export async function draftWithGroundedDate(
   const found = { fired: true, status: 'found', event: lookup.event, date: lookup.date, sourceUrl: lookup.sourceUrl } as const
   try {
     const second = await timed(timings, 'redraftMs', () => draft(withReference))
+    // daatan#2445: the reference block makes the re-draft answer `from_sources` whether or not the
+    // lookup could name a source, and a wrong date then reached authors with no warning. The date
+    // is still used; without a source it stays "assumed". The event label cannot tell the cases
+    // apart: wrong and right government-formation answers carried the same wording.
+    if (!lookup.sourceUrl && normalizeDateBasis(second.prediction.dateBasis) === 'from_sources') {
+      second.prediction.dateBasis = 'assumed'
+    }
     return {
       prediction: second.prediction,
       articlesText: withReference,
@@ -429,6 +436,12 @@ export async function draftWithGroundedDate(
     log.warn({ err: error }, 'Re-draft with the grounded event date failed; keeping the first draft')
     return { prediction: first.prediction, articlesText, groundedDate: { ...found, adopted: false }, draftSearch: first.search }
   }
+}
+
+/** daatan#2445: the draft's date is a looked-up one that names no source. Such a date gets the
+ *  "assumed" warning even when it happens to equal a rule 3/3a default horizon. */
+export function onUnsourcedLookup(groundedDate: GroundedDateOutcome): boolean {
+  return groundedDate.fired && groundedDate.status === 'found' && groundedDate.adopted && !groundedDate.sourceUrl
 }
 
 /** Whether the draft's dates came from its own Google Search (daatan#2290): it ran a query
@@ -711,7 +724,8 @@ async function runExpressPrediction(
       now,
       { datesFromSearch: datesFromSearch(prediction, draftSearch) },
     )
-    const isDefaultHorizonDate = prediction.resolveByDatetime === endOfYear || prediction.resolveByDatetime === fiveYearsFromNow
+    const isDefaultHorizonDate = !onUnsourcedLookup(groundedDate)
+      && (prediction.resolveByDatetime === endOfYear || prediction.resolveByDatetime === fiveYearsFromNow)
     const claimDeadlineMismatch = findClaimTextDeadlineMismatch(
       prediction.claimText,
       new Date(prediction.resolveByDatetime),
@@ -1047,7 +1061,8 @@ URL: ${article.url}
   return {
     ...prediction,
     dateBasis: normalizeDateBasis(prediction.dateBasis),
-    isDefaultHorizonDate: prediction.resolveByDatetime === endOfYear || prediction.resolveByDatetime === fiveYearsFromNow,
+    isDefaultHorizonDate: !onUnsourcedLookup(groundedDate)
+      && (prediction.resolveByDatetime === endOfYear || prediction.resolveByDatetime === fiveYearsFromNow),
     groundedDate,
     draftSearch,
     newsAnchor: anchorArticle

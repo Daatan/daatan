@@ -1403,7 +1403,8 @@ carries `dropped:{event,date,release}` when the lookup named a date that the rel
 read as one edition of a recurring publication the forecast doesn't pin, or when that check
 failed, daatan#2297; `stageTimings.releaseCheckMs` is the check's time), or
 `{fired:true,status:"found",event,date,sourceUrl,adopted}`; `dateBasis` is the
-value *after* the lookup, so `found`+`adopted` rows read `from_sources`;
+value *after* the lookup, so `found`+`adopted` rows read `from_sources`, or `assumed` when
+`sourceUrl` is empty (daatan#2445);
 `draftSearch`, the draft's own Google Search (daatan#2290; off for now, so `null`):
 `{queries}`, or `null` when the leg that answered had no search). Every attempt's `details.definedness` holds the #2166 claim-definedness verdict; the
 author's re-check of an edited claim, or a publish over an unclear verdict, adds a
