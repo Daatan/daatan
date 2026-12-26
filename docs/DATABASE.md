@@ -785,8 +785,9 @@ event (retro `SourceSignal.consensus_view`, retro#686, extractor prompt v8):
 about what anyone else thinks. It sits beside `authorLean` because it is the same
 shape of judgement about the same article — `authorLean` is what the byline
 *thinks*, this is what the byline says *everyone else* thinks — and it carries the
-same shadow discipline, verbatim: nothing in aggregation or the recompute reads
-it, it is never sent to `/pool/aggregate`, and there is no backfill. Stored as a
+same shadow discipline: nothing in aggregation or the recompute reads it (the
+recompute sends it to `/pool/aggregate` with `title`, and retro uses neither,
+daatan#1644 item 2.4), and there is no backfill. Stored as a
 plain `VARCHAR(16)` like `evidenceClass`, so the read path narrows it back to the
 three-member union rather than casting (`isConsensusView` in `oracle-snapshot.ts`).
 The consumer is Phase 3 S2's shared-information detector: the GAP between a

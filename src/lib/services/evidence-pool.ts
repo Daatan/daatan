@@ -1401,6 +1401,11 @@ export async function recomputeFromPool(
           // move the number.
           url: a.url,
           outlet: a.outletName,
+          // Carried so a recompute payload holds the whole row (daatan#1644 item 2.4).
+          // retro reads neither: a retro without the two fields ignores unknown keys, and
+          // one with them accepts and does not use them.
+          title: a.title,
+          consensus_view: a.consensusView,
         })),
         // The claim being recomputed — the gate is the first rule that is
         // semantic rather than arithmetic, so without it retro skips with
