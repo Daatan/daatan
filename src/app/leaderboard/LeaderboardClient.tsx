@@ -9,6 +9,8 @@ import EmptyState from '@/components/ui/EmptyState'
 import { BODY, BoardTabs, ColumnHint, HEAD_CELL, HEAD_ROW, LEGEND_GRID, LegendCard, LowerIsBetter, RankBadge, TABLE_CARD, pillClass } from '@/components/leaderboard/LeaderboardParts'
 import { createClientLogger } from '@/lib/client-logger'
 import { useTranslations } from 'next-intl'
+import { useTopicLabel } from '@/components/feed/useTopicLabel'
+import { localeHref } from '@/lib/forecast-href'
 import { FETCH_LIMIT, INITIAL_SORT, LOWER_IS_BETTER, MIN_RANKED_RESOLVED, formatSigned, isLowSample, orderForDisplay, type LeaderboardUser, type SortBy, type SortDir } from './sort'
 
 const log = createClientLogger('Leaderboard')
@@ -17,12 +19,17 @@ export type TagOption = { name: string; slug: string }
 
 const profileHref = (user: LeaderboardUser) => `/profile/${user.username ?? user.id}`
 
-export default function LeaderboardClient({ initialUsers, initialTags, initialTag }: {
+export default function LeaderboardClient({ initialUsers, initialTags, initialTag, locale = 'en' }: {
   initialUsers: LeaderboardUser[]
   initialTags: TagOption[]
   initialTag: string | null
+  /** The URL's locale, not the reader's: /leaderboard keeps unprefixed links. */
+  locale?: string
 }) {
   const t = useTranslations('leaderboard')
+  const translateTopic = useTopicLabel()
+  // The English URL keeps stored tag names, as it always has.
+  const topicLabel = locale === 'en' ? (name: string) => name : translateTopic
   const router = useRouter()
   const pathname = usePathname()
   const searchParams = useSearchParams()
@@ -94,7 +101,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
   }
 
   const selectedTagName = selectedTag
-    ? (tags.find(tag => tag.slug === selectedTag)?.name ?? selectedTag)
+    ? topicLabel(tags.find(tag => tag.slug === selectedTag)?.name ?? selectedTag)
     : null
 
   // The two extra columns only fit from sm up; the active one always shows.
@@ -102,7 +109,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
   const cellVisibility = (key: SortBy) => (isExtra(key) && sortBy !== key ? 'hidden sm:table-cell' : '')
 
   const headerClass = (key: SortBy) =>
-    `px-1 sm:px-4 ${HEAD_CELL} text-right w-16 ${key === 'brierScore' ? 'sm:w-28' : 'sm:w-24'} ${cellVisibility(key)} ${
+    `px-1 sm:px-4 ${HEAD_CELL} text-end w-16 ${key === 'brierScore' ? 'sm:w-28' : 'sm:w-24'} ${cellVisibility(key)} ${
       sortBy === key ? 'text-white' : 'text-gray-500'
     }`
 
@@ -135,7 +142,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
         type="button"
         onClick={() => handleSort(sortKey)}
         aria-describedby={`lb-hint-${sortKey}`}
-        className="uppercase tracking-wider font-bold text-right hover:text-white transition-colors"
+        className="uppercase tracking-wider font-bold text-end hover:text-white transition-colors"
       >
         {label}
         {sortArrow(sortKey)}
@@ -152,6 +159,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
       <BoardTabs
         active="users"
+        locale={locale}
         ariaLabel={t('boards.nav')}
         labels={{ users: t('boards.users'), ai: t('boards.ai'), sources: t('boards.sources'), versus: t('boards.versus') }}
       />
@@ -176,7 +184,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
                 ? 'bg-blue-600 text-white shadow-xs'
                 : 'bg-navy-700 text-text-secondary hover:bg-navy-600'
             }`}
-            aria-label={`Sort by ${label}`}
+            aria-label={t('sortByLabel', { label })}
             aria-pressed={sortBy === value}
           >
             <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
@@ -201,7 +209,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
               onClick={() => handleTagChange(selectedTag === tag.slug ? null : tag.slug)}
               className={`px-3 py-1 rounded-full text-xs font-medium transition-all whitespace-nowrap shrink-0 ${pillClass(selectedTag === tag.slug)}`}
             >
-              {tag.name}
+              {topicLabel(tag.name)}
             </button>
           ))}
         </div>
@@ -220,11 +228,11 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
           iconBgClass="bg-amber-900/20"
           title={t('noUsers')}
           description={t('noUsersDesc')}
-          action={{ label: t('browseForecasts'), href: '/' }}
+          action={{ label: t('browseForecasts'), href: locale === 'en' ? '/' : `/${locale}` }}
         />
       ) : (
         <div className={`${TABLE_CARD} overflow-hidden`}>
-          <table className="w-full text-left table-fixed">
+          <table className="w-full text-start table-fixed">
             <thead>
               <tr className={HEAD_ROW}>
                 <th className="px-1 sm:px-4 py-4 text-[10px] sm:text-xs font-bold text-gray-500 uppercase tracking-wider text-center w-10 sm:w-20">
@@ -272,9 +280,13 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
                         </div>
                       )}
                       <div className="min-w-0">
-                        <p className="font-bold text-white truncate text-sm sm:text-base">
+                        {/* dir=auto on /he: a long Latin name is otherwise cut off at its start. */}
+                        <p
+                          dir={locale === 'he' ? 'auto' : undefined}
+                          className={`font-bold text-white truncate text-sm sm:text-base ${locale === 'he' ? 'text-right' : ''}`}
+                        >
                           <Link href={profileHref(user)} onClick={e => e.stopPropagation()} className="hover:underline">
-                            {user.name || user.username || 'Anonymous'}
+                            {user.name || user.username || t('anonymous')}
                           </Link>
                           {lowSample && (
                             <span
@@ -291,12 +303,12 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
                       </div>
                     </div>
                   </td>
-                  <td className="px-1 sm:px-4 py-3 sm:py-4 text-right">
+                  <td className="px-1 sm:px-4 py-3 sm:py-4 text-end">
                     <span className={valueClass('elo')}>
                       {user.eloRating !== null ? Math.round(user.eloRating) : '—'}
                     </span>
                   </td>
-                  <td className="px-1 sm:px-4 py-3 sm:py-4 text-right">
+                  <td className="px-1 sm:px-4 py-3 sm:py-4 text-end">
                     <div className="flex flex-col items-end">
                       <span className={valueClass('accuracy')}>
                         {user.accuracy !== null ? `${user.accuracy}%` : '—'}
@@ -308,7 +320,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
                       )}
                     </div>
                   </td>
-                  <td className="px-1 sm:px-4 py-3 sm:py-4 text-right">
+                  <td className="px-1 sm:px-4 py-3 sm:py-4 text-end">
                     <div className="flex flex-col items-end">
                       <span className={valueClass('brierScore')}>
                         {user.avgBrierScore !== null ? user.avgBrierScore.toFixed(3) : '—'}
@@ -320,10 +332,10 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
                       )}
                     </div>
                   </td>
-                  <td className={`px-1 sm:px-4 py-3 sm:py-4 text-right ${cellVisibility('peerScore')}`}>
+                  <td className={`px-1 sm:px-4 py-3 sm:py-4 text-end ${cellVisibility('peerScore')}`}>
                     <span dir="ltr" className={valueClass('peerScore')}>{formatSigned(user.peerScoreSum)}</span>
                   </td>
-                  <td className={`px-1 sm:px-4 py-3 sm:py-4 text-right ${cellVisibility('aiScore')}`}>
+                  <td className={`px-1 sm:px-4 py-3 sm:py-4 text-end ${cellVisibility('aiScore')}`}>
                     <span dir="ltr" className={valueClass('aiScore')}>{formatSigned(user.aiScoreSum)}</span>
                   </td>
                 </tr>
@@ -343,7 +355,7 @@ export default function LeaderboardClient({ initialUsers, initialTags, initialTa
         <LegendCard icon={<Bot className="w-4 h-4 text-cyan-400" />} title={t('legend.aiScoreTitle')}>{t('legend.aiScoreDesc')}</LegendCard>
       </div>
       <p className="mt-4 text-center text-xs text-gray-500">
-        <Link href="/methodology" className="text-blue-400 hover:text-blue-300 underline">
+        <Link href={localeHref('/methodology', locale)} className="text-blue-400 hover:text-blue-300 underline">
           {t('methodologyLink')}
         </Link>
       </p>
