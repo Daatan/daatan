@@ -190,7 +190,7 @@ history stays in `AiEstimate` and on the leaderboard under its own id.
 > The Vertex member is therefore `gemini-3.5-flash-lite` (no thought tokens at default;
 > price-identical to 2.5 Flash), with `thinkingBudget: 0` sent explicitly. A new member:
 > its Brier series starts fresh and the roster signature change forces a new sweep. The
-> main chain's own model choice is a separate decision (per-stage, `LLM_STAGE_MODELS`).
+> main chain's own model choice is a separate decision (per-stage, in `src/lib/llm/registry.ts`).
 
 **daatan#2283 (2026-11-23).** The OpenRouter account ran dry on 2026-11-17 (HTTP 402), and
 from 11-18 every DeepSeek, Grok and Gemma call failed: the panel ran on two members, Qwen and

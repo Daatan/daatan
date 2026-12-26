@@ -13,21 +13,21 @@ export function withModelQuirks(provider: LLMProvider, request: LLMRequest): LLM
   const params: ModelParams = {
     ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
     ...(request.thinkingBudget !== undefined ? { reasoningBudget: request.thinkingBudget } : {}),
+    ...(request.maxTokens !== undefined ? { maxTokens: request.maxTokens } : {}),
     ...(request.googleSearch ? { googleSearch: true } : {}),
   }
   const out = applyQuirks(model, params, request.forceParams)
   if (out === params) return request
-  if (out.maxTokens !== undefined) {
-    throw new Error(`model registry: a quirk of ${model} sets maxTokens, which the main chain does not send yet`)
-  }
   const legRequest: LLMRequest = {
     ...request,
     temperature: out.temperature,
     thinkingBudget: out.reasoningBudget,
+    maxTokens: out.maxTokens,
     googleSearch: out.googleSearch,
   }
   if (out.temperature === undefined) delete legRequest.temperature
   if (out.reasoningBudget === undefined) delete legRequest.thinkingBudget
+  if (out.maxTokens === undefined) delete legRequest.maxTokens
   if (out.googleSearch === undefined) delete legRequest.googleSearch
   return legRequest
 }

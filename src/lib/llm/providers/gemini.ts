@@ -29,6 +29,7 @@ export class GeminiProvider implements LLMProvider {
       responseMimeType: request.schema ? 'application/json' : 'text/plain',
       responseSchema: request.schema,
       temperature: request.temperature,
+      ...(request.maxTokens !== undefined ? { maxOutputTokens: request.maxTokens } : {}),
       ...(request.thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget: request.thinkingBudget } } : {}),
     }
     const model = this.genAI.getGenerativeModel({

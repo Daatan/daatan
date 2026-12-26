@@ -1055,8 +1055,8 @@ Same fire/re-arm shape as `evidence_health_alerts` (unique `key`, `fired_at`), f
 the twice-weekly "interesting cases" audit (`checkEvidenceSecondOpinion` in
 `src/lib/services/evidence-second-opinion.ts`, `GET /api/cron/evidence-second-opinion`,
 driven by the `Evidence Second Opinion` workflow, Mon/Thu 09:00 UTC). Keys are
-`model-disagreement:<articleId>` (detector 1: a stronger model — optional
-`EVIDENCE_SECOND_OPINION_MODEL` env override — re-reads an in-window, sharply deviating
+`model-disagreement:<articleId>` (detector 1: a stronger model,
+`EVIDENCE_SECOND_OPINION` in `src/lib/llm/registry.ts`, re-reads an in-window, sharply deviating
 article and the cheap and expensive readings disagree) and
 `source-drift:<predictionId>:<source>:<newerDate>` (detector 2, pure SQL). Only the run
 that inserts a key reports it; keys absent from a run's findings are deleted, re-arming

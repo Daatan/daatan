@@ -88,8 +88,6 @@ services:
       - VAPID_PRIVATE_KEY=${VAPID_PRIVATE_KEY}
       - ORACLE_URL=${ORACLE_URL}
       - ORACLE_API_KEY=${ORACLE_API_KEY}
-      - LLM_STAGE_MODELS=${LLM_STAGE_MODELS:-}
-      - EVIDENCE_SECOND_OPINION_MODEL=${EVIDENCE_SECOND_OPINION_MODEL:-}
       # Uploads (#2507): blue-green-deploy.sh, which starts this container, also mounts the
       # daatan-uploads-<environment> volume at /data/uploads.
       - STORAGE_DRIVER=${STORAGE_DRIVER:-local}

@@ -10,7 +10,7 @@ export function runOnVertexOnly(): void {
   if (!process.env.GOOGLE_VERTEX_PROJECT_ID) throw new Error('set GOOGLE_VERTEX_PROJECT_ID (the Vertex project to bill)')
   process.env.SKIP_ENV_VALIDATION = '1'
   process.env.LOG_LEVEL ??= 'silent'
-  for (const k of ['GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_BASE_URL', 'ORACLE_URL', 'ORACLE_API_KEY', 'LLM_STAGE_MODELS', 'TELEGRAM_BOT_TOKEN']) {
+  for (const k of ['GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_BASE_URL', 'ORACLE_URL', 'ORACLE_API_KEY', 'TELEGRAM_BOT_TOKEN']) {
     delete process.env[k]
   }
   process.env.GOOGLE_VERTEX_CLIENT_EMAIL = 'eval@local.invalid'

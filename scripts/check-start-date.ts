@@ -37,7 +37,7 @@ const WORKERS = Number(process.env.WORKERS ?? 6)
 // The chain must be the Vertex leg alone; drop every other provider before the app loads.
 for (const k of [
   'GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'OLLAMA_BASE_URL', 'ORACLE_URL', 'ORACLE_API_KEY',
-  'LLM_STAGE_MODELS', 'TELEGRAM_BOT_TOKEN',
+  'TELEGRAM_BOT_TOKEN',
 ]) delete process.env[k]
 process.env.GOOGLE_VERTEX_CLIENT_EMAIL = 'check-start-date@local.invalid'
 process.env.GOOGLE_VERTEX_PRIVATE_KEY = generateKeyPairSync('rsa', {

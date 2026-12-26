@@ -28,7 +28,6 @@ const ENV_KEYS = [
   'GEMINI_API_KEY',
   'OPENROUTER_API_KEY',
   'OLLAMA_BASE_URL',
-  'LLM_STAGE_MODELS',
 ] as const
 const savedEnv = Object.fromEntries(ENV_KEYS.map((k) => [k, process.env[k]]))
 
@@ -243,15 +242,6 @@ describe('LLM request goldens — outgoing requests (daatan#2287)', () => {
       }),
     ).rejects.toThrow()
     expectGolden('chain-prod-primary-only', captured)
-  })
-
-  it('LLM_STAGE_MODELS reaches the Google legs only', async () => {
-    const llm = await loadLlm({ ...VERTEX_ENV, LLM_STAGE_MODELS: 'moderation=gemini-2.5-flash-lite' }, false)
-    const { forStage } = await import('@/lib/llm/stageModels')
-    await expect(
-      llm.llmService.generateContent({ ...forStage('moderation'), prompt: PROMPT }),
-    ).rejects.toThrow()
-    expectGolden('chain-prod-stage-override', captured)
   })
 
   it('self-host chain shape (Gemini key → OpenRouter admin model → Ollama)', async () => {

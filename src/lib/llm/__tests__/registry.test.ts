@@ -93,15 +93,6 @@ describe('model registry (daatan#2287)', () => {
     expect(problems).toEqual([])
   })
 
-  it("no quirk gives a main-chain model maxTokens, which the chain doesn't send yet", () => {
-    const chainModels = new Set(stages.flatMap(([stage]) => stageModels(stage)))
-    const bad = [...chainModels].filter((m) => {
-      const rules = MODEL_QUIRKS[normalizeModelId(m)] ?? {}
-      return Object.values(rules).some((r) => r?.rule === 'rename' && r.to === 'maxTokens')
-    })
-    expect(bad).toEqual([])
-  })
-
   it('every quirk has a note, a normalised key and a real rename target', () => {
     for (const [model, rules] of Object.entries(MODEL_QUIRKS)) {
       expect(normalizeModelId(model), `key ${model}`).toBe(model)
@@ -125,7 +116,7 @@ describe('model registry (daatan#2287)', () => {
   })
 
   it('staged call sites leave model, params and timeout to the registry', () => {
-    const owned = new Set(['model', 'temperature', 'thinkingBudget', 'googleSearch', 'googleTimeoutMs', 'forceParams'])
+    const owned = new Set(['model', 'temperature', 'thinkingBudget', 'maxTokens', 'googleSearch', 'googleTimeoutMs', 'forceParams'])
     const offenders = scanSource()
       .calls.filter((c) => c.stage !== '(unstaged)')
       .flatMap((c) => [
