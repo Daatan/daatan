@@ -133,6 +133,28 @@ workflow (`.github/workflows/version.yml`). A PR that touches `Dockerfile` or `.
 also gets `Docker build (no push)` (`.github/workflows/docker-build-check.yml`, daatan#1960):
 both images built with placeholder build args, nothing pushed, not a required check.
 
+### Test coverage
+
+`npm run test:coverage` prints it per file; `coverage.yml` runs weekly (and by hand) and puts a
+table by area in the run's summary (`scripts/coverage-table.mjs`). It only reports: nothing
+waits for it. Unit tests only, so a file at 0% may still have an integration test.
+
+Measured 2026-12-26 on `577f899` (503 test files, 6,469 tests):
+
+| Area | Files | Lines | Branches |
+|---|--:|--:|--:|
+| Services | 124 | 88% | 81% |
+| LLM calls | 29 | 95% | 88% |
+| Other `src/lib` | 100 | 90% | 87% |
+| API routes | 140 | 73% | 73% |
+| Pages | 170 | 50% | 49% |
+| Components | 103 | 62% | 59% |
+| Everything else | 16 | 63% | 66% |
+| **All** | 682 | 74% | 69% |
+
+The same day the full unit suite (`npm test`, one process, 4 cores) took 124 s of wall time,
+and 143 s with coverage.
+
 ### `build` job
 
 1. Build Next.js app with a dummy DB URL — **PRs only** (on push/tag the Docker build does it)
