@@ -38,7 +38,7 @@ async function commit(predictionId: string, userId: string, cuCommitted = 60, da
 }
 
 const resolve = (id: string, outcome: string, extra: Record<string, unknown> = {}) =>
-  resolvePrediction(id, { outcome, resolvedById: admin.id, earlyResolutionAcknowledged: true, ...extra } as never)
+  resolvePrediction(id, { outcome, resolvedById: admin.id, earlyResolutionAcknowledged: true, outcomeTime: { kind: 'unknown' }, ...extra } as never)
 
 /** Everything a resolution writes, for the before/after comparison. */
 async function state(predictionId: string, userIds: string[]) {

@@ -8,6 +8,9 @@ import { useCapabilities } from '@/components/CapabilitiesProvider'
 import { getEstimate, recordDuration } from '@/lib/forecast-timing'
 import { detectPinContradiction } from '@/lib/utils/pin-contradiction'
 import { detectEarlyResolution, effectiveDeadline } from '@/lib/utils/early-resolution'
+import { needsOutcomeTime } from '@/lib/utils/outcome-time'
+import type { OutcomeTimeSuggestion } from '@/lib/services/outcome-time-suggestion'
+import { completeOutcomeTime, draftFromSuggestion, EMPTY_OUTCOME_TIME, OutcomeTimeField } from './OutcomeTimeField'
 
 const RESEARCH_TIMING_KEY = 'daatan:research-timings'
 const RESEARCH_TIMING_TTL_MS = 7 * 24 * 60 * 60 * 1000
@@ -82,6 +85,7 @@ const isClosed = (status: string | null): status is string =>
 
 export function ResolutionForm({ predictionId, outcomeType, options, settled, confidence, claimDeadline, resolveByDatetime, onResolved, recheckDelaysMs = RECHECK_DELAYS_MS }: ResolutionFormProps) {
   const t = useTranslations('forecast')
+  const tTime = useTranslations('outcomeTime')
   const { aiResearch } = useCapabilities()
   const [outcome, setOutcome] = useState<'correct' | 'wrong' | 'void' | 'unresolvable' | null>(null)
   const [correctOptionId, setCorrectOptionId] = useState<string>('')
@@ -89,6 +93,13 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
   const [resolutionNote, setResolutionNote] = useState('')
   const [pinAcknowledged, setPinAcknowledged] = useState(false)
   const [earlyAcknowledged, setEarlyAcknowledged] = useState(false)
+  const [outcomeTime, setOutcomeTime] = useState(EMPTY_OUTCOME_TIME)
+  const [timeSuggestion, setTimeSuggestion] = useState<OutcomeTimeSuggestion | null>(null)
+  // Fixed at mount: render must not read the clock.
+  const [openedAt] = useState(() => Date.now())
+  const [suggestStatus, setSuggestStatus] = useState<'idle' | 'loading' | 'none' | 'failed'>('idle')
+  // Numbers the suggestion requests, so an answer for an outcome since changed is dropped.
+  const suggestRun = useRef(0)
   const [prematureNote, setPrematureNote] = useState<string | null>(null)
   const [aiCaution, setAiCaution] = useState<AiCaution | null>(null)
   const [isSubmitting, setIsSubmitting] = useState(false)
@@ -128,7 +139,40 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
     }
   }, [predictionId, resolved, isSubmitting])
 
+  // The time belongs to one outcome: a different outcome was decided by a different event.
+  const resetOutcomeTime = () => {
+    suggestRun.current += 1
+    setOutcomeTime(EMPTY_OUTCOME_TIME)
+    setTimeSuggestion(null)
+    setSuggestStatus('idle')
+  }
+
+  const suggestOutcomeTime = async (forOutcome: typeof outcome) => {
+    if (!needsOutcomeTime(outcomeType, forOutcome)) return
+    const run = ++suggestRun.current
+    setSuggestStatus('loading')
+    setTimeSuggestion(null)
+    try {
+      const response = await fetch(`/api/forecasts/${predictionId}/outcome-time`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ outcome: forOutcome }),
+      })
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+      const { suggestion } = (await response.json()) as { suggestion: OutcomeTimeSuggestion | null }
+      if (run !== suggestRun.current) return
+      setSuggestStatus(suggestion ? 'idle' : 'none')
+      if (!suggestion) return
+      setTimeSuggestion(suggestion)
+      // Never over what the resolver entered while waiting.
+      setOutcomeTime((current) => (current.kind === null ? draftFromSuggestion(suggestion) : current))
+    } catch {
+      if (run === suggestRun.current) setSuggestStatus('failed')
+    }
+  }
+
   const selectOutcome = (next: typeof outcome) => {
+    if (next !== outcome) resetOutcomeTime()
     setOutcome(next)
     setPinAcknowledged(false)
     setEarlyAcknowledged(false)
@@ -147,7 +191,10 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
   const early = outcome
     ? detectEarlyResolution(outcome, claimDeadline, resolveByDatetime)
     : { isEarly: false }
-  const deadlineLabel = effectiveDeadline(claimDeadline, resolveByDatetime)?.toISOString().split('T')[0]
+  const deadline = effectiveDeadline(claimDeadline, resolveByDatetime)
+  const deadlineLabel = deadline?.toISOString().split('T')[0]
+  const askOutcomeTime = needsOutcomeTime(outcomeType, outcome)
+  const outcomeTimeAnswer = askOutcomeTime ? completeOutcomeTime(outcomeTime) : null
 
   const handleAiResearch = async () => {
     const timings = loadResearchTimings()
@@ -193,6 +240,7 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
         })
         return
       }
+      if (data.outcome !== outcome) resetOutcomeTime()
       setOutcome(data.outcome)
       setEarlyAcknowledged(false)
       setResolutionNote(data.reasoning)
@@ -200,6 +248,7 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
       if (data.correctOptionId) {
         setCorrectOptionId(data.correctOptionId)
       }
+      void suggestOutcomeTime(data.outcome)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'AI research failed')
     } finally {
@@ -226,6 +275,11 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
 
     if (early.isEarly && !earlyAcknowledged) {
       setError('Please acknowledge that the deadline has not passed before confirming')
+      return
+    }
+
+    if (askOutcomeTime && !outcomeTimeAnswer) {
+      setError(tTime('required'))
       return
     }
 
@@ -264,6 +318,7 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
           correctOptionId: isMultipleChoice ? correctOptionId : undefined,
           resolutionOverrodePin: pinContradiction.contradicts ? pinAcknowledged : undefined,
           earlyResolutionAcknowledged: early.isEarly ? earlyAcknowledged : undefined,
+          outcomeTime: outcomeTimeAnswer ?? undefined,
         }),
       })
 
@@ -481,6 +536,17 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
         </div>
       )}
 
+      {askOutcomeTime && (
+        <OutcomeTimeField
+          value={outcomeTime}
+          onChange={setOutcomeTime}
+          passedDeadline={deadline && deadline.getTime() < openedAt ? (deadlineLabel ?? null) : null}
+          suggestion={timeSuggestion}
+          suggestStatus={suggestStatus}
+          onSuggest={aiResearch ? () => void suggestOutcomeTime(outcome) : undefined}
+        />
+      )}
+
       {/* Evidence Links */}
       <div>
         <label htmlFor="evidence" className="block text-sm font-medium text-text-secondary mb-2">
@@ -570,7 +636,7 @@ export function ResolutionForm({ predictionId, outcomeType, options, settled, co
       <Button
         type="submit"
         loading={isSubmitting}
-        disabled={!outcome || (pinContradiction.contradicts && !pinAcknowledged) || (early.isEarly && !earlyAcknowledged)}
+        disabled={!outcome || (pinContradiction.contradicts && !pinAcknowledged) || (early.isEarly && !earlyAcknowledged) || (askOutcomeTime && !outcomeTimeAnswer)}
         fullWidth
         size="lg"
       >

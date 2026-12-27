@@ -122,10 +122,16 @@ Resolve a prediction. Processes all commitments, distributes rewards, updates ba
   "correctOptionId": "cuid",  // required for MULTIPLE_CHOICE
   "resolutionOverrodePin": true,         // required when the outcome contradicts the Oracul pin / extreme confidence (daatan#1234)
   "earlyResolutionAcknowledged": true    // required for "wrong"/"unresolvable" before the deadline (daatan#2076)
+  "outcomeTime":                            // required for "correct"/"wrong" on a BINARY forecast (daatan#2739), one of:
+    { "kind": "event", "at": "2026-12-10T20:13:21Z", "url": "https://..." }  // first public report; explicit offset, not in the future
+    // { "kind": "deadline" }               // known only because the deadline passed; it must have passed
+    // { "kind": "unknown" }                // cannot be established: no source gets credit
 }
 ```
 
 **400** when a required acknowledgment is missing. The pre-deadline gate uses `claimDeadline`, falling back to `resolveByDatetime` (`detectEarlyResolution`, `src/lib/utils/early-resolution.ts`). `correct` and `void` are never gated.
+
+`outcomeTime` is saved as a `prediction_outcome_cutoffs` row in the same transaction (`event`/`deadline` → `approved`, `unknown` → `insufficient`), so the credibility push that follows already uses it. A later correction goes through `POST /api/admin/forecasts/[id]/outcome-cutoff`.
 
 **Response** — the updated `Prediction` row, plus `timings` (daatan#1139): how long the transaction's two phases took — `scoringMs` (per-commitment Brier/RS/Glicko-2) and `updatingMs` (ELO + per-tag rating write-back). `ResolutionForm.tsx`'s "Scoring commitments…" / "Updating ratings…" step labels use these to self-calibrate their client-side timer (`@/lib/forecast-timing`, same EWMA pattern as forecast creation), the same way `POST /api/forecasts/[id]/research`'s `timings` already calibrates its own step labels.
 
@@ -309,6 +315,11 @@ Allowed for the forecasts the automatic evidence path takes (`acceptsEvidence`, 
 The chosen source is recorded in `externalReasoning` on the snapshot (`"TruthMachine Oracle (calibrated multi-source estimate)"` vs the LLM-generated justification).
 
 **Response** — an SSE stream. A `summary` event carries `{ newContext, contextUpdatedAt }`; the final `done` event carries `{ success, snapshot, timeline, timings }`, where `snapshot` and each `timeline` entry use the same slim `ContextSnapshot` shape documented under `GET /api/forecasts/[id]/context` above (including the optional `oracleSnapshot` field; `snapshot` is the newest row, so it keeps its `oracleSnapshot.sources`).
+
+---
+
+### `POST /api/forecasts/[id]/outcome-time` — Admin / Resolver
+Suggest when a BINARY forecast's outcome became known, to prefill the resolve form (daatan#2739). **Body** `{ "outcome": "correct" | "wrong" }`. The model picks an article from the forecast's evidence pool, or says the deadline passed; the returned time is that article's own publication date or the deadline, never one the model wrote. Returns `{ suggestion }`: `{ kind: "event", at, url, title, source, event, dateOnly }`, `{ kind: "deadline", at, event }`, or `null`. Nothing is saved. Within a day of the hand-recorded time on 16 of 30 forecasts, so a human has to confirm it. 30 calls per hour per user; `400` for a non-binary forecast, `404` when AI features are off.
 
 ---
 

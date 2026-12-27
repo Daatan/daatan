@@ -118,6 +118,18 @@ export const researchSchema: Schema = {
   required: ['outcome', 'reasoning', 'evidenceLinks', 'conditions'],
 }
 
+/** Which article first reported the outcome (daatan#2739). Used in outcome-time-suggestion.ts. */
+export const firstReportSchema: Schema = {
+  type: SchemaType.OBJECT,
+  properties: {
+    event: { type: SchemaType.STRING },
+    by_deadline: { type: SchemaType.BOOLEAN },
+    article: { type: SchemaType.INTEGER, nullable: true },
+    event_date: { type: SchemaType.STRING, nullable: true },
+  },
+  required: ['event', 'by_deadline', 'article', 'event_date'],
+}
+
 // ============================================
 // BOT CONFIG GENERATION SCHEMA
 // ============================================

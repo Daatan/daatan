@@ -1375,7 +1375,11 @@ the specific outcome, with its basis and evidence URLs. It is **append-only** (n
 `status` is `approved` (has `cutoff_at`) or `insufficient` (no reliable cutoff could be
 established). A resolved forecast with no approved cutoff keeps its resolution but
 contributes nothing to pundit ratings. Never derive a cutoff from the deadline, the
-resolution time or `added_at`. The rule lives in `src/lib/services/outcome-cutoff.ts`
+resolution time or `added_at`. The one exception is an outcome that became known only
+because the deadline passed: there the deadline is that moment, and the resolver says so.
+Since daatan#2739 `POST /api/forecasts/[id]/resolve` writes the row itself: a binary
+`correct`/`wrong` cannot be resolved without an answer (a time, the deadline, or "cannot be
+established"). The rule lives in `src/lib/services/outcome-cutoff.ts`
 (`isScorableReading`): undated readings never score; a day-precision `published_date`
 (date-only, or a midnight-UTC placeholder) scores only when that whole day, in any
 timezone, precedes the cutoff; a reading flagged `settled` never scores. It is applied in
