@@ -805,6 +805,15 @@ export default function ExpressForecastClient({
               </WarningBanner>
             )}
 
+            {!isEditing && generated.rulesDeadlineMismatch && (
+              <WarningBanner
+                icon={<AlertCircle className="w-4 h-4" />}
+                title={t('rulesDeadlineMismatchWarningTitle', { date: formatDisplayDate(generated.rulesDeadlineMismatch) })}
+              >
+                <p className="text-xs text-gray-500">{t('rulesDeadlineMismatchWarningHint')}</p>
+              </WarningBanner>
+            )}
+
             {/* Resolution Date */}
             <div>
               <h3 className="text-sm font-bold text-text-secondary mb-2">{t('resolutionDate')}</h3>

@@ -32,7 +32,7 @@ const MONTH_PATTERN = `(${MONTH_NAMES.join('|')})`
 
 // "2026-08-31" (no trigger word, treated like "by"), "before 2027-01-01"
 // (trigger captured so the day-before adjustment below applies to it too).
-const ISO_DATE_RE = /\b(?:(by|before)\s+)?(\d{4})-(\d{2})-(\d{2})\b/gi
+const ISO_DATE_RE = /\b(?:(on\s+or\s+before|by|before)\s+)?(\d{4})-(\d{2})-(\d{2})\b/gi
 
 // "by the end of 2026", "before end of 2027" — deliberately requires the
 // year to immediately follow "end of"; "end of summer 2026" has "summer" in
@@ -43,13 +43,13 @@ const END_OF_YEAR_RE = /\b(?:by|before)\s+(?:the\s+)?end\s+of\s+(\d{4})\b/gi
 
 // "by August 31, 2026", "before August 31 2026", "by Aug 31st, 2026"
 const MONTH_DAY_YEAR_RE = new RegExp(
-  `\\b(by|before)\\s+${MONTH_PATTERN}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`,
+  `\\b(on\\s+or\\s+before|by|before)\\s+${MONTH_PATTERN}\\s+(\\d{1,2})(?:st|nd|rd|th)?,?\\s+(\\d{4})\\b`,
   'gi',
 )
 
 // "by 31 August 2026", "before 1st December 2026"
 const DAY_MONTH_YEAR_RE = new RegExp(
-  `\\b(by|before)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_PATTERN}\\s+(\\d{4})\\b`,
+  `\\b(on\\s+or\\s+before|by|before)\\s+(\\d{1,2})(?:st|nd|rd|th)?\\s+${MONTH_PATTERN}\\s+(\\d{4})\\b`,
   'gi',
 )
 
@@ -62,7 +62,7 @@ function endOfUtcDay(year: number, monthIndex: number, day: number): Date | null
 }
 
 /**
- * "By <date>" means the deadline IS that date; "before <date>" means the day
+ * "By <date>" and "on or before <date>" mean the deadline IS that date; "before <date>" means the day
  * before it (ms arithmetic, so it rolls over months/years correctly). A
  * missing/undefined trigger (the bare-ISO-date case) is treated like "by".
  */

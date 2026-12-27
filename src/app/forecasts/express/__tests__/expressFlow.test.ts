@@ -241,6 +241,12 @@ describe('expressFlowReducer', () => {
       expect(applyEdit(g, { ...g, claimText: 'Bitcoin will reach $100k soon' }).ungroundedYears).toEqual(['2027'])
       expect(applyEdit(g, { ...g, claimText: 'Bitcoin will reach $100k by June 15, 2027' }).claimDeadlineMismatch).toBe('2027-06-15T23:59:59.999Z')
     })
+
+    it('daatan#2734: applyEdit recomputes the rules/date mismatch', () => {
+      const g = { ...draft, resolveByDatetime: '2099-12-31T23:59:59Z', rulesDeadlineMismatch: '2098-12-31T23:59:59.999Z' }
+      expect(applyEdit(g, { ...g, resolutionRules: 'YES if it happens by December 31, 2099.' }).rulesDeadlineMismatch).toBeNull()
+      expect(applyEdit(g, { ...g, resolutionRules: 'YES if it happens by June 15, 2098.' }).rulesDeadlineMismatch).toBe('2098-06-15T23:59:59.999Z')
+    })
   })
 
   describe('#2166: claim definedness re-check', () => {

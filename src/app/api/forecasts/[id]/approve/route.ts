@@ -8,6 +8,7 @@ import { notifyBotForecastApproved } from '@/lib/services/telegram'
 import { findUserBasicInfo } from '@/lib/services/user'
 import { getBotConfigByUserId } from '@/lib/services/bot'
 import { createLogger } from '@/lib/logger'
+import { findTextDateConflict, textDateConflictMessage } from '@/lib/utils/text-date-conflict'
 import { approveRetroSimulation, getRetroSimulation } from '@/lib/services/retro-simulation'
 import { TOPIC_DRAFT_SOURCE, prepareTopicDraftApproval, runTopicDraftFollowUps } from '@/lib/services/topic-suggestions/drafts'
 
@@ -32,6 +33,9 @@ export const POST = withAuth(async (_request, user, { params }) => {
     if (prediction.status !== 'PENDING_APPROVAL') {
       return apiError('Forecast is not awaiting approval', 400)
     }
+
+    const conflict = findTextDateConflict(prediction)
+    if (conflict) return apiError(textDateConflictMessage(conflict, prediction.resolveByDatetime), 409)
 
     // daatan#2217: a retro simulation is resolved, not published — no stake, no notification.
     if (await getRetroSimulation(params.id)) {

@@ -73,3 +73,19 @@ describe('POST /api/forecasts/[id]/publish — forecasts published as Daatan (#2
     expect(mockGetRealCreatorId).not.toHaveBeenCalled()
   })
 })
+
+describe('POST /api/forecasts/[id]/publish — dates must agree (daatan#2734)', () => {
+  it('refuses a draft whose rules name another deadline', async () => {
+    vi.clearAllMocks()
+    mockAuth.mockResolvedValue({ user: { id: 'user1', role: 'USER' } })
+    mockGetForecastById.mockResolvedValue({
+      ...draft('user1'),
+      resolutionRules: 'Resolves YES if the thing happens by December 31, 2097.',
+    })
+
+    const res = await publish()
+    expect(res.status).toBe(400)
+    expect((await res.json()).error).toMatch(/resolution rules say.*2097/)
+    expect(mockPublishForecast).not.toHaveBeenCalled()
+  })
+})
