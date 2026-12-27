@@ -9,7 +9,7 @@ describe('listPendingApprovals', () => {
   beforeEach(() => vi.clearAllMocks())
 
   it('marks a retro draft with its figures and keeps the frozen evidence on the server', async () => {
-    const evidence = { reports: [{ url: 'u', source: 's', publishedDate: '2026-11-17', claim: 'Request filed with 67 signatures' }] }
+    const evidence = { sent: [{ url: 'b', title: 'B', source: null, publishedAt: '2026-11-08T10:00:00Z' }, { url: 'a', title: 'A', source: 'Outlet', publishedAt: '2026-11-09T10:00:00Z' }], oracul: { sources: [{ url: 'a', stance: 0.2 }] }, reports: [{ url: 'u', source: 's', publishedDate: '2026-11-17', claim: 'Request filed with 67 signatures' }] }
     vi.mocked(prisma.prediction.count).mockResolvedValue(2)
     vi.mocked(prisma.prediction.findMany).mockResolvedValue([
       { id: 'r', claimText: 'They will file a request with 67 signatures by November 30, 2026.', retroSimulation: { eventDate: new Date('2026-11-17'), articlesUsed: 4, evidence } },
@@ -19,7 +19,10 @@ describe('listPendingApprovals', () => {
     const { predictions, total, pages } = await listPendingApprovals({ page: 1, limit: 20 })
 
     expect({ total, pages }).toEqual({ total: 2, pages: 1 })
-    expect(predictions[0].retroSimulation).toEqual({ eventDate: new Date('2026-11-17'), articlesUsed: 4, figures: ['67'] })
+    expect(predictions[0].retroSimulation).toEqual({ eventDate: new Date('2026-11-17'), articlesUsed: 4, figures: ['67'], sources: [
+      { url: 'a', title: 'A', outlet: 'Outlet', publishedDate: '2026-11-09', stance: 0.2 },
+      { url: 'b', title: 'B', outlet: null, publishedDate: '2026-11-08', stance: null },
+    ] })
     expect(predictions[1].retroSimulation).toBeNull()
   })
 })

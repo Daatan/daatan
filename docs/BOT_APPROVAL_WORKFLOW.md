@@ -235,6 +235,7 @@ Displays `PENDING_APPROVAL` forecasts with:
 - Creation date + time
 - Metadata badge (sentiment, confidence when available)
 - Quick approve/reject buttons
+- "Analyze context": a trial Oracul estimate, a summary and the articles behind them, not saved to the forecast (`src/lib/services/draft-preview.ts`). A retro draft shows the articles it was made from instead
 
 **Workflow:**
 1. Admin/approver opens Pending Approvals tab
@@ -254,7 +255,7 @@ Displays `PENDING_APPROVAL` forecasts with:
 
 **File:** `src/app/forecasts/[id]/_forecast/BotApprovalSection.tsx` (rendered by `ForecastDetailClient.tsx`)
 
-The PENDING_APPROVAL banner's Approve / Reject buttons do **not** call the endpoints above: they `PATCH /api/admin/forecasts/[id]` with `{ status: 'ACTIVE' | 'VOID' }`, which only changes the status — no bot stake, no `BotRejectedTopic`, no Telegram notification — and an `APPROVER` (as opposed to `ADMIN`) can only set `ACTIVE` there. Use the Pending Approvals tab for the full approve/reject behaviour.
+The PENDING_APPROVAL banner has the same "Analyze context" button. Its Approve button calls `POST /api/forecasts/[id]/approve` for a bot's draft, like the tab. Reject does **not** call the endpoint above: it sends `PATCH /api/admin/forecasts/[id]` with `{ status: 'VOID' }`, which only changes the status — no `BotRejectedTopic`, no Telegram notification — and an `APPROVER` (as opposed to `ADMIN`) can't do it there. Use the Pending Approvals tab for the full reject behaviour.
 
 Metadata display block in the PENDING_APPROVAL approval banner:
 

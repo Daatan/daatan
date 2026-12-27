@@ -67,6 +67,15 @@
     }
   },
   {
+    "stage": "context_summary",
+    "file": "lib/services/draft-preview.ts",
+    "model": "gemini-3.8-flash",
+    "params": {
+      "temperature": 0,
+      "thinkingBudget": 1024
+    }
+  },
+  {
     "stage": "express_draft",
     "file": "lib/llm/expressPrediction.ts",
     "model": "gemini-3.8-flash",
