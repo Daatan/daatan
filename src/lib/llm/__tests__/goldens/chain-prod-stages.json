@@ -593,6 +593,38 @@
     ]
   },
   {
+    "stage": "outcome_time",
+    "file": "lib/services/outcome-time-suggestion.ts",
+    "legs": [
+      {
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-helium:generateContent",
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": "sha256:f43385e0e508bc48",
+            "thinkingConfig": {
+              "thinkingLevel": "MEDIUM"
+            }
+          }
+        },
+        "timers": [
+          60000
+        ]
+      }
+    ]
+  },
+  {
     "stage": "prediction_extract",
     "file": "lib/llm/gemini.ts",
     "legs": [

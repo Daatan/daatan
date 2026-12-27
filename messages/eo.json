@@ -2622,5 +2622,21 @@
       "infringement": "Rompas ies rajtojn",
       "other": "Io alia"
     }
+  },
+  "outcomeTime": {
+    "question": "Kiam la rezulto fariĝis konata?",
+    "hint": "Fontoj ricevas poentojn nur pro artikoloj aperintaj antaŭ ĉi tiu momento. Indiku la unuan raporton, ne la tagon de la fermo.",
+    "suggest": "Proponi la tempon",
+    "suggesting": "Serĉas la unuan raporton...",
+    "suggestion": "Propono de AI, ofte erara. Kontrolu ĝin antaŭ ol konfirmi: {event}",
+    "dateOnly": "Ĉi tiu artikolo havas daton sed ne horon, do la komenco de tiu tago estas enmetita. Indiku la precizan horon, se vi scias ĝin.",
+    "noneFound": "Neniu kolektita artikolo raportas la rezulton. Plenigu mane.",
+    "failed": "La propono malsukcesis. Plenigu mane.",
+    "atTime": "En ĉi tiu tempo, kiam oni unue raportis ĝin",
+    "time": "Tempo (en via horzono)",
+    "link": "Ligilo al tiu raporto",
+    "deadline": "Kiam la limdato pasis ({date})",
+    "unknown": "Ne eblas determini (neniu fonto ricevas poentojn)",
+    "required": "Bonvolu indiki, kiam la rezulto fariĝis konata"
   }
 }

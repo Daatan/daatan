@@ -9,6 +9,7 @@ import { notifySearchEngines } from '@/lib/services/indexnow'
 import { recordCalibration } from '@/lib/services/calibration'
 import { detectPinContradiction } from '@/lib/utils/pin-contradiction'
 import { detectEarlyResolution } from '@/lib/utils/early-resolution'
+import { cutoffFromOutcomeTime, needsOutcomeTime, type OutcomeTime } from '@/lib/utils/outcome-time'
 
 const log = createLogger('prediction-resolution')
 
@@ -40,6 +41,7 @@ interface ResolutionOptions {
   correctOptionId?: string
   resolutionOverrodePin?: boolean
   earlyResolutionAcknowledged?: boolean
+  outcomeTime?: OutcomeTime
 }
 
 /**
@@ -58,7 +60,7 @@ interface ResolutionOptions {
  * correctOptionId is missing/invalid for MULTIPLE_CHOICE predictions.
  */
 export async function resolvePrediction(predictionId: string, options: ResolutionOptions) {
-  const { outcome, resolvedById, evidenceLinks, resolutionNote, correctOptionId, resolutionOverrodePin, earlyResolutionAcknowledged } = options
+  const { outcome, resolvedById, evidenceLinks, resolutionNote, correctOptionId, resolutionOverrodePin, earlyResolutionAcknowledged, outcomeTime } = options
 
   const prediction = await prisma.prediction.findUnique({
     where: { id: predictionId },
@@ -134,6 +136,15 @@ export async function resolvePrediction(predictionId: string, options: Resolutio
     )
   }
 
+  // daatan#2739: sources score only on articles published before the outcome was known. Asked
+  // here because nobody comes back to record it: 54 of 85 resolved forecasts had no time.
+  const scored = needsOutcomeTime(prediction.outcomeType, outcome)
+  if (scored && !outcomeTime) {
+    throw Object.assign(new Error('Say when the outcome became known, or that it cannot be established'), { statusCode: 400 })
+  }
+  const cutoff = scored && outcomeTime ? cutoffFromOutcomeTime(outcomeTime, prediction, evidenceLinks) : null
+  if (cutoff && 'error' in cutoff) throw Object.assign(new Error(cutoff.error), { statusCode: 400 })
+
   let newStatus: 'RESOLVED_CORRECT' | 'RESOLVED_WRONG' | 'VOID' | 'UNRESOLVABLE'
   if (outcome === 'correct') newStatus = 'RESOLVED_CORRECT'
   else if (outcome === 'wrong') newStatus = 'RESOLVED_WRONG'
@@ -163,6 +174,11 @@ export async function resolvePrediction(predictionId: string, options: Resolutio
         awaitingDismissedConfidence: null,
       },
     })
+
+    // In the transaction, so the credibility push that follows always sees it.
+    if (cutoff) {
+      await tx.predictionOutcomeCutoff.create({ data: { predictionId, ...cutoff, recordedBy: resolvedById } })
+    }
 
     if (isMultipleChoice && correctOptionId && (outcome === 'correct' || outcome === 'wrong')) {
       for (const option of prediction.options) {

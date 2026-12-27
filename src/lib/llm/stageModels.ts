@@ -24,6 +24,7 @@ export const LLM_STAGES = [
   'backfill_rules',
   'research_queries',
   'research_verdict',
+  'outcome_time',
   'grounded_date',
   'grounded_date_release',
   'headline',

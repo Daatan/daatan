@@ -33,6 +33,7 @@ function makeTx() {
     commitment: { update: vi.fn().mockResolvedValue({}) },
     user: { update: vi.fn().mockResolvedValue({}) },
     resolutionSnapshot: { create: vi.fn().mockResolvedValue({}) },
+    predictionOutcomeCutoff: { create: vi.fn() },
   }
 }
 type Tx = ReturnType<typeof makeTx>
@@ -122,7 +123,7 @@ describe('resolvePrediction — ai_member_scores write path', () => {
       }) as never,
     )
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     const rows = upserts(tx)
     const byMember = new Map(rows.map((r) => [`${r.create.model}:${r.create.mode}`, r]))
@@ -179,7 +180,7 @@ describe('resolvePrediction — ai_member_scores write path', () => {
       }) as never,
     )
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     const market = upserts(tx).find((r) => r.create.model === 'market')!
     expect(market.create.brierScore).toBeCloseTo(0.36, 6) // ((100−60)/100 − 1)²
@@ -188,7 +189,7 @@ describe('resolvePrediction — ai_member_scores write path', () => {
   it('writes nothing to ai_member_scores when no run was pinned, no Oracul estimate existed and no market is linked — the commitment itself still resolves', async () => {
     findUnique.mockResolvedValue(prediction() as never)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     expect(tx.aiMemberScore.upsert).not.toHaveBeenCalled()
     expect(tx.commitment.update).toHaveBeenCalledWith(
@@ -225,7 +226,7 @@ describe('resolvePrediction — ai_member_scores write path', () => {
   it('never touches the needle: the prediction update carries only resolution fields', async () => {
     findUnique.mockResolvedValue(prediction() as never)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     const data = tx.prediction.update.mock.calls[0][0].data
     expect(data).not.toHaveProperty('confidence')
@@ -237,7 +238,7 @@ describe('resolvePrediction — ai_member_scores write path', () => {
   it('clears awaitingAiResolution on resolution — a terminal row is never still "awaiting" (daatan#1492)', async () => {
     findUnique.mockResolvedValue(prediction() as never)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     const data = tx.prediction.update.mock.calls[0][0].data
     expect(data.awaitingAiResolution).toBe(false)
@@ -264,7 +265,7 @@ describe('resolvePrediction — ai_member_scores write path', () => {
 
     await resolvePrediction('p1', {
       outcome: 'correct',
-      resolvedById: 'admin',
+      resolvedById: 'admin', outcomeTime: { kind: 'unknown' },
       correctOptionId: 'o1',
     })
 
@@ -313,7 +314,7 @@ describe('resolvePrediction — klDivergence write path', () => {
       }) as never,
     )
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     expect(tx.commitment.update).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -326,7 +327,7 @@ describe('resolvePrediction — klDivergence write path', () => {
   it('leaves klDivergence unset when no market price was snapshotted', async () => {
     findUnique.mockResolvedValue(prediction() as never) // polymarketPrice: null (default)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     const data = tx.commitment.update.mock.calls[0][0].data
     expect(data).not.toHaveProperty('klDivergence')
@@ -357,7 +358,7 @@ describe('resolvePrediction — calibration record', () => {
       id: 'p1', status: 'RESOLVED_CORRECT', resolvedAt: new Date('2026-08-01T12:00:00Z'),
     })
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     expect(recorded).toHaveBeenCalledWith(
       expect.objectContaining({ predictionId: 'p1', outcome: 'correct', disputed: false, disputeNote: undefined }),
@@ -371,7 +372,7 @@ describe('resolvePrediction — calibration record', () => {
       id: 'p1', status: 'RESOLVED_CORRECT', resolvedAt: new Date('2026-08-01T12:00:00Z'),
     })
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', resolutionOverrodePin: true })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' }, resolutionOverrodePin: true })
 
     expect(recorded).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -387,7 +388,7 @@ describe('resolvePrediction — calibration record', () => {
       id: 'p1', status: 'RESOLVED_WRONG', resolvedAt: new Date('2026-08-01T12:00:00Z'),
     })
 
-    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     expect(recorded).toHaveBeenCalledWith(
       expect.objectContaining({ disputed: false, disputeNote: undefined }),
@@ -417,7 +418,7 @@ describe('resolvePrediction — calibration record', () => {
     )
 
     await resolvePrediction('p1', {
-      outcome: 'correct', resolvedById: 'admin', correctOptionId: 'o1',
+      outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' }, correctOptionId: 'o1',
     })
 
     expect(recorded).not.toHaveBeenCalled()
@@ -434,7 +435,7 @@ describe('resolvePrediction — pin-acknowledgment gate', () => {
     findUnique.mockResolvedValue(prediction({ settled: true, confidence: 3 }) as never)
 
     await expect(
-      resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' }),
+      resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } }),
     ).rejects.toMatchObject({ statusCode: 400 })
     expect(transaction).not.toHaveBeenCalled()
   })
@@ -442,7 +443,7 @@ describe('resolvePrediction — pin-acknowledgment gate', () => {
   it('proceeds when the contradiction is explicitly acknowledged, and persists the flag', async () => {
     findUnique.mockResolvedValue(prediction({ settled: true, confidence: 3 }) as never)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', resolutionOverrodePin: true })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' }, resolutionOverrodePin: true })
 
     expect(tx.prediction.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ resolutionOverrodePin: true }) }),
@@ -452,7 +453,7 @@ describe('resolvePrediction — pin-acknowledgment gate', () => {
   it('does not gate a resolution that agrees with the pin', async () => {
     findUnique.mockResolvedValue(prediction({ settled: true, confidence: 3 }) as never)
 
-    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     expect(tx.prediction.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ resolutionOverrodePin: null }) }),
@@ -462,7 +463,7 @@ describe('resolvePrediction — pin-acknowledgment gate', () => {
   it('does not gate when there is no pin or extreme confidence at all', async () => {
     findUnique.mockResolvedValue(prediction({ settled: false, confidence: 55 }) as never)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
 
     expect(tx.prediction.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ resolutionOverrodePin: null }) }),
@@ -480,7 +481,7 @@ describe('resolvePrediction — pin-acknowledgment gate', () => {
       }) as never,
     )
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', correctOptionId: 'o1' })
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' }, correctOptionId: 'o1' })
 
     expect(tx.prediction.update).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ resolutionOverrodePin: null }) }),
@@ -510,21 +511,21 @@ describe('resolvePrediction — pre-deadline gate', () => {
   it('proceeds with an early wrong when acknowledged', async () => {
     findUnique.mockResolvedValue(prediction({ claimDeadline: future, resolveByDatetime: future }) as never)
 
-    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin', earlyResolutionAcknowledged: true })
+    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin', outcomeTime: { kind: 'unknown' }, earlyResolutionAcknowledged: true })
     expect(transaction).toHaveBeenCalled()
   })
 
   it.each(['correct', 'void'] as const)('lets an early %s through without acknowledgment', async (outcome) => {
     findUnique.mockResolvedValue(prediction({ claimDeadline: future, resolveByDatetime: future }) as never)
 
-    await resolvePrediction('p1', { outcome, resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome, resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
     expect(transaction).toHaveBeenCalled()
   })
 
   it('uses claimDeadline over resolveByDatetime: a passed claim deadline is not early', async () => {
     findUnique.mockResolvedValue(prediction({ claimDeadline: past, resolveByDatetime: future }) as never)
 
-    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin' })
+    await resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } })
     expect(transaction).toHaveBeenCalled()
   })
 
@@ -532,7 +533,7 @@ describe('resolvePrediction — pre-deadline gate', () => {
     findUnique.mockResolvedValue(prediction({ claimDeadline: null, resolveByDatetime: future }) as never)
 
     await expect(
-      resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin' }),
+      resolvePrediction('p1', { outcome: 'wrong', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } }),
     ).rejects.toMatchObject({ statusCode: 400 })
   })
 })
@@ -547,7 +548,7 @@ describe('resolvePrediction — resolution snapshot (daatan#2077)', () => {
       }) as never,
     )
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' } as never)
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } } as never)
 
     expect(tx.resolutionSnapshot.create).toHaveBeenCalledTimes(1)
     const data = snapshotArg()
@@ -577,7 +578,7 @@ describe('resolvePrediction — resolution snapshot (daatan#2077)', () => {
     vi.mocked(updateTagRatingsInTx).mockResolvedValueOnce(before as never)
     findUnique.mockResolvedValue(prediction({ tags: [{ id: 't1' }, { id: 't2' }] }) as never)
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' } as never)
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } } as never)
 
     expect(snapshotArg().payload.tagRatings).toEqual([
       { userId: 'u1', tagId: 't1', existed: true, elo: 1510, mu: 1500, sigma: 300, volatility: 0.06, updatedAt: '2026-07-01T00:00:00.000Z' },
@@ -595,7 +596,7 @@ describe('resolvePrediction — resolution snapshot (daatan#2077)', () => {
     findUnique.mockResolvedValue(prediction() as never)
     tx.resolutionSnapshot.create.mockRejectedValueOnce(new Error('boom'))
 
-    await expect(resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' } as never)).rejects.toThrow('boom')
+    await expect(resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } } as never)).rejects.toThrow('boom')
   })
 
   it('lists a user once when they hold two commitments', async () => {
@@ -603,11 +604,40 @@ describe('resolvePrediction — resolution snapshot (daatan#2077)', () => {
       prediction({ commitments: [commitment(), commitment({ id: 'c2' })] }) as never,
     )
 
-    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' } as never)
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'unknown' } } as never)
 
     const data = snapshotArg()
     expect(data.affectedUserIds).toEqual(['u1'])
     expect(data.payload.users).toHaveLength(1)
     expect(data.payload.commitments).toHaveLength(2)
+  })
+})
+
+// daatan#2739
+describe('resolvePrediction — when the outcome became known', () => {
+  let tx: Tx
+  beforeEach(() => {
+    vi.clearAllMocks()
+    tx = makeTx()
+    transaction.mockImplementation((async (fn: (t: Tx) => unknown) => fn(tx)) as never)
+    findUnique.mockResolvedValue(prediction({ commitments: [], resolveByDatetime: new Date('2026-06-30T23:59:59Z') }) as never)
+  })
+
+  it('refuses a scored binary resolution without an answer', async () => {
+    await expect(resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin' })).rejects.toMatchObject({ statusCode: 400 })
+    expect(transaction).not.toHaveBeenCalled()
+  })
+
+  it('saves the cutoff in the resolution transaction', async () => {
+    const at = '2026-06-10T20:13:21Z'
+    await resolvePrediction('p1', { outcome: 'correct', resolvedById: 'admin', outcomeTime: { kind: 'event', at, url: 'https://a/1' } })
+    expect(tx.predictionOutcomeCutoff.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ predictionId: 'p1', status: 'approved', cutoffAt: new Date(at), evidenceUrls: ['https://a/1'], recordedBy: 'admin' }),
+    })
+  })
+
+  it('neither asks for nor saves one on void', async () => {
+    await resolvePrediction('p1', { outcome: 'void', resolvedById: 'admin' })
+    expect(tx.predictionOutcomeCutoff.create).not.toHaveBeenCalled()
   })
 })

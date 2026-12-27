@@ -67,7 +67,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     const request = new NextRequest('http://localhost/api/predictions/pred-1/resolve', {
       method: 'POST',
       body: JSON.stringify({
-        outcome: 'correct',
+        outcome: 'correct', outcomeTime: { kind: 'unknown' },
         resolutionNote: 'Test',
       }),
     })
@@ -86,7 +86,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     const request = new NextRequest('http://localhost/api/predictions/pred-1/resolve', {
       method: 'POST',
       body: JSON.stringify({
-        outcome: 'correct',
+        outcome: 'correct', outcomeTime: { kind: 'unknown' },
         resolutionNote: 'Test',
       }),
     })
@@ -121,6 +121,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
         commitment: { update: vi.fn() },
         user: { update: vi.fn() },
         resolutionSnapshot: { create: vi.fn() },
+        predictionOutcomeCutoff: { create: vi.fn() },
       }
       return fn(tx as never) as never
     })
@@ -128,7 +129,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     const request = new NextRequest('http://localhost/api/predictions/pred-1/resolve', {
       method: 'POST',
       body: JSON.stringify({
-        outcome: 'correct',
+        outcome: 'correct', outcomeTime: { kind: 'unknown' },
         resolutionNote: 'Resolution note',
       }),
     })
@@ -161,6 +162,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
         commitment: { update: vi.fn() },
         user: { update: vi.fn() },
         resolutionSnapshot: { create: vi.fn() },
+        predictionOutcomeCutoff: { create: vi.fn() },
       }
       return fn(tx as never) as never
     })
@@ -168,7 +170,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     const request = new NextRequest('http://localhost/api/predictions/pred-1/resolve', {
       method: 'POST',
       body: JSON.stringify({
-        outcome: 'correct',
+        outcome: 'correct', outcomeTime: { kind: 'unknown' },
         resolutionNote: 'Admin resolution',
       }),
     })
@@ -190,7 +192,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     const request = new NextRequest('http://localhost/api/predictions/nonexistent/resolve', {
       method: 'POST',
       body: JSON.stringify({
-        outcome: 'correct',
+        outcome: 'correct', outcomeTime: { kind: 'unknown' },
         resolutionNote: 'Test',
       }),
     })
@@ -214,7 +216,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     // URL path has a DIFFERENT id than params — params.id should win
     const request = new NextRequest('http://localhost/api/forecasts/wrong-id/resolve', {
       method: 'POST',
-      body: JSON.stringify({ outcome: 'correct', resolutionNote: 'Test' }),
+      body: JSON.stringify({ outcome: 'correct', outcomeTime: { kind: 'unknown' }, resolutionNote: 'Test' }),
     })
 
     await resolvePrediction(request, { params: Promise.resolve({ id: 'correct-id' }) })
@@ -258,6 +260,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
           predictionOption: { update: vi.fn() },
           commitment: { update: mockCommitmentUpdate },
           user: { update: mockUserUpdate },
+          predictionOutcomeCutoff: { create: vi.fn() },
         }
         return fn(tx as never) as never
       })
@@ -279,7 +282,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
 
       const request = new NextRequest('http://localhost/api/forecasts/pred-1/resolve', {
         method: 'POST',
-        body: JSON.stringify({ outcome: 'correct', resolutionNote: 'Test' }),
+        body: JSON.stringify({ outcome: 'correct', outcomeTime: { kind: 'unknown' }, resolutionNote: 'Test' }),
       })
 
       await resolvePrediction(request, { params: Promise.resolve({ id: 'pred-1' }) })
@@ -309,7 +312,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
 
       const request = new NextRequest('http://localhost/api/forecasts/pred-1/resolve', {
         method: 'POST',
-        body: JSON.stringify({ outcome: 'wrong', resolutionNote: 'Test' }),
+        body: JSON.stringify({ outcome: 'wrong', outcomeTime: { kind: 'unknown' }, resolutionNote: 'Test' }),
       })
 
       await resolvePrediction(request, { params: Promise.resolve({ id: 'pred-1' }) })
@@ -368,7 +371,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
 
       const request = new NextRequest('http://localhost/api/forecasts/pred-1/resolve', {
         method: 'POST',
-        body: JSON.stringify({ outcome: 'wrong', resolutionNote: 'Test' }),
+        body: JSON.stringify({ outcome: 'wrong', outcomeTime: { kind: 'unknown' }, resolutionNote: 'Test' }),
       })
 
       await resolvePrediction(request, { params: Promise.resolve({ id: 'pred-1' }) })
@@ -399,7 +402,7 @@ describe('POST /api/predictions/[id]/resolve', () => {
     const request = new NextRequest('http://localhost/api/predictions/pred-1/resolve', {
       method: 'POST',
       body: JSON.stringify({
-        outcome: 'correct',
+        outcome: 'correct', outcomeTime: { kind: 'unknown' },
         resolutionNote: 'Test',
       }),
     })

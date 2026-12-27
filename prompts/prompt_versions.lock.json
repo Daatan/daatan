@@ -169,6 +169,14 @@
       "schema_hash": null,
       "schema_chars": null
     },
+    "outcome-time": {
+      "version": "v1",
+      "hash": "83755ded884dbef8",
+      "chars": 652,
+      "schema": "firstReportSchema",
+      "schema_hash": "f43385e0e508bc48",
+      "schema_chars": 241
+    },
     "panel-estimate": {
       "version": "v1",
       "hash": "261acc6e2592335c",

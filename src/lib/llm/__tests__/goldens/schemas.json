@@ -206,6 +206,34 @@
       ]
     }
   },
+  "firstReportSchema": {
+    "sha256": "f43385e0e508bc48",
+    "schema": {
+      "type": "object",
+      "properties": {
+        "event": {
+          "type": "string"
+        },
+        "by_deadline": {
+          "type": "boolean"
+        },
+        "article": {
+          "type": "integer",
+          "nullable": true
+        },
+        "event_date": {
+          "type": "string",
+          "nullable": true
+        }
+      },
+      "required": [
+        "event",
+        "by_deadline",
+        "article",
+        "event_date"
+      ]
+    }
+  },
   "forecastBatchSchema": {
     "sha256": "c8ae135bd1bd47b7",
     "schema": {

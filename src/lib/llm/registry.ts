@@ -316,6 +316,14 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/check-conjunction-resolution.ts, scripts/check-repeat-wording.ts',
     evalResult: { model: 'gemini-helium', ref: 'daatan#2737, 2026-12-27: all cases pass' },
   },
+  outcome_time: {
+    primary: { provider: 'google', model: 'gemini-helium' },
+    params: { reasoningLevel: 'MEDIUM' },
+    timeoutMs: 60_000,
+    note:
+      'Picks the article that first reported the outcome, for the resolve form (daatan#2739). Against 30 cutoffs recorded by hand, 2 runs: within a day on 16; with its times 11% of the post-outcome readings would still score and 3-4% of the good ones would be lost. Taking the earliest settled article instead lost 21%. So it only prefills the field and a human confirms. 114 calls, slowest 20.5 s.',
+    evalResult: { model: 'gemini-helium', ref: 'daatan#2739, 2026-12-27: 30 recorded cutoffs, see the note' },
+  },
   grounded_date: {
     primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 512 },

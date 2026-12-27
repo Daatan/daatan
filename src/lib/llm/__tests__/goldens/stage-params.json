@@ -134,6 +134,17 @@
     }
   },
   {
+    "stage": "outcome_time",
+    "file": "lib/services/outcome-time-suggestion.ts",
+    "model": "gemini-helium",
+    "params": {
+      "googleTimeoutMs": 60000,
+      "primaryOnly": true,
+      "schema": "expr: firstReportSchema",
+      "thinkingLevel": "MEDIUM"
+    }
+  },
+  {
     "stage": "prediction_extract",
     "file": "lib/llm/gemini.ts",
     "model": "gemini-3.8-flash",

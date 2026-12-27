@@ -2622,5 +2622,21 @@
       "infringement": "Infringes someone’s rights",
       "other": "Something else"
     }
+  },
+  "outcomeTime": {
+    "question": "When did the outcome become known?",
+    "hint": "Sources get credit only for articles published before this moment. Use the first report, not the day you resolve.",
+    "suggest": "Suggest the time",
+    "suggesting": "Looking for the first report...",
+    "suggestion": "AI suggestion, often wrong. Check it before you confirm: {event}",
+    "dateOnly": "This article has a date but no time, so the start of that day is filled in. Set the exact time if you know it.",
+    "noneFound": "No collected article reports the outcome. Fill this in by hand.",
+    "failed": "The suggestion failed. Fill this in by hand.",
+    "atTime": "At this time, when it was first reported",
+    "time": "Time (your time zone)",
+    "link": "Link to that report",
+    "deadline": "When the deadline passed ({date})",
+    "unknown": "It cannot be established (no source gets credit)",
+    "required": "Please say when the outcome became known"
   }
 }
