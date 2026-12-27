@@ -31,6 +31,7 @@ import { prisma } from '@/lib/prisma'
 import { embedAndStoreForecast } from '@/lib/services/embedding'
 import { normalizeForecastToEnglish, reportTranslationVerification } from '@/lib/services/translation'
 import { updateForecast, ForecastTranslationUnavailableError } from '../forecast'
+import { ForecastDateConflictError } from '@/lib/utils/text-date-conflict'
 
 const HEBREW = 'לפחות מפלגה אחת תפרוש מהמרוץ'
 const ENGLISH = 'At least one party will withdraw from the race'
@@ -290,5 +291,55 @@ describe('updateForecast — edits of a non-English forecast keep what they do n
     expect(data.claimText).toBeUndefined()
     expect(data.detailsText).toBe('New details')
     expect(embedAndStoreForecast).not.toHaveBeenCalled()
+  })
+})
+
+describe('updateForecast — dates must agree (daatan#2734)', () => {
+  const stored = {
+    status: 'ACTIVE',
+    originalLanguage: null as string | null,
+    claimText: 'The thing will happen by December 31, 2099',
+    detailsText: 'Details',
+    resolutionRules: 'Resolves YES if it happens by December 31, 2098.',
+    resolveByDatetime: new Date('2099-12-31T23:59:59Z'),
+  }
+
+  it('refuses an edit that leaves the rules on another deadline', async () => {
+    mockFindUnique.mockResolvedValue(stored as never)
+    await expect(updateForecast('p1', { resolutionRules: 'Resolves YES if it happens by June 1, 2098.' }))
+      .rejects.toBeInstanceOf(ForecastDateConflictError)
+    expect(tx.prediction.update).not.toHaveBeenCalled()
+  })
+
+  it('refuses a moved date that the rules do not name', async () => {
+    mockFindUnique.mockResolvedValue({ ...stored, claimText: 'The thing will happen', resolutionRules: 'By December 31, 2099.' } as never)
+    await expect(updateForecast('p1', { resolveByDatetime: '2100-06-30T23:59:59Z' })).rejects.toBeInstanceOf(ForecastDateConflictError)
+  })
+
+  it('saves the edit that fixes the rules', async () => {
+    mockFindUnique.mockResolvedValue(stored as never)
+    await updateForecast('p1', { resolutionRules: 'Resolves YES if it happens by December 31, 2099.' })
+    expect(tx.prediction.update).toHaveBeenCalled()
+  })
+
+  it('saves an edit of the details of a forecast with an old conflict, sent with every field', async () => {
+    mockFindUnique.mockResolvedValue(stored as never)
+    await updateForecast('p1', {
+      claimText: stored.claimText, resolutionRules: stored.resolutionRules, detailsText: 'New details',
+      resolveByDatetime: '2099-12-31T23:59:00.000Z',
+    })
+    expect(tx.prediction.update).toHaveBeenCalled()
+  })
+
+  it('checks the English version of an edit in another language', async () => {
+    mockFindUnique.mockResolvedValue({ ...stored, originalLanguage: 'he' } as never)
+    const rules = 'ייקבע ככן אם יקרה עד 1 ביוני 2098.'
+    mockNormalize.mockResolvedValue({
+      language: 'he', isEnglish: false,
+      english: { claimText: 'Resolves YES if it happens by June 1, 2098.', detailsText: null, resolutionRules: null },
+      original: { claimText: rules, detailsText: null, resolutionRules: null },
+    } as never)
+    await expect(updateForecast('p1', { resolutionRules: rules })).rejects.toBeInstanceOf(ForecastDateConflictError)
+    expect(tx.prediction.update).not.toHaveBeenCalled()
   })
 })

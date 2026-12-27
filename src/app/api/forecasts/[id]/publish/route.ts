@@ -5,6 +5,7 @@ import { getForecastById, publishForecast } from '@/lib/services/forecast'
 import { notifyForecastPublished } from '@/lib/services/telegram'
 import { MIN_RESOLUTION_RULES_LENGTH } from '@/lib/resolution-rules'
 import { getRealCreatorId } from '@/lib/services/daatan-author'
+import { findTextDateConflict, textDateConflictMessage } from '@/lib/utils/text-date-conflict'
 
 
 // POST /api/forecasts/[id]/publish - Publish a forecast (DRAFT → ACTIVE)
@@ -38,6 +39,9 @@ export const POST = withAuth(async (_request, user, { params }) => {
     if (prediction.resolveByDatetime <= new Date()) {
       return apiError('Resolution date must be in the future', 400)
     }
+
+    const conflict = findTextDateConflict(prediction)
+    if (conflict) return apiError(textDateConflictMessage(conflict, prediction.resolveByDatetime), 400)
 
     if (prediction.outcomeType === 'MULTIPLE_CHOICE' && prediction.options.length < 2) {
       return apiError('Multiple choice predictions need at least 2 options', 400)

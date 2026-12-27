@@ -653,6 +653,11 @@ describe('ExpressForecastClient', () => {
       expect(screen.getByText(/names a different date than the resolution date/)).toBeInTheDocument()
     })
 
+    it('shows the rules/date mismatch warning (daatan#2734)', async () => {
+      await renderInReviewState({ ...generatedData, rulesDeadlineMismatch: '2026-12-31T23:59:59.999Z' })
+      expect(screen.getByText('Rules/date mismatch: Dec 31, 2026')).toBeInTheDocument()
+    })
+
     it('shows no mismatch warning when claimDeadlineMismatch is absent or null', async () => {
       await renderInReviewState({ ...generatedData, claimDeadlineMismatch: null })
 

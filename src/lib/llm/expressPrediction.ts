@@ -15,6 +15,7 @@ import { checkContent } from '../services/moderation'
 import { callGeminiTranslate, localizeForecastForAuthor, type LocalizedForecast } from '../services/translation'
 import { getProviderForUrl, resolveMarketByUrl, getLatestMarketPrice, PROVIDER_LABEL } from '../services/external-markets'
 import { findClaimTextDeadlineMismatch } from '../utils/extractDatesFromText'
+import { findTextDateConflict } from '../utils/text-date-conflict'
 import { findAssumedYear, type AssumedYear } from '../utils/assumedYear'
 import { lookupGroundedEventDate, type GroundedDateLookup, type UnavailableReason } from './groundedDateLookup'
 import { checkGroundedDateRelease, keepsDate, needsReleaseCheck, type DroppedRelease } from './groundedDateRelease'
@@ -181,6 +182,8 @@ export interface ExpressPredictionResult {
   // or null when the claim has no explicit date phrase or it agrees with
   // resolveByDatetime.
   claimDeadlineMismatch: string | null
+  /** The deadline the resolution rules name when it is not the resolution date (daatan#2734); publishing is refused. */
+  rulesDeadlineMismatch: string | null
   // #2586: set when the author named a month and no year, so the year in resolveByDatetime
   // is ours. The review screen says so and offers the other year, which re-drafts.
   assumedYear: AssumedYear | null
@@ -436,6 +439,10 @@ export async function draftWithGroundedDate(
     log.warn({ err: error }, 'Re-draft with the grounded event date failed; keeping the first draft')
     return { prediction: first.prediction, articlesText, groundedDate: { ...found, adopted: false }, draftSearch: first.search }
   }
+}
+
+function rulesDeadlineMismatch({ resolutionRules, resolveByDatetime }: { resolutionRules: string; resolveByDatetime: string }): string | null {
+  return findTextDateConflict({ resolutionRules, resolveByDatetime: new Date(resolveByDatetime) })?.date.toISOString() ?? null
 }
 
 /** daatan#2445: the draft's date is a looked-up one that names no source. Such a date gets the
@@ -742,6 +749,7 @@ async function runExpressPrediction(
       market: null,
       ungroundedYears,
       claimDeadlineMismatch: claimDeadlineMismatch ? claimDeadlineMismatch.toISOString() : null,
+      rulesDeadlineMismatch: rulesDeadlineMismatch(prediction),
       assumedYear: findAssumedYear(userInput, prediction.resolveByDatetime, now),
       rulesDirection,
       rulesStrength,
@@ -1086,6 +1094,7 @@ URL: ${article.url}
       { datesFromSearch: datesFromSearch(prediction, draftSearch) },
     ),
     claimDeadlineMismatch: claimDeadlineMismatch ? claimDeadlineMismatch.toISOString() : null,
+    rulesDeadlineMismatch: rulesDeadlineMismatch(prediction),
     assumedYear: findAssumedYear(userInput, prediction.resolveByDatetime, now),
     rulesDirection,
     rulesStrength,

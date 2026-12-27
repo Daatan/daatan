@@ -73,6 +73,8 @@ Create a new prediction (status = DRAFT).
 
 `tags` is normalised before validation (`normalizeForecastTags`, `src/lib/forecast-tags.ts`). Entries are trimmed. Empty, non-string and over-50-character entries are dropped, duplicates (by slug) are removed, and the list is cut to `MAX_FORECAST_TAGS` (5). A body with too many tags is therefore accepted with the first 5 kept instead of failing with `400` (daatan#1787).
 
+**Dates must agree (daatan#1404, daatan#2734).** `400` when the claim names an explicit deadline that is not the day of `resolveByDatetime`, or when the resolution rules name only deadlines more than 72 h away from it (`findTextDateConflict`, `src/lib/utils/text-date-conflict.ts`). A text in another language is checked in its English version. The same check answers `400` on `PATCH /api/forecasts/[id]` and on publish, and `409` on approve and on `PATCH /api/admin/forecasts/[id]` that makes a draft `ACTIVE`. An edit that touches none of claim, rules and date is not checked.
+
 **Response** `201` — created prediction with author, newsAnchor, options
 
 **`asDaatan: true` (admin only, daatan#2301)** — publish under the Daatan account (`username: daatan`, created on first use by `getOrCreateDaatanUser()`, `src/lib/services/daatan-author.ts`). Daatan becomes `authorId`; the caller is recorded in `prediction_creators`, which no public read selects. `403` for a non-admin. `POST /api/forecasts/[id]/publish` lets any admin publish such a draft, and the author notifications (`NEW_COMMITMENT`, `COMMENT_ON_FORECAST`) go to the recorded creator instead of the Daatan account. The forecast page shows admins a "Created by" line. The username `daatan` is reserved: signup skips it and the profile form refuses it (`isReservedUsername`, `src/lib/daatan-account.ts`), and the account is left off the leaderboards.
@@ -103,7 +105,7 @@ Delete forecast. Only DRAFT status allowed (admin can delete any).
 ---
 
 ### `POST /api/forecasts/[id]/publish` — Auth
-Transition DRAFT → ACTIVE. Author only.
+Transition DRAFT → ACTIVE. Author only. `400` when the dates disagree (see `POST /api/forecasts`).
 
 ---
 
