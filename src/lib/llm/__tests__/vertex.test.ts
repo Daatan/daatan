@@ -104,6 +104,13 @@ describe('VertexProvider', () => {
     expect('thinkingConfig' in cfgs[2]).toBe(false)
   })
 
+  it('sends a thinkingLevel for models that take no budget (daatan#2737)', async () => {
+    const provider = new VertexProvider(CONFIG)
+    await provider.generateContent({ prompt: 'q', model: 'gemini-helium', thinkingLevel: 'MEDIUM' })
+    const cfg = JSON.parse((fetchMock.mock.calls[0][1] as RequestInit).body as string).generationConfig
+    expect(cfg.thinkingConfig).toEqual({ thinkingLevel: 'MEDIUM' })
+  })
+
   describe('Google Search (daatan#2290)', () => {
     it('attaches the tool and sends searchPrompt only when googleSearch is set', async () => {
       const provider = new VertexProvider(CONFIG)

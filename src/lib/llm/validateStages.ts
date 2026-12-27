@@ -29,6 +29,13 @@ function problemsOf(stage: string, { primary, params, force }: StageEntry): stri
     }
   }
 
+  if (params.reasoningLevel !== undefined) {
+    if (provider !== 'google' || DIRECT_VERTEX_STAGES.includes(stage)) {
+      problems.push(`${where}: only the chain's Google legs send reasoningLevel; use reasoningBudget`)
+    }
+    if (params.reasoningBudget !== undefined) problems.push(`${where}: set reasoningLevel or reasoningBudget, not both`)
+  }
+
   // A quirk may drop a param on a fallback leg, never on the model the stage chose.
   try {
     if (applyQuirks(model, params, force) !== params) {

@@ -165,12 +165,13 @@
   {
     "stage": "research_verdict",
     "file": "lib/services/resolutionResearch.ts",
-    "model": "gemini-3.8-flash",
+    "model": "gemini-helium",
     "params": {
       "googleTimeoutMs": 75000,
       "primaryOnly": "expr: source === 'research' || source === 'topic-draft-check'",
       "schema": "expr: researchSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingLevel": "MEDIUM"
     }
   },
   {

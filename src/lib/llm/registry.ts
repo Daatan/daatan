@@ -25,10 +25,15 @@ import type { LlmStage } from './stageModels'
 /** A provider-neutral call param. Each adapter maps it to its own wire name. */
 export type ModelParam = 'temperature' | 'reasoningBudget' | 'maxTokens' | 'googleSearch'
 
+export type ThinkingLevel = 'LOW' | 'MEDIUM' | 'HIGH'
+
 export interface ModelParams {
   temperature?: number
   /** Thinking / reasoning budget in tokens; 0 = off. Unset = the model's own default. */
   reasoningBudget?: number
+  /** Thinking level, for models that take one instead of a token budget (Gemini 4 and Helium
+   *  answer HTTP 400 to a budget). Google legs only; the fallback legs don't send it. */
+  reasoningLevel?: ThinkingLevel
   /** Output token cap. */
   maxTokens?: number
   /** Ground the call with Google Search (daatan#2290). Only the Vertex leg has the tool;
@@ -53,6 +58,11 @@ export type QuirkRule<Hook extends string = QuirkHookName> =
   | { rule: 'rename'; to: ModelParam; note: string }
   | { rule: 'hook'; hook: Hook; note: string }
 
+const LEVEL_ONLY = {
+  rule: 'reject',
+  note: 'HTTP 400 "Thinking budget is not supported for this model. Use thinking level instead" (probed 2026-12-27). Set reasoningLevel.',
+} as const
+
 /**
  * Model quirks, keyed by the normalised id (see `normalizeModelId`): `bedrock/`,
  * `vertex_ai/`, `google/` and a `us.`/`eu.`/`apac.`/`global.` inference-profile prefix
@@ -65,6 +75,9 @@ export const MODEL_QUIRKS: Readonly<Record<string, Partial<Record<ModelParam, Qu
       note: 'Google Search together with a responseSchema answers HTTP 400 on 2.5 (probed 2026-11-23, daatan#2290); 3.5-flash, 3.5-flash-lite and 3.6–3.8-flash take both. Every chain stage that searches sends a schema, so on 2.5 the call runs without search. The grounded-date lookup searches on 2.5 without a schema, outside the chain.',
     },
   },
+  'gemini-4-carbon': { reasoningBudget: LEVEL_ONLY },
+  'gemini-4-neon': { reasoningBudget: LEVEL_ONLY },
+  'gemini-helium': { reasoningBudget: LEVEL_ONLY },
   'xai.grok-4.7': {
     temperature: {
       rule: 'ignore',
@@ -139,7 +152,7 @@ export interface StageEntry {
    * take stops the app at startup (`validateStages.ts`).
    */
   primary?: { provider: ChainProvider; model: string }
-  params: Pick<ModelParams, 'temperature' | 'reasoningBudget' | 'maxTokens' | 'googleSearch'>
+  params: Pick<ModelParams, 'temperature' | 'reasoningBudget' | 'reasoningLevel' | 'maxTokens' | 'googleSearch'>
   /** Params sent even where a model quirk says otherwise. */
   force?: ModelParam[]
   /** The primary leg's timeout in ms; unset = the provider default (30 s). The chain's Google
@@ -159,7 +172,8 @@ export interface StageEntry {
  * and rules-direction evals.
  * `express_topic` and `search_query` moved to `gemini-3.5-flash-lite` instead: see their notes.
  *
- * Since 2026-12-25 nothing in this registry runs on 2.5.
+ * Since 2026-12-25 nothing in this registry runs on 2.5. `research_verdict` moved on to
+ * `gemini-helium` on 2026-12-27 (daatan#2737).
  * `gemini-3.5-flash-lite` also failed on five more stages that day: it calls 10 ordinary claims of
  * 168 compound, flags sound translations, leaves the wrong party name in 5 of 20 searching retries, changes
  * the claim's meaning in 20 of 40 sets of rules, and finds 0-2 questions in a week of news.
@@ -293,13 +307,14 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: all cases pass' },
   },
   research_verdict: {
-    primary: NEXT_GEMINI,
-    params: { temperature: 0 },
+    primary: { provider: 'google', model: 'gemini-helium' },
+    // The model ignores temperature (fixed at 1.0); it stays for the fallback leg.
+    params: { temperature: 0, reasoningLevel: 'MEDIUM' },
     timeoutMs: 75_000,
     note:
-      "gemini-2.5-pro until daatan#1763 (2026-12-22), chosen as the strongest tier for a multi-source rules-reasoning task. Vertex has no stable Pro after 2.5, and 3.8-flash passes every case of both evals. Timeout #2096: the 30 s default cut 2.5 Pro off in 3 of 15 prod verdicts, and its slowest success took 27.5 s. nginx allows 120 s for /api/, and this has to leave room for the search before it.",
+      "gemini-3.8-flash until daatan#2737 (2026-12-27). On 97 cases rebuilt from resolved production forecasts, 3 runs each, 3.8-flash closed 9 of 66 too early and Helium MEDIUM 2, with the same agreement with the recorded outcomes (179 of 225). HIGH closed none too early, but 5 of 291 answers took over 75 s; the slowest on MEDIUM took 37 s. gemini-4-carbon LOW failed a plain single-condition case. Timeout #2096: nginx allows 120 s for /api/, and this has to leave room for the search before it.",
     eval: 'scripts/check-conjunction-resolution.ts, scripts/check-repeat-wording.ts',
-    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-22: all cases pass' },
+    evalResult: { model: 'gemini-helium', ref: 'daatan#2737, 2026-12-27: all cases pass' },
   },
   grounded_date: {
     primary: NEXT_GEMINI,

@@ -991,12 +991,15 @@
     "legs": [
       {
         "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent",
         "body": {
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:b93236f952e555cd",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingLevel": "MEDIUM"
+            }
           },
           "safetySettings": [],
           "contents": [

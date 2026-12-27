@@ -134,7 +134,7 @@ Per-stage notes worth keeping in mind:
   `search` arm against `current`), point `evalResult` at that run and `UPDATE_GOLDENS=1`.
   Changing only the model keeps the 512 budget and adds no search, so it is not that
   configuration.
-- **`research_verdict` (#2096).** `gemini-3.8-flash` (`gemini-2.5-pro` until #1763), 75 s on the Google legs instead of 30 s. A
+- **`research_verdict` (#2096).** `gemini-helium` at thinking level `MEDIUM` since #2737, 75 s on the Google legs instead of 30 s. A
   resolver's manual research uses the first leg only (`primaryOnly`), so a failure is an error
   to retry, not a verdict from another vendor's model. So does the daily check of waiting
   topic drafts, which removes a draft on the verdict (#2620). The born-true check may still fall

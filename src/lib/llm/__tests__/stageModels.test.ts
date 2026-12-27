@@ -9,8 +9,9 @@ describe('forStage / stageModel read the model registry (daatan#2287)', () => {
     expect(forStage('search_query')).toEqual({ stage: 'search_query', model: 'gemini-3.5-flash-lite', temperature: 0, thinkingBudget: 0 })
     expect(forStage('research_verdict')).toEqual({
       stage: 'research_verdict',
-      model: 'gemini-3.8-flash',
+      model: 'gemini-helium',
       temperature: 0,
+      thinkingLevel: 'MEDIUM',
       googleTimeoutMs: 75_000,
     })
   })
