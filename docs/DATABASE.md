@@ -1380,8 +1380,11 @@ resolution time or `added_at`. The rule lives in `src/lib/services/outcome-cutof
 (date-only, or a midnight-UTC placeholder) scores only when that whole day, in any
 timezone, precedes the cutoff; a reading flagged `settled` never scores. It is applied in
 `loadResolvedPunditStances` (so every recalculation path) and, fix-forward, in
-`pushCredibilityFeedback` when a cutoff is on record at push time — retro's ledger is not
-rewritten. The elections app applies the same rule from the same table. The public source
+`pushCredibilityFeedback`: without an approved cutoff no source or author reading is sent,
+only the settlement pin (daatan#2739). Recording a cutoff on an already resolved forecast,
+or correcting it, withdraws the forecast's entry from retro's ledgers and sends it again
+under the new cutoff (`refreshCredibilityFeedback`). Entries pushed before 2026-12-27
+without a cutoff stay until one is recorded. The elections app applies the same rule from the same table. The public source
 page's "Calls before the outcome" block (`/sources/[name]`, daatan#2340) uses the same rule
 and the same approved cutoffs to pick which of an outlet's articles count; it shows their
 mean lean, not a score.
