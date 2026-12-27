@@ -5,7 +5,6 @@ vi.mock('@/lib/services/telegram', async (importOriginal) => {
   return Object.fromEntries(Object.keys(actual).map((key) => [key, typeof actual[key] === 'function' ? vi.fn() : actual[key]]))
 })
 
-import type { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { clearSettledLatch, recordEstimate, type RecordEstimateInput } from '@/lib/services/context'
 import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
@@ -75,29 +74,27 @@ const snapshots = (predictionId: string) =>
 const lastSnapshot = async (predictionId: string) => (await snapshots(predictionId)).at(-1)
 
 /**
- * Run two writes so that both read the forecast before either commits: `late` is stopped just
- * before its transaction, `early` runs from start to finish, then `late` commits.
+ * Run two writes that overlap: both start while another transaction holds the forecast's row,
+ * so neither can finish, then the row is released and they commit in the order given.
  */
-async function overlapping(early: () => Promise<unknown>, late: () => Promise<unknown>) {
-  const transaction = prisma.$transaction.bind(prisma)
-  let lateHasRead!: () => void
-  let release!: () => void
-  const read = new Promise<void>((resolve) => { lateHasRead = resolve })
-  const gate = new Promise<void>((resolve) => { release = resolve })
-  const spy = vi.spyOn(prisma, '$transaction').mockImplementationOnce((async (ops: Prisma.PrismaPromise<unknown>[]) => {
-    lateHasRead()
-    await gate
-    return transaction(ops)
-  }) as never)
-  try {
-    const lateWrite = late()
-    await read
-    await early()
-    release()
-    await lateWrite
-  } finally {
-    spy.mockRestore()
+async function overlapping(id: string, first: () => Promise<unknown>, second: () => Promise<unknown>) {
+  const waiting = async (n: number) => {
+    await vi.waitFor(async () => {
+      const [{ count }] = await prisma.$queryRaw<Array<{ count: number }>>`
+        SELECT count(*)::int AS count FROM pg_stat_activity
+        WHERE datname = current_database() AND wait_event_type = 'Lock'`
+      expect(count).toBe(n)
+    }, { timeout: 5_000 })
   }
+  const writes: Promise<unknown>[] = []
+  await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM predictions WHERE id = ${id} FOR NO KEY UPDATE`
+    writes.push(first())
+    await waiting(1)
+    writes.push(second())
+    await waiting(2)
+  }, { timeout: 15_000 })
+  await Promise.all(writes)
 }
 
 describe('recordEstimate on a real database', () => {
@@ -238,21 +235,36 @@ describe('recordEstimate on a real database', () => {
   it('two writers at once both leave a row, and the later commit is published with its own band', async () => {
     const { id } = await makeForecast()
     await push(id, 50)
-    await overlapping(() => push(id, 60), () => push(id, 30))
+    await overlapping(id, () => push(id, 60), () => push(id, 30))
 
     expect(await forecast(id)).toMatchObject({ confidence: 30, aiCiLow: 20, aiCiHigh: 40 })
-    expect((await snapshots(id)).map((s) => s.externalProbability).sort()).toEqual([30, 50, 60])
+    expect((await snapshots(id)).map((s) => s.externalProbability)).toEqual([50, 60, 30])
   })
 
-  // Current behaviour, not the intended one: each writer reads the latch before its transaction,
-  // so one that read before a pin committed overwrites the pinned number (daatan#2540).
-  it('an unpinned write that overlaps a pin overwrites its number and leaves the latch set', async () => {
+  // Each writer once read the latch before its transaction, so one that read before a pin
+  // committed published its own number over the pinned one (daatan#2540).
+  it.each([
+    ['push', () => ({})],
+    ['clock', () => ({ origin: 'clock' as const, oracleSnapshot: undefined })],
+  ])('a pin survives an unpinned %s write that overlaps it', async (_name, over) => {
     const { id } = await makeForecast()
     await push(id, 70)
-    await overlapping(() => pushPin(id, 97), () => push(id, 60))
+    await overlapping(id, () => pushPin(id, 97), () => push(id, 60, over()))
 
-    expect(await forecast(id)).toMatchObject({ confidence: 60, settled: true })
-    expect((await snapshots(id)).map((s) => s.publishedProbability).sort()).toEqual([60, 70, 97])
+    expect(await forecast(id)).toMatchObject({ confidence: 97, settled: true, awaitingAiResolution: true })
+    expect((await snapshots(id)).map((s) => [s.publishedProbability, s.publishCause])).toEqual([
+      [70, 'evidence'], [97, 'pin'], [97, 'held'],
+    ])
+  })
+
+  it('a pin that waits for an unpinned write is the number that stays', async () => {
+    const { id } = await makeForecast()
+    await push(id, 70)
+    await overlapping(id, () => push(id, 60), () => pushPin(id, 97))
+
+    expect(await forecast(id)).toMatchObject({ confidence: 97, settled: true })
+    expect((await lastSnapshot(id))?.publishCause).toBe('pin')
+    expect(notifySettled).toHaveBeenCalledTimes(1)
   })
 
   it('writes nothing at all when the forecast row cannot be updated', async () => {

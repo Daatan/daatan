@@ -51,6 +51,13 @@ const {
   },
 }))
 
+/** The estimate write runs on the same mocked client; its snapshot create returns this row. */
+function estimateWriteReturns(snapshot: Record<string, unknown>) {
+  mockPrisma.$transaction.mockImplementation(async (fn: (tx: typeof mockPrisma) => unknown) => fn(mockPrisma))
+  mockPrisma.contextSnapshot.create.mockResolvedValue(snapshot)
+  mockPrisma.prediction.update.mockResolvedValue({})
+}
+
 vi.mock('@/lib/services/oracle', () => ({
   DEFAULT_MAX_ARTICLES: 30,
   INTERACTIVE_FORECAST_TIMEOUT_MS: 12_000,
@@ -328,7 +335,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
 
     const snapshot = { id: 'snap1', summary: 'New context summary', sources: [{ title: 'Bitcoin at 95k', url: 'https://example.com/1', source: 'Reuters', publishedDate: '2026-02-20' }], createdAt: new Date() }
     mockGenerateContent.mockResolvedValue({ text: ' New context summary ' })
-    mockPrisma.$transaction.mockResolvedValue([snapshot, {}])
+    estimateWriteReturns(snapshot)
     mockPrisma.contextSnapshot.findMany.mockResolvedValue([snapshot])
 
     const res = await POST(makeRequest('pred1', 'POST'), routeParams('pred1'))
@@ -379,7 +386,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
       },
       logId: 'log-1',
     })
-    mockPrisma.$transaction.mockResolvedValue([{ id: 'snap1', summary: 'Summary', sources: [], createdAt: new Date() }, {}])
+    estimateWriteReturns({ id: 'snap1', summary: 'Summary', sources: [], createdAt: new Date() })
     mockPrisma.contextSnapshot.findMany.mockResolvedValue([])
 
     const res = await POST(makeRequest('pred1', 'POST'), routeParams('pred1'))
@@ -387,14 +394,12 @@ it('returns 400 when prediction is not ACTIVE', async () => {
     await parseSSE(res)  // drain stream so DB ops complete before checking mocks
 
     // Inspect the prediction.update call inside the transaction
-    const ops = mockPrisma.$transaction.mock.calls[0][0] as unknown[]
-    // ops[1] is the prediction.update invocation — grab its args from the mock
     const predictionUpdateCall = mockPrisma.prediction.update.mock.calls[0][0]
     expect(predictionUpdateCall.data.confidence).toBe(60)
     expect(predictionUpdateCall.data.aiCiLow).toBe(50)
     expect(predictionUpdateCall.data.aiCiHigh).toBe(70)
-    // ops: contextSnapshot.create, prediction.update, predictionTranslation.deleteMany
-    expect(ops).toHaveLength(3)
+    expect(mockPrisma.contextSnapshot.create).toHaveBeenCalledTimes(1)
+    expect(mockPrisma.predictionTranslation.deleteMany).toHaveBeenCalledTimes(1)
   })
 
   it('leaves needle and band untouched when the run produced no number (atomic needle+band)', async () => {
@@ -413,7 +418,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
     ])
     mockGenerateContent.mockResolvedValue({ text: 'Summary' })
     mockGetOraculForecast.mockResolvedValueOnce({ forecast: null, logId: 'log-1' })
-    mockPrisma.$transaction.mockResolvedValue([{ id: 'snap1', summary: 'Summary', sources: [], createdAt: new Date() }, {}])
+    estimateWriteReturns({ id: 'snap1', summary: 'Summary', sources: [], createdAt: new Date() })
     mockPrisma.contextSnapshot.findMany.mockResolvedValue([])
 
     const res = await POST(makeRequest('pred1', 'POST'), routeParams('pred1'))
@@ -444,7 +449,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
     ])
 
     mockGenerateContent.mockResolvedValue({ text: 'Updated context' })
-    mockPrisma.$transaction.mockResolvedValue([{ id: 'snap1', summary: 'Updated context', sources: [], createdAt: new Date() }, {}])
+    estimateWriteReturns({ id: 'snap1', summary: 'Updated context', sources: [], createdAt: new Date() })
     mockPrisma.contextSnapshot.findMany.mockResolvedValue([])
 
     const res = await POST(makeRequest('pred1', 'POST'), routeParams('pred1'))
@@ -474,7 +479,7 @@ it('returns 400 when prediction is not ACTIVE', async () => {
     ])
 
     mockGenerateContent.mockResolvedValue({ text: 'Context' })
-    mockPrisma.$transaction.mockResolvedValue([{ id: 'snap1', summary: 'Context', sources: [], createdAt: new Date() }, {}])
+    estimateWriteReturns({ id: 'snap1', summary: 'Context', sources: [], createdAt: new Date() })
     mockPrisma.contextSnapshot.findMany.mockResolvedValue([])
 
     const res = await POST(makeRequest('pred1', 'POST'), routeParams('pred1'))

@@ -24,7 +24,8 @@ vi.mock('@/lib/prisma', () => ({
     predictionTranslation: {
       deleteMany: vi.fn(),
     },
-    $transaction: vi.fn().mockResolvedValue([{ id: 'snap-1' }]),
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }))
 
@@ -43,7 +44,8 @@ function snapshotData(): Record<string, unknown> {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  vi.mocked(prisma.$transaction).mockResolvedValue([{ id: 'snap-1' }] as never)
+  vi.mocked(prisma.$transaction).mockImplementation((async (fn: (tx: typeof prisma) => unknown) => fn(prisma)) as never)
+  vi.mocked(prisma.contextSnapshot.create).mockResolvedValue({ id: 'snap-1' } as never)
   vi.mocked(prisma.contextSnapshot.findFirst).mockResolvedValue(null as never)
   vi.mocked(prisma.prediction.findUnique).mockResolvedValue({
     confidence: 50,

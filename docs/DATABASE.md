@@ -222,7 +222,9 @@ Every AI-estimate write, from any path, is one `ContextSnapshot` row written by
 **`recordEstimate`** (`src/lib/services/context.ts` — the single writer since
 v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
 What a write stores and announces is decided by the pure `decideEstimateWrite` in the same
-file; `recordEstimate` reads the state, writes and notifies.
+file; `recordEstimate` locks the forecast's row, reads the state and writes in one
+transaction, then notifies. The lock comes before the read, so a write that overlaps
+a pin sees the latch and is held (daatan#2540).
 
 | column | meaning |
 |---|---|

@@ -1,5 +1,5 @@
 import { Prisma, type ContextSnapshot } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
 import {
@@ -235,9 +235,15 @@ interface PreviousConfidence extends AwaitingDismissal {
   settled: boolean
 }
 
+/** The client, or the transaction a read must be part of. */
+type Db = Pick<TransactionClient, 'prediction' | 'contextSnapshot'>
+
+/** The time includes waiting for another write of the same forecast and storing its pool JSON. */
+const ESTIMATE_TX = { maxWait: 10_000, timeout: 30_000 }
+
 /** The prediction's published state before a write: number, latch, dismissal, alert fields. */
-async function readPreviousConfidence(predictionId: string): Promise<PreviousConfidence | null> {
-  return prisma.prediction.findUnique({
+async function readPreviousConfidence(db: Db, predictionId: string): Promise<PreviousConfidence | null> {
+  return db.prediction.findUnique({
     where: { id: predictionId },
     select: {
       confidence: true, claimText: true, slug: true, settled: true,
@@ -432,8 +438,8 @@ function abstentionClearsEstimate(reason: string | null | undefined): boolean {
 }
 
 /** The fields that decide whether, and toward what, a forecast's published number glides. */
-async function readGlideTarget(predictionId: string) {
-  const row = await prisma.prediction.findUnique({
+async function readGlideTarget(db: Db, predictionId: string) {
+  const row = await db.prediction.findUnique({
     where: { id: predictionId },
     select: {
       status: true,
@@ -529,20 +535,21 @@ function settlementClaim(input: RecordEstimateInput) {
   return { pinned, backing, latchWrite: pinned && backing.backed && input.meanEvidenceAgeDays !== undefined }
 }
 
-async function loadEstimateState(input: RecordEstimateInput): Promise<EstimateState> {
+/** `db` is the transaction that holds the forecast's row lock (`recordEstimate`). */
+async function loadEstimateState(db: Db, input: RecordEstimateInput): Promise<EstimateState> {
   const { predictionId } = input
   const carriesNumber = carriedNumber(input) !== null
   const evidenceNumber = carriesNumber && ORIGIN_POLICY[input.origin].kind === 'evidence'
-  const prev = carriesNumber ? await readPreviousConfidence(predictionId) : null
-  const last = evidenceNumber ? await getLatestEvidenceEstimate(predictionId) : null
+  const prev = carriesNumber ? await readPreviousConfidence(db, predictionId) : null
+  const last = evidenceNumber ? await readLastEvidenceNumber(db, predictionId) : null
   // Not `!pinned`: an origin that may not latch (republish) can still carry a pool that
   // asserts settlement, and that number is a pin, not an estimate to decay.
   const mayGlide = evidenceNumber && input.meanEvidenceAgeDays !== undefined && input.settled !== true
   return {
     prev,
-    lastEvidence: last?.externalProbability ?? null,
-    glideTarget: mayGlide ? await readGlideTarget(predictionId) : null,
-    heldPin: prev?.settled === true && !settlementClaim(input).latchWrite ? await getHeldPinProbability(predictionId) : null,
+    lastEvidence: last,
+    glideTarget: mayGlide ? await readGlideTarget(db, predictionId) : null,
+    heldPin: prev?.settled === true && !settlementClaim(input).latchWrite ? await getHeldPinProbability(predictionId, db) : null,
   }
 }
 
@@ -771,7 +778,11 @@ export function decideEstimateWrite(input: RecordEstimateInput, state: EstimateS
  * Persist one AI-estimate write — any origin — as a ContextSnapshot plus a
  * consistent Prediction update, in a single transaction.
  *
- * Reads the forecast's state, lets `decideEstimateWrite` decide, then writes and notifies.
+ * Locks the forecast's row, reads its state, lets `decideEstimateWrite` decide, writes, and
+ * notifies after the commit. The lock comes before the read: without it a write that read the
+ * forecast just before a pin committed published its own number over the pin and left the latch
+ * set (daatan#2540). `FOR NO KEY UPDATE` is the lock the update takes anyway; it does not block
+ * inserts that only reference the forecast (commitments, comments).
  *
  * Invariants (uniform across origins, unlike the five pre-funnel writers):
  * - the snapshot always carries `origin`, `articlesUsed`, and its probability;
@@ -783,24 +794,24 @@ export function decideEstimateWrite(input: RecordEstimateInput, state: EstimateS
  */
 export async function recordEstimate(input: RecordEstimateInput) {
   const { predictionId, origin } = input
-  const state = await loadEstimateState(input)
-  const decision = decideEstimateWrite(input, state, input.now ?? new Date())
+  const { state, decision, snapshot, updated } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM predictions WHERE id = ${predictionId} FOR NO KEY UPDATE`
+    const state = await loadEstimateState(tx, input)
+    const decision = decideEstimateWrite(input, state, input.now ?? new Date())
+    const snapshot: ContextSnapshot = await tx.contextSnapshot.create({ data: decision.snapshot })
+    const updated =
+      Object.keys(decision.prediction).length > 0
+        ? await tx.prediction.update({ where: { id: predictionId }, data: decision.prediction })
+        : null
+    if (decision.rewritesUserText) {
+      // This write overwrites the English summary — cached he/ru/eo translations
+      // are now stale; dropping them makes SSR fall back until re-translation.
+      await tx.predictionTranslation.deleteMany({ where: { predictionId, fieldName: 'detailsText' } })
+    }
+    return { state, decision, snapshot, updated }
+  }, ESTIMATE_TX)
   for (const { fields, message } of decision.notes) log.info({ predictionId, origin, ...fields }, message)
 
-  const ops: Prisma.PrismaPromise<unknown>[] = [prisma.contextSnapshot.create({ data: decision.snapshot })]
-  let predictionOpIndex = -1
-  if (Object.keys(decision.prediction).length > 0) {
-    predictionOpIndex = ops.length
-    ops.push(prisma.prediction.update({ where: { id: predictionId }, data: decision.prediction }))
-  }
-  if (decision.rewritesUserText) {
-    // This write overwrites the English summary — cached he/ru/eo translations
-    // are now stale; dropping them makes SSR fall back until re-translation.
-    ops.push(prisma.predictionTranslation.deleteMany({ where: { predictionId, fieldName: 'detailsText' } }))
-  }
-
-  const results = await prisma.$transaction(ops)
-  const snapshot = results[0] as ContextSnapshot
   // The latch and `confidence` ride the SAME update, in the same transaction as the
   // snapshot — so a settlement-asserting write that leaves `settled` false means the
   // two diverged inside one statement, which the source says cannot happen. It did:
@@ -808,7 +819,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
   // and no log line from that era survived to say how (daatan#1498). The update
   // already returns the row it wrote, so checking it costs nothing and turns the next
   // occurrence into a dated, attributable record instead of archaeology.
-  if (decision.latchWrite && (results[predictionOpIndex] as { settled?: boolean } | undefined)?.settled !== true) {
+  if (decision.latchWrite && updated?.settled !== true) {
     log.error(
       { predictionId, origin, probability: input.probability, snapshotId: snapshot.id },
       'settlement latch did not stick: asked for settled=true and the row came back false (daatan#1498)',
@@ -1230,6 +1241,26 @@ export async function getLatestOracleSnapshot(predictionId: string) {
   })
 }
 
+const lastMaterialEvidence = (predictionId: string) => ({
+  where: {
+    predictionId,
+    externalProbability: { not: null },
+    insufficientData: false,
+    materialChange: true,
+    ...NOT_CLOCK,
+  } satisfies Prisma.ContextSnapshotWhereInput,
+  orderBy: { createdAt: 'desc' as const },
+})
+
+/** `getLatestEvidenceEstimate`'s number alone: it runs under the row lock, so it must not load the pool JSON. */
+async function readLastEvidenceNumber(db: Db, predictionId: string): Promise<number | null> {
+  const snap = await db.contextSnapshot.findFirst({
+    ...lastMaterialEvidence(predictionId),
+    select: { externalProbability: true },
+  })
+  return snap?.externalProbability ?? null
+}
+
 /**
  * The most recent evidence-driven (non-clock) snapshot that carries a probability, wasn't an
  * abstention, and was MATERIAL (F17, daatan#1236). `recordEstimate` compares a new write with
@@ -1250,14 +1281,7 @@ export interface EvidenceAnchor {
 
 export async function getLatestEvidenceEstimate(predictionId: string): Promise<EvidenceAnchor | null> {
   const snap = await prisma.contextSnapshot.findFirst({
-    where: {
-      predictionId,
-      externalProbability: { not: null },
-      insufficientData: false,
-      materialChange: true,
-      ...NOT_CLOCK,
-    },
-    orderBy: { createdAt: 'desc' },
+    ...lastMaterialEvidence(predictionId),
     select: { externalProbability: true, createdAt: true, evidenceAt: true, oracleSnapshot: true },
   })
   if (snap === null) return null
@@ -1277,13 +1301,13 @@ export async function getLatestEvidenceEstimate(predictionId: string): Promise<E
  * Rows from before `publishCause` existed (2026-12-10) fall back to the newest snapshot
  * asserting settlement, which is the only record those latches have.
  */
-export async function getHeldPinProbability(predictionId: string): Promise<number | null> {
-  const snap = await prisma.contextSnapshot.findFirst({
+export async function getHeldPinProbability(predictionId: string, db: Db = prisma): Promise<number | null> {
+  const snap = await db.contextSnapshot.findFirst({
     where: { predictionId, publishCause: 'pin', publishedProbability: { not: null } },
     orderBy: { createdAt: 'desc' },
     select: { publishedProbability: true },
   })
-  return snap?.publishedProbability ?? getSettlementPinProbability(predictionId)
+  return snap?.publishedProbability ?? getSettlementPinProbability(predictionId, db)
 }
 
 /** What the newest evidence write's pool said, whatever was published from it. */
@@ -1306,8 +1330,8 @@ export async function getLatestPoolNumber(predictionId: string): Promise<number 
  * write, so it marks the last one (daatan#1498). The pin's value is only ever
  * recorded inside the snapshot that carried it.
  */
-export async function getSettlementPinProbability(predictionId: string): Promise<number | null> {
-  const snap = await prisma.contextSnapshot.findFirst({
+export async function getSettlementPinProbability(predictionId: string, db: Db = prisma): Promise<number | null> {
+  const snap = await db.contextSnapshot.findFirst({
     where: {
       predictionId,
       externalProbability: { not: null },
