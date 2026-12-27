@@ -1,3 +1,4 @@
+import type { ThinkingLevel } from '../../src/lib/llm/registry'
 import type { LlmStage } from '../../src/lib/llm/stageModels'
 
 /**
@@ -17,6 +18,7 @@ export const JUDGE_MODEL = 'gemini-2.5-flash'
 export interface Override {
   model?: string
   temperature?: number
+  thinkingLevel?: ThinkingLevel
 }
 
 /** A model a script calls, and how a caller may override it. */
@@ -40,6 +42,7 @@ export function modelFlags<R extends string>(
 ): { overrides: Record<R, Override>; args: string[] } {
   const known: string[] = (Object.values(roles) as Role[]).flatMap((r) => [
     `${r.prefix}model`,
+    `${r.prefix}thinking-level`,
     ...(r.temperature === false ? [] : [`${r.prefix}temperature`]),
   ])
   const flags = new Map<string, string>()
@@ -65,7 +68,11 @@ export function modelFlags<R extends string>(
       if (temperature !== undefined && !(temperature >= 0 && temperature <= 2)) {
         throw new Error(`--${r.prefix}temperature must be a number from 0 to 2, got ${raw}`)
       }
-      return [role, { ...(model ? { model } : {}), ...(temperature !== undefined ? { temperature } : {}) }]
+      const level = flags.get(`${r.prefix}thinking-level`)
+      if (level !== undefined && !['LOW', 'MEDIUM', 'HIGH'].includes(level)) {
+        throw new Error(`--${r.prefix}thinking-level must be LOW, MEDIUM or HIGH, got ${level}`)
+      }
+      return [role, { ...(level ? { thinkingLevel: level as ThinkingLevel } : {}), ...(model ? { model } : {}), ...(temperature !== undefined ? { temperature } : {}) }]
     }),
   ) as Record<R, Override>
   return { overrides, args }
@@ -86,12 +93,14 @@ export async function stageGeneration(stage: LlmStage, override: Override = {}) 
   const { stageModel } = await import('../../src/lib/llm/stageModels')
   const { params } = await googleEntry(stage)
   const temperature = override.temperature ?? params.temperature
+  const level = override.thinkingLevel ?? params.reasoningLevel
   return {
     model: override.model || stageModel(stage),
     config: {
       ...(temperature !== undefined ? { temperature } : {}),
       ...(params.maxTokens !== undefined ? { maxOutputTokens: params.maxTokens } : {}),
       ...(params.reasoningBudget !== undefined ? { thinkingConfig: { thinkingBudget: params.reasoningBudget } } : {}),
+      ...(level !== undefined ? { thinkingConfig: { thinkingLevel: level } } : {}),
     },
   }
 }
@@ -107,6 +116,7 @@ export async function applyStage(stage: LlmStage, override: Override = {}): Prom
   // In memory only, for this process.
   const writable: { primary?: typeof entry.primary; params: typeof entry.params } = entry
   if (override.model) writable.primary = { provider: 'google', model: override.model }
+  if (override.thinkingLevel) writable.params = { ...writable.params, reasoningLevel: override.thinkingLevel }
   if (override.temperature !== undefined) writable.params = { ...writable.params, temperature: override.temperature }
   console.log(`${stage}: ${stageModel(stage)} ${JSON.stringify(writable.params)}`)
 }

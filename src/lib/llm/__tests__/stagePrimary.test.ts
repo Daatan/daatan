@@ -160,6 +160,15 @@ describe('startup refusal', () => {
     vi.resetModules()
   })
 
+  it('refuses a reasoningLevel where nothing would send it, and a budget the model rejects (daatan#2737)', () => {
+    const helium = { provider: 'google', model: 'gemini-helium' } as const
+    const problems = (stage: LlmStage, entry: StageEntry) => stagePrimaryProblems({ [stage]: entry })
+    expect(problems('tags', { primary: openrouter, params: { reasoningLevel: 'LOW' } })).toHaveLength(1)
+    expect(problems('grounded_date', { primary: helium, params: { reasoningLevel: 'LOW' } })).toHaveLength(1)
+    expect(problems('tags', { primary: helium, params: { reasoningBudget: 512 } })).toHaveLength(1)
+    expect(problems('tags', { primary: helium, params: { reasoningLevel: 'LOW' } })).toEqual([])
+  })
+
   it('takes a swap the provider can carry', () => {
     expect(stagePrimaryProblems({ tags: { ...original.tags, primary: openrouter } })).toEqual([])
   })

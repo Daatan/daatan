@@ -25,12 +25,13 @@ export class GeminiProvider implements LLMProvider {
 
   async generateContent(request: LLMRequest): Promise<LLMResponse> {
     // thinkingConfig is accepted by the API but missing from this SDK's GenerationConfig type.
-    const generationConfig: GenerationConfig & { thinkingConfig?: { thinkingBudget: number } } = {
+    const generationConfig: GenerationConfig & { thinkingConfig?: { thinkingBudget: number } | { thinkingLevel: string } } = {
       responseMimeType: request.schema ? 'application/json' : 'text/plain',
       responseSchema: request.schema,
       temperature: request.temperature,
       ...(request.maxTokens !== undefined ? { maxOutputTokens: request.maxTokens } : {}),
       ...(request.thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget: request.thinkingBudget } } : {}),
+      ...(request.thinkingLevel !== undefined ? { thinkingConfig: { thinkingLevel: request.thinkingLevel } } : {}),
     }
     const model = this.genAI.getGenerativeModel({
       model: request.model ?? this.modelName,

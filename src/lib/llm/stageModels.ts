@@ -1,4 +1,4 @@
-import { chainModel, STAGES, type ModelParam } from './registry'
+import { chainModel, STAGES, type ModelParam, type ThinkingLevel } from './registry'
 import type { PrimaryLeg } from './types'
 
 /**
@@ -50,6 +50,7 @@ export interface StageRequest {
   primary?: PrimaryLeg
   temperature?: number
   thinkingBudget?: number
+  thinkingLevel?: ThinkingLevel
   maxTokens?: number
   googleSearch?: boolean
   googleTimeoutMs?: number
@@ -72,13 +73,14 @@ export function forStage(stage: LlmStage): StageRequest {
     own && own.provider !== 'google'
       ? { provider: own.provider, model: own.model, ...(entry.timeoutMs !== undefined ? { timeoutMs: entry.timeoutMs } : {}) }
       : undefined
-  const { temperature, reasoningBudget, maxTokens, googleSearch } = entry.params
+  const { temperature, reasoningBudget, reasoningLevel, maxTokens, googleSearch } = entry.params
   return {
     stage,
     ...(model ? { model } : {}),
     ...(primary ? { primary } : {}),
     ...(temperature !== undefined ? { temperature } : {}),
     ...(reasoningBudget !== undefined ? { thinkingBudget: reasoningBudget } : {}),
+    ...(reasoningLevel !== undefined ? { thinkingLevel: reasoningLevel } : {}),
     ...(maxTokens !== undefined ? { maxTokens } : {}),
     ...(googleSearch ? { googleSearch } : {}),
     ...(entry.timeoutMs !== undefined ? { googleTimeoutMs: entry.timeoutMs } : {}),
