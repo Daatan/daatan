@@ -17,6 +17,7 @@ import { scheduleCreationEstimate } from '@/lib/services/creation-estimate'
 import { createLogger } from '@/lib/logger'
 import { auditResolveByDatetime, auditClaimDeadlineMismatch } from '@/lib/services/deadline-normalisation'
 import { notifySearchEngines } from '@/lib/services/indexnow'
+import { retroDraftSources } from '@/lib/services/draft-preview'
 import { recordEstimate } from '@/lib/services/context'
 import { draftFigures } from '@/lib/services/retro-generator/precision'
 import { findForecastView } from '@/lib/services/forecast-view'
@@ -1265,11 +1266,11 @@ export async function listPendingApprovals({ page, limit }: { page: number; limi
     prisma.prediction.count({ where }),
   ])
 
-  // The frozen evidence is large and only the figure check reads it, so it stays on the server.
+  // The frozen evidence is large, so it stays on the server: the page gets the figures and the article list.
   const listed = predictions.map(({ retroSimulation, ...p }) => {
     if (!retroSimulation) return { ...p, retroSimulation: null }
     const { evidence, ...retro } = retroSimulation
-    return { ...p, retroSimulation: { ...retro, figures: draftFigures(p.claimText, { eventDate: retro.eventDate, evidence }) } }
+    return { ...p, retroSimulation: { ...retro, figures: draftFigures(p.claimText, { eventDate: retro.eventDate, evidence }), sources: retroDraftSources(evidence) } }
   })
   return { predictions: listed, total, pages: Math.ceil(total / limit) }
 }

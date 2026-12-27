@@ -340,6 +340,71 @@
     ]
   },
   {
+    "stage": "context_summary",
+    "file": "lib/services/draft-preview.ts",
+    "legs": [
+      {
+        "leg": "gemini",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "body": {
+          "generationConfig": {
+            "responseMimeType": "text/plain",
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 1024
+            }
+          },
+          "safetySettings": [],
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ]
+        },
+        "timers": [
+          30000
+        ]
+      },
+      {
+        "leg": "openrouter",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "body": {
+          "model": "admin/chosen-model",
+          "messages": [
+            {
+              "role": "user",
+              "content": "<prompt>"
+            }
+          ],
+          "temperature": 0
+        },
+        "timers": [
+          30000
+        ]
+      },
+      {
+        "leg": "ollama",
+        "url": "http://ollama.test:11434/api/generate",
+        "body": {
+          "model": "qwen2.5:7b",
+          "prompt": "<prompt>",
+          "stream": false,
+          "options": {
+            "temperature": 0
+          }
+        },
+        "timers": [
+          30000
+        ]
+      }
+    ]
+  },
+  {
     "stage": "express_draft",
     "file": "lib/llm/expressPrediction.ts",
     "legs": [

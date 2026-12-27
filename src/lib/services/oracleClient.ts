@@ -17,6 +17,7 @@ export type OracleCallSource =
   | 'born-true-check'
   | 'topic-draft-check'
   | 'creation-estimate'
+  | 'draft-preview'
   | 'bot-voting'
   | 'bot-sourcing'
   | 'express-guess'

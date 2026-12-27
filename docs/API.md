@@ -749,7 +749,10 @@ Analytics for Express forecast creation attempts. Returns success rate, daily br
 Replay ELO history from scratch over all resolved commitments. Used after data corrections.
 
 ### `GET /api/admin/approvals` — Admin / Resolver / Approver
-List forecasts with status `PENDING_APPROVAL`. A retro draft carries `retroSimulation.figures`: the figures in its question that no report from before the event had (`docs/RETRO_SIMULATIONS.md`, "Figure mark").
+List forecasts with status `PENDING_APPROVAL`. A retro draft carries `retroSimulation.figures`: the figures in its question that no report from before the event had (`docs/RETRO_SIMULATIONS.md`, "Figure mark"); and `retroSimulation.sources`: the articles it was made from.
+
+### `POST /api/admin/approvals/[id]/analyze` — Admin / Approver
+"Analyze context" for a pending draft: searches the news, asks the Oracul and writes a summary. Nothing is saved to the forecast. A retro draft gets the analysis stored when it was made (`asOf` is its date), with no new search. **Returns** `{ asOf, summary, probability, insufficientData, sources }`; `stance: null` marks an article the Oracul did not use. `400` when the forecast is not awaiting approval, `503` when the search finds nothing.
 
 ### `GET /api/admin/users`
 List all users.

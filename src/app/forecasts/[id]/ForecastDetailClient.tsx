@@ -322,18 +322,23 @@ export default function ForecastDetailClient({
     if (!prediction) return
     setIsApproving(true)
     try {
-      const response = await fetch(`/api/admin/forecasts/${prediction.id}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status }),
-      })
+      // Approving a bot's draft is more than a status flip: a topic draft goes public and gets its
+      // estimate, a retro one resolves, a bot stakes. The admin PATCH refuses the first two.
+      const response = status === 'ACTIVE' && prediction.author.isBot
+        ? await fetch(`/api/forecasts/${prediction.id}/approve`, { method: 'POST' })
+        : await fetch(`/api/admin/forecasts/${prediction.id}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ status }),
+          })
       if (response.ok) {
         toast.success(status === 'ACTIVE' ? t('approvedSuccess') : t('rejectedSuccess'))
         const updated = await fetch(`/api/forecasts/${id}`).then(r => r.json())
         setPrediction(updated)
         router.refresh()
       } else {
-        toast.error(t('operationFailed'))
+        const data = await response.json().catch(() => ({}))
+        toast.error(data.error || t('operationFailed'))
       }
     } catch (error) {
       log.error({ err: error }, 'Approval error')
