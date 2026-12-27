@@ -20,7 +20,7 @@ function req(query = '', headers: Record<string, string> = { 'x-cron-secret': 't
 describe('POST /api/admin/forecasts/backfill-tags', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    push.mockResolvedValue(undefined)
+    push.mockResolvedValue(true)
   })
 
   it('re-pushes tagged resolved binaries with the outcome their status implies', async () => {
