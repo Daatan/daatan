@@ -18,7 +18,7 @@ import PrivacyContentEo from '../translations/PrivacyContent.eo'
  * then paste the new hash here.
  */
 const REVIEWED_ENGLISH = {
-  terms: 'dd936c30296909f46d4b7cd7f829ffbcc934f741f1ee52c9adb1672077c976bc',
+  terms: '8075e6f01a431a28055f21f698e649075639714fbbf3daabf02a77e3090555fc',
   privacy: 'fb355bab4d1964db84bf439d72258adbbac97b9514470525e45fc64b2a267e28',
 }
 

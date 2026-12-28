@@ -89,6 +89,14 @@ The central table (`Prediction`). Field groups:
   not edited since the trigger landed (2026-11; no backfill). Evidence-pool rows read
   before it answered the old text: `textStalePoolRowWhere` in `evidence-pool.ts`, the
   `forecast-text-stale` health alert, and the remediation scope `text-edit`.
+  Nothing re-reads them automatically, by decision (daatan#2274): such edits are rare, and a
+  re-read can move a public number, so a person starts it. After an edit that changes the
+  **meaning** of an `ACTIVE` forecast, run that scope
+  ([API.md](API.md), `POST /api/admin/evidence-pool/remediate`), once the last edit is
+  10 minutes old. Until then the published number partly answers the old question.
+  An edit of the claim made with raw SQL also skips the headline regeneration the app does on
+  save: a revision stops matching by `claimHash`, and the card falls back to the
+  `predictions.headline` written for the old claim.
 - **Outcome**: `outcomeType` (BINARY | MULTIPLE_CHOICE | NUMERIC_THRESHOLD),
   `outcomePayload` JSON, `prediction_options` rows for MC/numeric,
   `resolveByDatetime` (the platform deadline).
@@ -880,7 +888,8 @@ still have and this one does not.
 news-indexer's `/articles/by-url` (Phase 2 of the matching redesign, news-indexer
 `docs/MATCHING_ARCHITECTURE.md`) — an exact match against news-indexer's own `person`/`outlet`
 tables. All nullable; `author`/`personId`/`personName` were historically backfilled
-(2026-07-15: 88% author, 24% person coverage), `outletId`/`outletName` (#1131) are
+(2026-07-15: 88% author, 24% person coverage; only a finished extraction writes them, so a
+filter by `personId` misses rows that never finished one and can't be used to count failures), `outletId`/`outletName` (#1131) are
 forward-populated only — and in practice have never been populated on pool rows
 (0% coverage as of 2026-08-17; 527 of 31,195 rows on 2026-10-11, always equal to `source`).
 The credibility-feedback push therefore sends `outletName ?? source` as the author signal's
@@ -1525,3 +1534,11 @@ anchor time).
    sibling row is settled history — only a failed row with **no** successful
    sibling blocks `migrate deploy`. Check with:
    `select migration_name, finished_at is not null as ok, rolled_back_at is not null as rb from _prisma_migrations where migration_name = '<name>' order by started_at;`
+8. **`resolutionOutcome` says whether the claim came true, not whether the AI was right.**
+   `wrong` on a forecast the AI held near 3% means the AI was right. To judge an estimate, compare
+   its number with the outcome (`correct` = 1, `wrong` = 0).
+9. **A recomputed pool number is not the number on the page.** An open-ended forecast is published
+   after the time glide, and a settled one is held at its pin. Before saying that a change moves
+   forecasts, compare against `confidence` / `aiCiLow` / `aiCiHigh`, or replay the glide
+   ("Replaying the published number" above). A move of several points in the raw pool can be 0 or 1
+   on the page.
