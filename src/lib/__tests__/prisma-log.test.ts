@@ -7,8 +7,13 @@ vi.mock('@/lib/logger', () => ({
 
 import { isExpectedClaimCollision, logPrismaErrorEvent } from '@/lib/prisma-log'
 
-// What Prisma actually emits for the deliberate claim collision (daatan#1502):
-// the driver adapter renders the first field quoted, the second not.
+// What Prisma emits for the deliberate claim collision (daatan#1502): the index name, as
+// logged on prod on 2026-12-28.
+const CLAIM_COLLISION_BY_INDEX =
+  '\nInvalid `prisma.evidencePoolArticle.create()` invocation:\n\n\n' +
+  'Unique constraint failed on the constraint: `evidence_pool_articles_current_url_key`'
+
+// The older form, by fields: the driver adapter renders the first quoted, the second not.
 const CLAIM_COLLISION_MESSAGE =
   'Invalid `prisma.evidencePoolArticle.create()` invocation:\n\n\n' +
   'Unique constraint failed on the fields: (`"predictionId"`, `url_hash`)'
@@ -26,6 +31,16 @@ beforeEach(() => {
 describe('isExpectedClaimCollision', () => {
   it('matches the (predictionId, url_hash) unique-constraint message', () => {
     expect(isExpectedClaimCollision(CLAIM_COLLISION_MESSAGE)).toBe(true)
+  })
+
+  it('matches the message that names the index', () => {
+    expect(isExpectedClaimCollision(CLAIM_COLLISION_BY_INDEX)).toBe(true)
+  })
+
+  it('does not match another index on the same table', () => {
+    expect(
+      isExpectedClaimCollision('Unique constraint failed on the constraint: `evidence_pool_articles_pkey`'),
+    ).toBe(false)
   })
 
   it('matches the bare single-line form', () => {

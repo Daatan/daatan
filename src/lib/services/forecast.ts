@@ -35,14 +35,14 @@ import {
 
 const log = createLogger('forecast')
 
-/** True when `err` is a Prisma P2002 unique-constraint violation on the `slug` column. */
+/**
+ * True when `err` is a Prisma P2002 unique-constraint violation on `predictions.slug`. The
+ * message is the one place every Prisma version names the constraint: the pg adapter no
+ * longer fills `meta.target`. `unique-violation.integration.test.ts` checks the real error.
+ */
 function isSlugUniqueConstraintError(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false
-  if (!('code' in err) || err.code !== 'P2002') return false
-  if (!('meta' in err) || typeof err.meta !== 'object' || err.meta === null) return false
-  if (!('target' in err.meta)) return false
-  const target = err.meta.target
-  return Array.isArray(target) && target.includes('slug')
+  return err instanceof Error && 'code' in err && err.code === 'P2002'
+    && /Unique constraint failed on the (?:constraint: `predictions_slug_key`|fields: \(`slug`\))/.test(err.message)
 }
 
 // Structural check (not `instanceof`): Prisma throws P2025 ("record required but
