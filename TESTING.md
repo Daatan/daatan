@@ -172,6 +172,26 @@ Already mocked globally in `src/test/setup.ts` (which also sets dummy env vars a
 - Ensure all promises are awaited
 - Check for infinite loops
 
+### Type errors in files you did not touch
+Both causes are stale generated files, and the pre-push hook stops on them:
+- **A rebase brought in a schema change.** The Prisma client is generated on install, so its types
+  still describe the old schema (`Property '…' does not exist on type 'PrismaClient'`). Run
+  `npx prisma generate`; there is nothing to commit.
+- **Errors under `.next/types`.** `tsconfig.json` includes the route types of your last local build,
+  which may name routes that no longer exist. Delete `.next` and run the check again.
+
+### Several worktrees of this repo
+Give each worktree its own `npm ci`. If `node_modules` is a symlink into another checkout,
+`npm install` and `npx prisma generate` write through it and change that checkout's packages and
+Prisma client.
+
+### Looking at a page as a signed-in user
+A server started with `PLAYWRIGHT_TEST=true` has a test sign-in; `signInAsTestUser()` in
+`tests/playwright-sign-in.ts` shows the calls. It needs a migrated database: start `postgres-test`
+from `docker-compose.test.yml` and run `npx prisma migrate deploy` against it. For clean
+screenshots, set `daatan_analytics_consent` to `denied` in localStorage, which keeps the consent
+banner away, and pick the language with the `NEXT_LOCALE` cookie.
+
 ## Pre-commit & Pre-push Checks
 
 The **pre-commit** hook runs fast checks only:
