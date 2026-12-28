@@ -6,6 +6,7 @@ import { deadlineEndsAt } from '@/lib/utils/date'
 import { findTextDateConflict, ForecastDateConflictError } from '@/lib/utils/text-date-conflict'
 import { slugify, generateUniqueSlug } from '@/lib/utils/slugify'
 import { tagConnectOrCreate } from '@/lib/services/tag'
+import { stakeProbability } from '@/lib/forecast-math'
 import { normalizeForecastTags, withIsraeliElectionsTag } from '@/lib/forecast-tags'
 import { hashUrl } from '@/lib/utils/hash'
 import { embedText, embedAndStoreForecast } from '@/lib/services/embedding'
@@ -238,7 +239,7 @@ export function enrichPredictions(
     // linear transform, so plugging the DB-computed avg into the same formula is
     // exactly equivalent without re-fetching every row.
     const communityProb = pred.outcomeType === 'BINARY' && avgCuCommitted !== null
-      ? Math.round(((avgCuCommitted + 100) / 200) * 100)
+      ? Math.round(stakeProbability(avgCuCommitted) * 100)
       : null
 
     const options = pred.options?.map((opt) => ({

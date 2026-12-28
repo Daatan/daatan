@@ -11,6 +11,7 @@ import { fetchUrlContent } from '../utils/scraper'
 import { hashUrl } from '../utils/hash'
 import { createLogger } from '@/lib/logger'
 import { STANDARD_TAGS } from '@/lib/constants'
+import { PIN_HIGH, PIN_LOW } from '@/lib/percent-bounds'
 import { checkContent } from '../services/moderation'
 import { callGeminiTranslate, localizeForecastForAuthor, type LocalizedForecast } from '../services/translation'
 import { getProviderForUrl, resolveMarketByUrl, getLatestMarketPrice, PROVIDER_LABEL } from '../services/external-markets'
@@ -1109,12 +1110,10 @@ URL: ${article.url}
  * fallback persists this value as an evidence snapshot, so it must never publish a
  * literal 0 or 100. It also must not sit above the settlement pin: one LLM reading
  * snippets is weaker evidence than a pinned settlement. These are therefore the pin's
- * own 3/97 values (`PIN_LOW`/`PIN_HIGH`, temporal-clock.ts), copied rather than
- * imported because temporal-clock pulls prisma and the temporal classifier into this
- * module.
+ * own values.
  */
-export const GUESS_PERCENT_MIN = 3
-export const GUESS_PERCENT_MAX = 97
+export const GUESS_PERCENT_MIN = PIN_LOW
+export const GUESS_PERCENT_MAX = PIN_HIGH
 
 /** Rounded and clamped to [GUESS_PERCENT_MIN, GUESS_PERCENT_MAX]. Null (abstain) and non-finite values become null. */
 export function clampGuessedProbability(p: number | null | undefined): number | null {

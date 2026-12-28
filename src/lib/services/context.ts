@@ -12,21 +12,13 @@ import {
 } from '@/lib/services/evidence-glide'
 import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows, type SnapshotPoolRow } from '@/lib/services/oracle-snapshot'
 import { MAX_ARTICLE_DOTS, type ArticleDotRow } from '@/lib/article-dots'
+import { AWAITING_AI_RESOLUTION_HIGH, AWAITING_AI_RESOLUTION_LOW } from '@/lib/percent-bounds'
 
 const log = createLogger('context-service')
 
 /** AI-estimate level (0–100) at or above which a crossing fires a Telegram alert. Chosen by
  *  hand (2026-07-02) after a forecast sat at 82 for two weeks past its outcome; not measured. */
 const HIGH_CONFIDENCE_THRESHOLD = 80
-
-/** Symmetric band outside which a forecast is added to the "Awaiting Resolution"
- *  tab (alongside deadline-passed PENDING ones) without touching `status` — an
- *  ACTIVE forecast stays ACTIVE, so staking stays open and the news-indexer keeps
- *  re-evaluating it. Level-based, not sticky: recomputed on every confidence
- *  write, so it clears the moment a later read lands back inside the band.
- *  10 and 90 were chosen by hand (2026-07-09), not measured. */
-const AWAITING_AI_RESOLUTION_LOW = 10
-const AWAITING_AI_RESOLUTION_HIGH = 90
 
 /** Settling votes a settlement pin must carry in its snapshot pool before the
  *  band or the crossing alert treats it as real (daatan#1248). Mirrors the
@@ -119,6 +111,12 @@ export function settlementBacking(oracleSnapshot: unknown): { settling: number; 
 }
 
 /**
+ * Whether a forecast joins the "Awaiting Resolution" tab (alongside deadline-passed
+ * PENDING ones) without touching `status` — an ACTIVE forecast stays ACTIVE, so staking
+ * stays open and the news-indexer keeps re-evaluating it. Level-based, not sticky:
+ * recomputed on every confidence write, so it clears the moment a later read lands back
+ * inside the band.
+ *
  * A settlement pin and an organic estimate are different epistemic classes
  * sharing the `confidence` column (daatan#1248): 97 from thirty agreeing
  * weighted sources is a level; 97 from a pin is `settlement_stance`, a policy
