@@ -512,7 +512,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 
 **Build Stage** (parallel jobs, Node.js 24):
 - `Type check` and `Lint`
-- `Unit tests` — on PRs, only tests related to changed files (`scripts/run-related-tests.sh`); on `main` pushes, the full suite sharded 4 ways (`Unit tests (full suite)`)
+- `Unit tests` — the full suite in 4 shards, on PRs and on `main` pushes
 - `Integration Tests` (`npm run test:integration`) — required (#1985)
 - `Build & Test` — the required status check: a gate that fails (never skips) if any test job failed, plus `next build` (PRs only), `npm audit --audit-level=critical` and the env-var parity check
 - On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to Artifact Registry, started in parallel with the tests (#1992); no AWS access
