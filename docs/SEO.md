@@ -520,6 +520,10 @@ forecast feed as before. The feed itself stays indexable at `/forecasts`; the ro
 indexable content is now the home-v5 page. The left menu has "Forecasts" → `/forecasts` and
 "Home" → `/home` (hidden on self-host).
 
+`watchdog.yml` sends the same cookie, by name, to check the feed at `/`, and it counts any redirect on
+the pages it checks (`/`, `/forecasts`, `/leaderboard`, `/auth/signin`) as a failure. If you rename the
+cookie or redirect one of those pages, change the workflow in the same PR.
+
 **Path (2026-11-16):** the page lived at the preview path `/home-v5` until v1.70.5; it is now
 `/home` (`/he/home`, …), and `/home-v5` (with or without a locale prefix) 301-redirects there
 (`next.config.js`). The component directory is still `src/components/home-v5/`, and so is the

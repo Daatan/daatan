@@ -43,6 +43,14 @@ branch's version to be strictly **greater** than `origin/main`'s (not merely dif
 merge commit — so two concurrent branches that both bump X → Y can't both merge. After a rebase,
 re-check: a rebase can silently drop an identical bump.
 
+**Lockfile conflict on a rebase.** Usually only the version lines clash. Take `main`'s
+`package-lock.json`, bump again with `npm version patch --no-git-tag-version`, and check the result:
+if the branch changes no dependency, `git diff --numstat origin/main -- package-lock.json` shows
+exactly 2 lines added and 2 removed. Then run `npm ci`, which fails if the two files disagree.
+
+**Several PRs at once.** `main` requires an up-to-date branch, so every merge sends the other open
+PRs back for a rebase and a new version number.
+
 Releasing is separate: `./scripts/release.sh` only creates and pushes a `v*` tag plus a GitHub
 release (it offers `package.json`'s current version as option 0); it does not bump anything.
 Pushing the tag triggers the production deploy.

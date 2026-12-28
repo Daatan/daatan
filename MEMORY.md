@@ -29,6 +29,7 @@
 
 ## Known Issues / Gotchas
 - Cache Components is on (`cacheComponents: true` in `next.config.js`, Next 16): route segment configs (`export const dynamic` / `revalidate` / `runtime`) are build errors — don't add them. A route that reads no request data needs `await connection()` (`next/server`); see CLAUDE.md "Common patterns".
+- Cache Components also keeps a page you navigated away from alive in a hidden React `<Activity>`, state included. A form that ends in a redirect shows its finished state when the user comes back. Effects run again when the page is shown, so reset there (example: `published` in `src/app/forecasts/express/ExpressForecastClient.tsx`, #2195).
 - Client pages with useSearchParams need Suspense boundary
 - Git commands need `GIT_PAGER=cat` to avoid hanging
 
