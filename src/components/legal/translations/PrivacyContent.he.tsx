@@ -42,8 +42,8 @@ export default function PrivacyContentHe() {
         <h2 className={H2}>4. ספקי שירות והעברות מידע</h2>
         <p>איננו מוכרים את המידע האישי שלכם. ספקים המעבדים מידע עבורנו:</p>
         <ul className="list-disc ms-6 mt-2 space-y-1">
-          <li><strong>Amazon Web Services:</strong> אירוח, בסיס נתונים, תשתית למשלוח דוא&quot;ל וגישה למודלי בינה מלאכותית (Bedrock).</li>
-          <li><strong>Google:</strong> התחברות (OAuth), Google Analytics ומודלי בינה מלאכותית (Vertex AI / Gemini).</li>
+          <li><strong>Amazon Web Services:</strong> תשתית למשלוח דוא&quot;ל וגישה למודלי בינה מלאכותית (Bedrock).</li>
+          <li><strong>Google:</strong> אירוח, בסיס נתונים, התחברות (OAuth), Google Analytics ומודלי בינה מלאכותית (Vertex AI / Gemini).</li>
           <li><strong>GitHub:</strong> התחברות (OAuth).</li>
           <li><strong>Resend:</strong> הודעות דוא&quot;ל תפעוליות.</li>
           <li><strong>Cloudflare:</strong> בדיקת אזור (geo.lipu.dev) שמודיעה לאתר אם להציג את באנר העוגיות. היא מקבלת את כתובת ה-IP שלכם, כמו כל בקשת רשת, ומחזירה רק אם נדרש באנר; איננו שומרים ממנה דבר.</li>

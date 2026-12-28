@@ -42,8 +42,8 @@ export default function PrivacyContentRu() {
         <h2 className={H2}>4. Поставщики услуг и передача данных</h2>
         <p>Мы не продаём ваши персональные данные. Поставщики, обрабатывающие данные для нас:</p>
         <ul className="list-disc ms-6 mt-2 space-y-1">
-          <li><strong>Amazon Web Services:</strong> хостинг, база данных, инфраструктура доставки электронной почты и доступ к моделям ИИ (Bedrock).</li>
-          <li><strong>Google:</strong> вход в систему (OAuth), Google Analytics и модели ИИ (Vertex AI / Gemini).</li>
+          <li><strong>Amazon Web Services:</strong> инфраструктура доставки электронной почты и доступ к моделям ИИ (Bedrock).</li>
+          <li><strong>Google:</strong> хостинг, база данных, вход в систему (OAuth), Google Analytics и модели ИИ (Vertex AI / Gemini).</li>
           <li><strong>GitHub:</strong> вход в систему (OAuth).</li>
           <li><strong>Resend:</strong> транзакционные письма.</li>
           <li><strong>Cloudflare:</strong> проверка региона (geo.lipu.dev), сообщающая сайту, нужно ли показывать баннер о cookie. Она получает ваш IP-адрес, как и любой веб-запрос, и возвращает только то, нужен ли баннер; мы ничего из этого не сохраняем.</li>

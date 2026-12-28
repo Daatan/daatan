@@ -42,8 +42,8 @@ export default function PrivacyContentEo() {
         <h2 className={H2}>4. Servoprovizantoj kaj transdonoj</h2>
         <p>Ni ne vendas viajn personajn datumojn. Provizantoj, kiuj traktas datumojn por ni:</p>
         <ul className="list-disc ms-6 mt-2 space-y-1">
-          <li><strong>Amazon Web Services:</strong> gastigado, datumbazo, infrastrukturo por liverado de retpoŝto kaj aliro al modeloj de artefarita intelekto (Bedrock).</li>
-          <li><strong>Google:</strong> ensaluto (OAuth), Google Analytics kaj modeloj de artefarita intelekto (Vertex AI / Gemini).</li>
+          <li><strong>Amazon Web Services:</strong> infrastrukturo por liverado de retpoŝto kaj aliro al modeloj de artefarita intelekto (Bedrock).</li>
+          <li><strong>Google:</strong> gastigado, datumbazo, ensaluto (OAuth), Google Analytics kaj modeloj de artefarita intelekto (Vertex AI / Gemini).</li>
           <li><strong>GitHub:</strong> ensaluto (OAuth).</li>
           <li><strong>Resend:</strong> transakciaj retmesaĝoj.</li>
           <li><strong>Cloudflare:</strong> kontrolo de regiono (geo.lipu.dev), kiu diras al la retejo, ĉu montri la kuketan avizon. Ĝi ricevas vian IP-adreson, same kiel ĉiu reta peto, kaj redonas nur, ĉu avizo necesas; ni konservas nenion el ĝi.</li>
