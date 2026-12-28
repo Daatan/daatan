@@ -759,6 +759,52 @@ describe('recomputeFromPool', () => {
     expect(out?.usableArticles.map((a) => a.id)).toEqual(['art-1'])
   })
 
+  // retro#1198: a pin the pool does not back gives way to the estimate it replaced.
+  describe('a settlement pin with weak backing', () => {
+    const PINNED = {
+      ...AGGREGATE, mean: 0.94, std: 0, ci_low: 0.82, ci_high: 0.98, settled: true,
+      unpinned_mean: 0.33, unpinned_std: 0.4, unpinned_ci_low: 0.18, unpinned_ci_high: 0.48,
+    }
+    const pool = (settling: number, total: number) =>
+      findMany.mockResolvedValue(
+        Array.from({ length: total }, (_, i) =>
+          poolArticle({ id: `art-${i}`, outletName: `Outlet ${i % 2}`, settled: i < settling })) as never,
+      )
+    const run = async (body: Record<string, unknown> = PINNED) => {
+      mockOraculFetch.mockResolvedValue({ ok: true, json: async () => body } as never)
+      return recomputeFromPool('pred-1', null, null)
+    }
+    beforeEach(() => predictionFindUnique.mockResolvedValue({ settled: false } as never))
+
+    it('returns the unpinned estimate and records the pin it set aside', async () => {
+      pool(2, 9)
+      expect(await run()).toMatchObject({
+        mean: 0.33, std: 0.4, ciLow: 0.18, ciHigh: 0.48, settled: false,
+        weakPin: { probability: 97, settling: 2, total: 9, outlets: 2 },
+      })
+    })
+
+    it('leaves a backed pin alone, at the same share bar the latch uses', async () => {
+      pool(2, 8)
+      const out = await run()
+      expect(out).toMatchObject({ mean: 0.94, ciLow: 0.82, ciHigh: 0.98, settled: true })
+      expect(out).not.toHaveProperty('weakPin')
+    })
+
+    it('leaves a latched forecast to its pin (daatan#2558)', async () => {
+      pool(2, 9)
+      predictionFindUnique.mockResolvedValue({ settled: true } as never)
+      expect(await run()).toMatchObject({ mean: 0.94, settled: true })
+    })
+
+    it('publishes the pin when the Oracul sends no other number', async () => {
+      pool(2, 9)
+      const nulls = { unpinned_mean: null, unpinned_std: null, unpinned_ci_low: null, unpinned_ci_high: null }
+      expect(await run({ ...PINNED, ...nulls })).toMatchObject({ mean: 0.94, settled: true })
+      expect(await run({ ...AGGREGATE, mean: 0.94, settled: true })).toMatchObject({ mean: 0.94, settled: true })
+    })
+  })
+
   it('sends each row\'s settlement anchor date and the claim window metadata', async () => {
     findMany.mockResolvedValue([
       poolArticle({ settled: true, settlementEventDate: '2026-07-14' }),

@@ -6,8 +6,9 @@ vi.mock('@/lib/services/telegram', async (importOriginal) => {
 })
 
 import { prisma } from '@/lib/prisma'
-import { clearSettledLatch, recordEstimate, type RecordEstimateInput } from '@/lib/services/context'
-import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
+import { clearSettledLatch, latestEvidenceAssertsSettlement, recordEstimate, type RecordEstimateInput } from '@/lib/services/context'
+import { notifyHighConfidence, notifySettled, notifyUnlatchedPin } from '@/lib/services/telegram'
+import { runRequote } from '@/lib/services/temporal-clock'
 
 /**
  * The estimate write path against a real Postgres (daatan#2540). `record-estimate.test.ts`
@@ -282,5 +283,36 @@ describe('recordEstimate on a real database', () => {
     }
     expect((await snapshots(id)).map((s) => s.externalProbability)).toEqual([40])
     expect((await forecast(id)).confidence).toBe(40)
+  })
+})
+
+// retro#1198: `recomputeFromPool` hands over the ordinary estimate plus the pin it set aside.
+describe('a settlement pin that was not published for weak backing', () => {
+  const weakPin = { probability: 97, settling: 2, total: 9, outlets: 2 }
+
+  it('publishes a gliding number, latches nothing, and still reaches a human', async () => {
+    const forecast = await makeForecast({
+      claimArchetype: 'DIFFUSE',
+      claimDirection: 'ARRIVAL',
+      claimDeadline: new Date('2026-12-31T23:59:59.000Z'),
+    })
+    await push(forecast.id, 67, { meanEvidenceAgeDays: 15, weakPin })
+
+    const after = await prisma.prediction.findUniqueOrThrow({ where: { id: forecast.id } })
+    expect(after.settled).toBe(false)
+    expect(after.awaitingAiResolution).toBe(false)
+    expect(after.confidence).toBeLessThan(67)
+    const snap = await prisma.contextSnapshot.findFirstOrThrow({ where: { predictionId: forecast.id } })
+    expect(snap).toMatchObject({ externalProbability: 67, publishedProbability: after.confidence, publishCause: 'evidence', oracleSettled: false })
+    expect(snap.meta).toMatchObject({ weakPin })
+
+    expect(await latestEvidenceAssertsSettlement(forecast.id)).toEqual({ assertedAt: snap.createdAt, probability: 97 })
+    await runRequote({ archetypes: [], now: NOW })
+    expect(notifyUnlatchedPin).toHaveBeenCalledWith(expect.objectContaining({ id: forecast.id }), 97, snap.createdAt)
+    expect(await prisma.prediction.findUniqueOrThrow({ where: { id: forecast.id } })).toMatchObject({ awaitingAiResolution: true })
+
+    // Ordinary evidence afterwards withdraws the claim.
+    await push(forecast.id, 60, { now: new Date('2026-12-02T00:00:00.000Z') })
+    expect(await latestEvidenceAssertsSettlement(forecast.id)).toBeNull()
   })
 })

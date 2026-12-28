@@ -644,7 +644,9 @@ async function alertUnlatchedPins(now: Date, summary: RequoteSummary): Promise<v
           some: {
             kind: { not: 'clock' },
             insufficientData: false,
-            oracleSettled: true,
+            // The second branch is a pin that was not published for weak backing
+            // (retro#1198): its row is not `oracleSettled`, and a human should still look.
+            OR: [{ oracleSettled: true }, { meta: { path: ['weakPin', 'probability'], gte: 0 } }],
           },
         },
       },

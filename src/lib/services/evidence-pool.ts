@@ -3,7 +3,8 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { hashUrl } from '@/lib/utils/hash'
 import { approvedCutoffs, isScorableReading } from '@/lib/services/outcome-cutoff'
-import { percentToStance, toClaimsDetail, type EnrichedOracleSource } from '@/lib/services/oracle-snapshot'
+import { percentToStance, stanceToPercent, toClaimsDetail, type EnrichedOracleSource } from '@/lib/services/oracle-snapshot'
+import { settlementBacking, type WeakPin } from '@/lib/services/settlement-backing'
 import type { EvidenceDispute, EvidencePoolArticle, ClaimArchetype, ClaimDirection, PredictionStatus } from '@prisma/client'
 import { getOracleConfig, oracleFetch } from '@/lib/services/oracleClient'
 import { claimArchetypeParam, claimDirectionParam, TRANSPORT_NULL_REASONS } from '@/lib/services/oracle'
@@ -1104,6 +1105,12 @@ export interface PoolAggregateApiResponse {
    *  (daatan#2525). Null when no dated row carries weight, and absent from an Oracul
    *  older than retro#1215. */
   mean_evidence_age_days?: number | null
+  /** The pooled estimate a settlement pin replaced, stance space (retro#1198). Null without a
+   *  pin or when nothing could be pooled under it, and absent from an older Oracul. */
+  unpinned_mean?: number | null
+  unpinned_std?: number | null
+  unpinned_ci_low?: number | null
+  unpinned_ci_high?: number | null
   /** True when a would-be settlement pin was suppressed and the pooled mean stands. */
   settlement_suppressed?: boolean | null
   /** Why: `settlement_conflict` (valid settled votes in both directions),
@@ -1253,6 +1260,9 @@ export interface PoolRecompute {
   /** See `PoolAggregateApiResponse.settlement_suppression_reason`. Null when no pin was
    *  suppressed, and from an Oracul that does not send the field. */
   settlementSuppressionReason: string | null
+  /** Set when the Oracul pinned but the pool does not back the pin: `mean`/`ciLow`/`ciHigh`
+   *  are then the ordinary pool estimate and `settled` is false (retro#1198). */
+  weakPin?: WeakPin
 }
 
 const ALREADY_OCCURRED_MIN_ROWS = 5
@@ -1469,12 +1479,8 @@ export async function recomputeFromPool(
     return { kind: 'unavailable' }
   }
   return {
-    mean: agg.mean,
-    std: agg.std,
-    ciLow: agg.ci_low,
-    ciHigh: agg.ci_high,
     articlesUsed: agg.articles_used,
-    settled: agg.settled,
+    ...(await publishableEstimate(predictionId, agg, usable)),
     insufficientData: agg.insufficient_data,
     reason: agg.reason,
     poolSize: pool.length,
@@ -1490,6 +1496,41 @@ export async function recomputeFromPool(
     meanEvidenceAgeDays: agg.mean_evidence_age_days ?? null,
     settlementSuppressionReason: agg.settlement_suppressed ? (agg.settlement_suppression_reason ?? null) : null,
   }
+}
+
+type PublishableEstimate = Pick<PoolRecompute, 'mean' | 'std' | 'ciLow' | 'ciHigh' | 'settled' | 'weakPin'>
+
+/**
+ * The estimate to publish from an aggregate: the Oracul's own, except that a settlement pin
+ * the pool does not back gives way to the pooled estimate it replaced (retro#1198, Mark
+ * 2026-12-28). Such a pin never latched, but it used to put 97 or 3 on the page all the same.
+ *
+ * Here rather than in each writer, so a push, an analyze run, a re-publish, the backfill and
+ * the daily requote agree, and the number then glides like any other pool number.
+ *
+ * Unchanged where it does not apply: a latched forecast is held at its pin whatever the pool
+ * says (daatan#2558), and without the `unpinned_*` fields (an older Oracul, or a pin over a
+ * pool that would abstain) there is no other number to publish.
+ */
+async function publishableEstimate(
+  predictionId: string,
+  agg: PoolAggregateApiResponse,
+  usable: PoolRecomputeArticle[],
+): Promise<PublishableEstimate> {
+  const asSent = { mean: agg.mean, std: agg.std, ciLow: agg.ci_low, ciHigh: agg.ci_high, settled: agg.settled }
+  const { unpinned_mean: mean, unpinned_std: std, unpinned_ci_low: ciLow, unpinned_ci_high: ciHigh } = agg
+  if (!agg.settled || mean == null || std == null || ciLow == null || ciHigh == null) return asSent
+
+  const { backed, ...counts } = settlementBacking({
+    sources: usable.map((a) => ({ settled: a.settled, outletName: a.outletName, sourceName: a.source })),
+  })
+  if (backed) return asSent
+  const forecast = await prisma.prediction.findUnique({ where: { id: predictionId }, select: { settled: true } })
+  if (forecast?.settled) return asSent
+
+  const weakPin: WeakPin = { probability: stanceToPercent(agg.mean), ...counts }
+  log.info({ predictionId, ...weakPin, unpinned: stanceToPercent(mean) }, 'event=weak_pin_not_published')
+  return { mean, std, ciLow, ciHigh, settled: false, weakPin }
 }
 
 function withUsedWeights(
