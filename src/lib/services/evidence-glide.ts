@@ -1,4 +1,5 @@
 import { isDeadlineDivergent } from '@/lib/utils/deadline-divergence'
+import { PIN_HIGH, PIN_LOW } from '@/lib/percent-bounds'
 import { DAY_MS } from '@/lib/time'
 
 /**
@@ -14,9 +15,8 @@ import { DAY_MS } from '@/lib/time'
  */
 export const GLIDE_ENGINE_VERSION = 'glide-v2'
 
-/** Never display a literal 0/100 — matches the settlement pin's 97/3 convention. */
-export const PIN_LOW = 3
-export const PIN_HIGH = 97
+// Re-exported for this module's existing importers.
+export { PIN_LOW, PIN_HIGH }
 
 /** Keeps the glide continuous as c -> 0: 0 and 1 are degenerate bases for a pure
  *  power-law interpolation (0^c stays 0 for all c>0, only jumping to 1 exactly

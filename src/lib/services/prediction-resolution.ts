@@ -1,5 +1,6 @@
 import { prisma } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
+import { COIN_FLIP_BRIER, scoreCommitment } from '@/lib/forecast-math'
 import { applyGlicko2Update } from '@/lib/services/expertise'
 import { calculateEloUpdates } from '@/lib/services/elo'
 import { computeMemberScores, computeMarketScore, MARKET_MEMBER, SENTINEL_MODE } from '@/lib/services/ai-panel-score'
@@ -47,12 +48,8 @@ interface ResolutionOptions {
 /**
  * Resolve a prediction: update its status and compute Brier-based ΔRS for each commitment.
  *
- * Brier ΔRS: brierScore = (p − outcome)², rsChange = round((0.25 − BS) × 100)
- * 0.25 is the Brier score of a 50/50 answer, so a stake that says nothing earns 0.
- * BINARY:          p = (confidence + 100) / 200
- * MULTIPLE_CHOICE: p = confidence / 100
- *
- * Also computes peerScore, aiScore, and ELO deltas per commitment.
+ * The Brier score, ΔRS, peerScore and aiScore come from `scoreCommitment` (forecast-math.ts).
+ * Also computes ELO deltas per commitment.
  * Void/unresolvable outcomes produce no RS/score changes.
  *
  * Returns the updated prediction record.
@@ -209,40 +206,27 @@ export async function resolvePrediction(predictionId: string, options: Resolutio
       let klDivergence: number | null = null
 
       if (!isVoidOutcome) {
-        const confidence = commitment.cuCommitted
-        let p: number
-        let outcomeNumeric: number
-
-        if (isMultipleChoice) {
-          p = confidence / 100
-          outcomeNumeric = commitment.optionId === correctOptionId ? 1 : 0
-        } else {
-          p = (confidence + 100) / 200
-          outcomeNumeric = outcome === 'correct' ? 1 : 0
-        }
-
-        brierScore = Math.pow(p - outcomeNumeric, 2)
-        rsChange = Math.round((0.25 - brierScore) * 100)
-
-        if (commitment.communityProbabilityAtCommit != null) {
-          peerScore =
-            Math.pow(commitment.communityProbabilityAtCommit - outcomeNumeric, 2) - brierScore
-        }
-        if (commitment.aiProbabilityAtCommit != null) {
-          aiScore =
-            Math.pow(commitment.aiProbabilityAtCommit - outcomeNumeric, 2) - brierScore
-        }
+        const won = isMultipleChoice ? commitment.optionId === correctOptionId : outcome === 'correct'
+        const outcomeNumeric = won ? 1 : 0
+        const score = scoreCommitment({
+          isMultipleChoice,
+          cuCommitted: commitment.cuCommitted,
+          outcome: outcomeNumeric,
+          communityProbability: commitment.communityProbabilityAtCommit,
+          aiProbability: commitment.aiProbabilityAtCommit,
+        })
+        ;({ brierScore, rsChange, peerScore, aiScore } = score)
 
         // Phase 2 of the expertise-rating plan (daatan#1138): only when the market
         // price was actually snapshotted at commit time — most existing commitments
         // predate this field or have no linked market, and stay null.
         if (commitment.polymarketPrice != null) {
-          klDivergence = binaryKLDivergence(p, commitment.polymarketPrice)
+          klDivergence = binaryKLDivergence(score.p, commitment.polymarketPrice)
         }
 
         eloInputs.push({
           userId: commitment.userId,
-          brierScore,
+          brierScore: score.brierScore,
           eloRating: commitment.user.eloRating,
         })
 
@@ -313,7 +297,7 @@ export async function resolvePrediction(predictionId: string, options: Resolutio
       })
 
       if (brierScore !== null) {
-        const isCorrect = brierScore < 0.25
+        const isCorrect = brierScore < COIN_FLIP_BRIER
         await applyGlicko2Update(tx, commitment.userId, commitment.user, brierScore, isCorrect)
       }
     }

@@ -6,6 +6,7 @@ import { triggerAiProbabilityEstimate } from '@/lib/services/ai-estimate'
 import { aiSourceFromSnapshot, type AiSource } from '@/lib/services/ai-source'
 import { createLogger } from '@/lib/logger'
 import type { ServiceResult } from '@/lib/types/service'
+import { stakeProbability } from '@/lib/forecast-math'
 import { marketDisplayProbability } from '@/lib/market-display'
 import { isForecastViewableByVisitor, publishedForecastWhere, type VisitorContext } from '@/lib/forecast-visibility'
 
@@ -165,7 +166,7 @@ const writeCommitmentInTx = async (
       : priorCommitments.reduce((sum, c) => {
           const p =
             prediction.outcomeType === 'BINARY'
-              ? (c.cuCommitted + 100) / 200
+              ? stakeProbability(c.cuCommitted)
               : c.cuCommitted / 100
           return sum + p
         }, 0) / priorCommitments.length
