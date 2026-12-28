@@ -1,7 +1,6 @@
 #!/bin/bash
 # Runs vitest against only the tests related to files changed vs a base ref.
-# Used by both .husky/pre-push (base ref: origin/main) and the CI "unit-test"
-# job on pull_request events (base ref: the PR's base commit).
+# Used by .husky/pre-push (base ref: origin/main). CI runs the full suite.
 set -e
 
 BASE_REF="${1:?usage: run-related-tests.sh <base-ref>}"

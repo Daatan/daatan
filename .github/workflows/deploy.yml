@@ -98,61 +98,21 @@ jobs:
       - name: Run linter
         run: npm run lint
 
-  # PR-only: fast related-tests loop (same logic as .husky/pre-push — see
-  # scripts/run-related-tests.sh). Kept as its own unsharded job so its
-  # check name ("Unit tests") stays stable for branch-protection's required
-  # status check — see unit-test-full below for the push-to-main path.
+  # The full suite on pull requests and on main, sharded across 4 parallel runners
+  # (40-65 s each; one serial `npm test` takes ~2m19s in CI). On a pull request it runs
+  # beside the integration tests, which take longer, so it adds no waiting. The pre-push
+  # hook still runs related tests only (scripts/run-related-tests.sh).
+  # The required check is "Build & Test" below, which fails unless every shard passed.
   unit-test:
     name: Unit tests
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    concurrency:
-      group: unit-test-${{ github.ref }}
-      cancel-in-progress: true
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v7
-        with:
-          # Needed to diff against the PR base ref for related-test selection below.
-          fetch-depth: 0
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '24'
-
-      - name: Install dependencies
-        uses: ./.github/actions/install-deps
-
-      - name: Run related tests
-        env:
-          DATABASE_URL: "postgresql://dummy:dummy@localhost:5432/dummy"
-          NEXTAUTH_SECRET: "dummy-secret-for-build-long-enough-32-chars-!!"
-          SKIP_ENV_VALIDATION: 1
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          [[ "$BASE_SHA" =~ ^[0-9a-f]{7,40}$ ]] || { echo "::error::unexpected base sha '$BASE_SHA'"; exit 1; }
-          ./scripts/run-related-tests.sh "$BASE_SHA"
-
-  # Push to main (or a tag): run the full suite as a safety net, sharded
-  # across 4 parallel runners instead of one serial `npm test` (measured
-  # ~2m19s serial in CI vs a local ~80s run — most of the gap is fixed
-  # per-process CI/Node overhead, which sharding pays once per shard
-  # concurrently rather than once total serially; ~2026-08-23 timing).
-  # Separate job (not a matrix on `unit-test` above) so PRs — where branch
-  # protection requires a status check literally named "Unit tests" — never
-  # see a matrix-suffixed check name like "Unit tests (1)".
-  unit-test-full:
-    name: Unit tests (full suite)
-    if: github.event_name != 'pull_request' && !startsWith(github.ref, 'refs/tags/v')  # see typecheck
+    if: ${{ !startsWith(github.ref, 'refs/tags/v') }}  # see typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 30
     strategy:
       matrix:
         shard: [1, 2, 3, 4]
     concurrency:
-      group: unit-test-full-${{ matrix.shard }}-${{ github.ref }}
+      group: unit-test-${{ matrix.shard }}-${{ github.ref }}
       cancel-in-progress: true
     steps:
       - name: Checkout repository
@@ -176,12 +136,10 @@ jobs:
   # Build and test (runs on all pushes and PRs)
   build:
     name: Build & Test
-    needs: [typecheck, lint, unit-test, unit-test-full, integration]
+    needs: [typecheck, lint, unit-test, integration]
     # This is the required status check, so it must FAIL — never skip — when
     # a prerequisite fails: GitHub counts a skipped required check as passing.
     # Hence `!cancelled()` plus the gate step below rather than a needs-condition.
-    # unit-test and unit-test-full are mutually exclusive by event (see their
-    # `if` above), so exactly one of them is always "skipped" — tolerated.
     # A production dispatch skips it: that run deploys an image built and tested on main, which
     # it proves by Artifact Registry's X.Y.Z tag (set only after the tests passed) matching
     # sha-<short>. Running npm install and npm audit there would let a new advisory or a registry
@@ -202,19 +160,17 @@ jobs:
           TYPECHECK: ${{ needs.typecheck.result }}
           LINT: ${{ needs.lint.result }}
           UNIT: ${{ needs.unit-test.result }}
-          UNIT_FULL: ${{ needs.unit-test-full.result }}
           INTEGRATION: ${{ needs.integration.result }}
         run: |
-          echo "typecheck=$TYPECHECK lint=$LINT unit=$UNIT unit-full=$UNIT_FULL integration=$INTEGRATION"
+          echo "typecheck=$TYPECHECK lint=$LINT unit=$UNIT integration=$INTEGRATION"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             # The test jobs are skipped on tags (see typecheck); anything else is a failure.
-            [[ "$TYPECHECK$LINT$UNIT$UNIT_FULL$INTEGRATION" == skippedskippedskippedskippedskipped ]] ||
+            [[ "$TYPECHECK$LINT$UNIT$INTEGRATION" == skippedskippedskippedskipped ]] ||
               { echo "::error::A test job did not skip on a tag run."; exit 1; }
             exit 0
           fi
-          [ "$TYPECHECK" = success ] && [ "$LINT" = success ] && [ "$INTEGRATION" = success ] &&
-            [[ "$UNIT" =~ ^(success|skipped)$ ]] && [[ "$UNIT_FULL" =~ ^(success|skipped)$ ]] &&
-            [[ "$UNIT$UNIT_FULL" == *success* ]] || { echo "::error::A required job did not succeed."; exit 1; }
+          [ "$TYPECHECK" = success ] && [ "$LINT" = success ] && [ "$UNIT" = success ] &&
+            [ "$INTEGRATION" = success ] || { echo "::error::A required job did not succeed."; exit 1; }
 
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -467,11 +423,9 @@ jobs:
       cancel-in-progress: false
     # always() + explicit needs.*.result checks, not a bare event-name if:
     # default success() gating walks the whole transitive needs chain, not
-    # just direct needs — since unit-test/unit-test-full are mutually
-    # exclusive by event (one is always "skipped"), that skip poisoned the
-    # implicit success() here even though build/build-app-image/
-    # build-migrations-image all succeeded. Without it every push-to-main
-    # deploy was skipped silently until caught 2026-08-23.
+    # just direct needs, so one skipped job anywhere up the chain silently
+    # skips the deploy even though build/build-app-image/
+    # build-migrations-image all succeeded (happened until 2026-08-23).
     if: |
       always() &&
       needs.build.result == 'success' &&

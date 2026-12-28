@@ -21,7 +21,7 @@ fi
 # 2. Targeted test execution
 # We only run tests related to changed files to keep the local loop fast.
 # We EXCLUDE integration tests as they require a real DB (handled in CI).
-# Same logic runs in CI's "unit-test" job on PRs — see scripts/run-related-tests.sh.
+# CI runs the full suite on the PR.
 echo "🧪 Running tests related to changes (excluding integration tests)..."
 
 if ! ./scripts/run-related-tests.sh origin/main; then
