@@ -46,7 +46,7 @@ export default function TermsContent() {
       <section>
         <h2 className={H2}>5. Your Content</h2>
         <p>
-          You keep ownership of the forecasts and comments you post. You grant DAATAN a worldwide, non-exclusive, royalty-free licence to host, display, score, and distribute them as part of the platform. Because DAATAN is a permanent track-record product, your resolved forecasts may remain visible and continue to feed other users&apos; scores; you can delete your account or detach your resolved history at any time from Settings (see the Privacy Policy). Comments are moderated automatically, and we may remove content that breaks these Terms. To report content, write to {getContactEmail()}.
+          You keep ownership of the forecasts and comments you post. You grant DAATAN a worldwide, non-exclusive, royalty-free licence to host, display, score, and distribute them as part of the platform. Because DAATAN is a permanent track-record product, your resolved forecasts may remain visible and continue to feed other users&apos; scores; you can delete your account or detach your resolved history at any time from Settings (see the Privacy Policy). Comments are moderated automatically, and we may remove content that breaks these Terms. To report content, use the Report button (shown when you are signed in) or write to {getContactEmail()}.
         </p>
       </section>
 
