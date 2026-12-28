@@ -840,6 +840,30 @@ describe('recomputeFromPool', () => {
     ])
   })
 
+  it("sends the source's name and reports the weights the Oracul used (retro#1312)", async () => {
+    const rows = [
+      poolArticle({ source: 'ynet.co.il', credibilityWeight: 1 }),
+      poolArticle({ id: 'art-2', source: 'constructor', credibilityWeight: 0.9 }),
+      poolArticle({ id: 'art-3', source: null, credibilityWeight: 0.8 }),
+    ]
+    findMany.mockResolvedValue(rows as never)
+    mockOraculFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...AGGREGATE, credibility_weights: { 'ynet.co.il': 1.058 } }),
+    } as never)
+
+    const out = await recomputeOk('pred-1', null, null)
+
+    const body = JSON.parse((mockOraculFetch.mock.calls[0][2] as { body: string }).body)
+    // The stored weight still goes out: it is the fallback when the source has no current one.
+    expect(body.sources).toMatchObject([
+      { source: 'ynet.co.il', credibility_weight: 1 },
+      { source: 'constructor', credibility_weight: 0.9 },
+      { source: null, credibility_weight: 0.8 },
+    ])
+    expect(out?.usableArticles.map((a) => a.credibilityWeight)).toEqual([1.058, 0.9, 0.8])
+  })
+
   it('sends added_at (ingest time) alongside published_date, not instead of it', async () => {
     // daatan#1362. retro computes `days_since_last_complete` from max(added_at) — a
     // freshness-of-COVERAGE signal ("is new evidence still arriving for this claim?").
