@@ -342,7 +342,7 @@ Claim: "{{claimText}}"
 Recent news articles:
 {{articlesText}}
 
-Report only what the articles say has happened or has been said, if it matters for the claim. The reader sees only your text, so write about the events themselves, never about the articles or an earlier text. Do not give an opinion, and do not say whether the claim has come true or will. Current year: {{currentYear}}.
+Report only what the articles say has happened or has been said, if it matters for the claim. The reader sees only your text, so write about the events themselves, never about the articles or an earlier text. Do not give an opinion, and do not say whether the claim has come true or will. Today is {{currentDate}}.
 If the articles contain no facts about the claim, answer only NO_RELEVANT_FACTS.`,
 
     'topic-extraction': `Extract the main topic of this article in 5-10 words suitable as a web search query. Return ONLY the search query, nothing else.
