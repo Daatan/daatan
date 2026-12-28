@@ -237,6 +237,8 @@ Displays `PENDING_APPROVAL` forecasts with:
 - Quick approve/reject buttons
 - "Analyze context": a trial Oracul estimate, a summary and the articles behind them, not saved to the forecast (`src/lib/services/draft-preview.ts`). A retro draft shows the articles it was made from instead
 
+The tab shows 20 drafts a page, newest first, with Previous and Next. "Select all", "Approve all" and the bulk buttons act only on the drafts on the page being shown; changing page clears the selection. After a decision the page is loaded again, so older drafts move up into it, unselected.
+
 **Workflow:**
 1. Admin/approver opens Pending Approvals tab
 2. Review bot-generated forecast claim

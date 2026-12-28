@@ -26,3 +26,19 @@ describe('listPendingApprovals', () => {
     expect(predictions[1].retroSimulation).toBeNull()
   })
 })
+
+describe('listPendingApprovals paging', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('breaks createdAt ties by id, so no draft is skipped or repeated between pages', async () => {
+    vi.mocked(prisma.prediction.count).mockResolvedValue(64)
+    vi.mocked(prisma.prediction.findMany).mockResolvedValue([])
+
+    const { total, pages } = await listPendingApprovals({ page: 3, limit: 20 })
+
+    expect({ total, pages }).toEqual({ total: 64, pages: 4 })
+    expect(prisma.prediction.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 40, take: 20, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }))
+  })
+})
