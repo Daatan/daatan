@@ -47,7 +47,7 @@ export default function TermsContentEo() {
       <section>
         <h2 className={H2}>5. Via enhavo</h2>
         <p>
-          Vi konservas la proprieton de la prognozoj kaj komentoj, kiujn vi afiŝas. Vi donas al DAATAN tutmondan, neekskluzivan, senpagan licencon por gastigi, montri, poentumi kaj distribui ilin kiel parton de la platformo. Ĉar DAATAN estas produkto kun konstanta historio de rezultoj, viaj solvitaj prognozoj povas resti videblaj kaj daŭre influi la poentarojn de aliaj uzantoj; vi povas iam ajn forigi vian konton aŭ malligi vian solvitan historion en la Agordoj (vidu la Privatecan Politikon). Komentoj estas aŭtomate moderigataj, kaj ni povas forigi enhavon, kiu rompas ĉi tiujn Kondiĉojn. Por raporti enhavon, skribu al {getContactEmail()}.
+          Vi konservas la proprieton de la prognozoj kaj komentoj, kiujn vi afiŝas. Vi donas al DAATAN tutmondan, neekskluzivan, senpagan licencon por gastigi, montri, poentumi kaj distribui ilin kiel parton de la platformo. Ĉar DAATAN estas produkto kun konstanta historio de rezultoj, viaj solvitaj prognozoj povas resti videblaj kaj daŭre influi la poentarojn de aliaj uzantoj; vi povas iam ajn forigi vian konton aŭ malligi vian solvitan historion en la Agordoj (vidu la Privatecan Politikon). Komentoj estas aŭtomate moderigataj, kaj ni povas forigi enhavon, kiu rompas ĉi tiujn Kondiĉojn. Por raporti enhavon, uzu la butonon «Raporti» (videblan, kiam vi estas ensalutinta) aŭ skribu al {getContactEmail()}.
         </p>
       </section>
 
