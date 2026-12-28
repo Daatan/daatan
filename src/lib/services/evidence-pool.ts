@@ -10,6 +10,7 @@ import { claimArchetypeParam, claimDirectionParam, TRANSPORT_NULL_REASONS } from
 import { leftoverReason } from '@/lib/services/oracle-outcomes'
 import { parseIngestResolutionResponse, parsePoolAggregateResponse, parseRetractResponse } from '@/lib/services/upstream-schemas'
 import { createLogger } from '@/lib/logger'
+import { withBaseRate } from './base-rate'
 import { withQuestionQuantity } from './question-quantity'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
 import { DAY_MS } from '@/lib/time'
@@ -1354,6 +1355,7 @@ export async function recomputeFromPool(
   auditAlreadyOccurredAtCreation(predictionId, usable, claimCreatedAt)
 
   const resolutionRules = shadowContext ? await resolutionRulesForShadow(predictionId) : null
+  const baseRate = await withBaseRate(claimArchetype)
 
   let res: Response
   try {
@@ -1428,6 +1430,8 @@ export async function recomputeFromPool(
         // `question`. Log-only on retro's side (confusion-flag rule 2); omitted when
         // there is no question or no parse.
         ...withQuestionQuantity(claimText && claimText.trim().length >= 5 ? claimText.trim() : null, claimArchetype, predictionId),
+        // Accepted and not used by retro (daatan#1644 item 2.6).
+        ...baseRate,
         // Read only by retro's digest shadow (retro#1201), which logs a model's reading
         // of the pool beside the pooled mean: the id joins its ledger to this forecast,
         // the rules complete the prompt it was backtested with. Neither reaches the

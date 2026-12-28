@@ -1107,7 +1107,9 @@ their pool row.
 ## Matrix views — `source_question_cell`, `archetype_tag_base_rates`
 
 Plain read-only views (daatan#1644 items 2.1 and 2.6, migration `20261226120000_matrix_views`).
-Nothing in the app reads them and they are not in `schema.prisma`: query them with SQL. A
+They are not in `schema.prisma`: query them with SQL. The app reads one of them in one place:
+`withBaseRate()` (`src/lib/services/base-rate.ts`) sends the all-tags rate of a question's
+archetype to the Oracul as `base_rate`, which accepts it and does not use it. A
 migration that drops or retypes a column they name must drop and re-create the view.
 
 `source_question_cell` has one row per claim of one extraction. A pool row with no
