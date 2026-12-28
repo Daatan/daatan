@@ -19,7 +19,7 @@ import PrivacyContentEo from '../translations/PrivacyContent.eo'
  */
 const REVIEWED_ENGLISH = {
   terms: 'dd936c30296909f46d4b7cd7f829ffbcc934f741f1ee52c9adb1672077c976bc',
-  privacy: 'b3f3bf06d1508fcd61c3685516e5c958f7b2d242ef3967f7683c73fd09dc025b',
+  privacy: 'fb355bab4d1964db84bf439d72258adbbac97b9514470525e45fc64b2a267e28',
 }
 
 const DOCUMENTS = {
