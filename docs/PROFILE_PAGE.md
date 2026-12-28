@@ -82,6 +82,12 @@ Returns counts for all three tabs plus the items for the active tab (20 per page
 
 When the user's `isPublic` is false, `/profile/[id]` and its OG image are a `404` for everyone except that user, who is redirected to `/profile` as usual. They are also left out of the leaderboard and the sitemap.
 
+## Avatars
+
+- **Reading:** `user.image` from the Prisma client is already the avatar to show: the uploaded `avatarUrl`, else the sign-in provider's picture (a result extension in `src/lib/prisma.ts`, #2556). It is computed from both columns, so don't add your own fallback. Inside `$transaction`, type the client as `TransactionClient` from that file: `Prisma.TransactionClient` does not know about the extension.
+- **On a page:** render it through `UserImage`, not `next/image` directly. `/_next/image` answers 400 to an absolute URL on our own site (#2362).
+- **In an OG image:** pass it through `ogAvatarSrc()` (`src/lib/og-avatar.ts`). `next/og` draws a WebP as an empty space, without an error, and uploads are WebP. The same goes for any other WebP you add to an OG image.
+
 ## Scores Grid
 
 See `docs/SCORING_SYSTEMS.md` for full descriptions of each metric. ELO is the headline rating and lives in the profile header card; with `?tag=` it reads the materialized `UserTagRating` row (seeded lazily via `ensureTagRatingsSeeded`, the same path the leaderboard uses — no replay on the request path after the first visit to a tag).

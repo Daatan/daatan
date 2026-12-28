@@ -213,6 +213,8 @@ ls -la ~/app/.env
 
 The canonical flow is: add a new version of the whole `.env` text to the Google Secret Manager bundle → redeploy → `fetch-secrets.sh` rewrites the on-disk `.env` from the latest version, byte for byte. Do **not** edit `~/app/.env` on the instance as the primary source: it will be overwritten on the next deploy.
 
+Don't pass that file to `docker run --env-file`: Docker keeps the quotes as part of the value, so a quoted `DATABASE_URL` stops being a valid URL. The deploy script sources the file in bash and passes each value with `-e`.
+
 ```bash
 # Production shown; staging is daatan-env-staging. Keep the copy off disk and out of argv.
 umask 077

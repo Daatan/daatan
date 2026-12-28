@@ -261,6 +261,10 @@ So staging/next **never** post to the clean channel, and an un-provisioned `TELE
 
 ---
 
+### A phone shows only "Message"
+
+If a push preview says just "Message" instead of the text, the cause is Telegram's app, not our code (checked 2026-08-08: every payload we send has its text). Turning Message Preview off and on in the app's notification settings usually fixes it.
+
 ## Configuration
 
 | Secret | Description |
