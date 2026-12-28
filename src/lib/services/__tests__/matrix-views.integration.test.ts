@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { prisma } from '@/lib/prisma'
+import { withBaseRate } from '../base-rate'
 
 /** The two views of daatan#1644 (2.1, 2.6), read through the documented queries themselves. */
 
@@ -153,6 +154,10 @@ describe('archetype_tag_base_rates', () => {
       { tag_slug: 'base-tag', resolved_yes: 1, resolved_total: 2, base_rate: 0.5 },
     ])
     await expect(query('base-rates', 'THRESHOLD')).resolves.toEqual([])
+
+    // What the Oracul requests carry: the all-tags row.
+    await expect(withBaseRate('DIFFUSE')).resolves.toEqual({ base_rate: 1 / 3 })
+    await expect(withBaseRate('THRESHOLD')).resolves.toEqual({})
   })
 })
 

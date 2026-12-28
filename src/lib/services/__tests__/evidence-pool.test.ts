@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('@/lib/prisma', () => {
   const prisma = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     evidencePoolArticle: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -789,6 +790,19 @@ describe('recomputeFromPool', () => {
     expect(bodies[0].question_quantity).toEqual({ comparator: '>=', value: 130, unit: 'USD per barrel' })
     expect('question_quantity' in bodies[1]).toBe(false)
     expect('question_quantity' in bodies[2]).toBe(false)
+  })
+
+  it('sends base_rate for a classified claim and omits it otherwise (daatan#1644)', async () => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => AGGREGATE } as never)
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ base_rate: 0.6 }])
+
+    await recomputeFromPool('pred-1', null, null, null, 'THRESHOLD' as never)
+    await recomputeFromPool('pred-1', null, null)
+
+    const bodies = mockOraculFetch.mock.calls.map((c) => JSON.parse((c[2] as { body: string }).body))
+    expect(bodies[0].base_rate).toBe(0.6)
+    expect('base_rate' in bodies[1]).toBe(false)
   })
 
   it('omits claim_created_at/claim_archetype entirely when unclassified — retro must fail open', async () => {
