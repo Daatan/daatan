@@ -1261,7 +1261,8 @@ export async function listPendingApprovals({ page, limit }: { page: number; limi
       },
       skip: (page - 1) * limit,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      // Drafts saved in the same batch can share createdAt; without the id a page boundary could skip one.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
     prisma.prediction.count({ where }),
   ])
