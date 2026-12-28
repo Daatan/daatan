@@ -1,11 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-
-const mockError = vi.hoisted(() => vi.fn())
-vi.mock('@/lib/logger', () => ({
-  createLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: mockError }),
-}))
-
+import { describe, it, expect, vi } from 'vitest'
 import { prisma } from '@/lib/prisma'
+import { isExpectedClaimCollision } from '@/lib/prisma-log'
 import { createForecast } from '@/lib/services/forecast'
 
 /**
@@ -20,10 +15,17 @@ const makeUser = () => {
   return prisma.user.create({ data: { email: `uv${seq}@example.com`, name: `U${seq}`, rs: 100 } })
 }
 
-beforeEach(() => mockError.mockClear())
+const rejection = async (write: Promise<unknown>): Promise<{ code?: string; message: string }> => {
+  try {
+    await write
+  } catch (err) {
+    return err as { code?: string; message: string }
+  }
+  throw new Error('the write was accepted')
+}
 
 describe('unique violations against a real Postgres', () => {
-  it('does not log the claim collision on the evidence pool, and does log another one', async () => {
+  it('the log filter knows the claim collision on the evidence pool from any other', async () => {
     const user = await makeUser()
     const prediction = await prisma.prediction.create({
       data: {
@@ -33,11 +35,13 @@ describe('unique violations against a real Postgres', () => {
     })
     const row = { predictionId: prediction.id, url: 'https://example.com/a', urlHash: 'hash-a', title: 'A', status: 'PENDING' as const, origin: 'initial' }
     await prisma.evidencePoolArticle.create({ data: row })
-    await expect(prisma.evidencePoolArticle.create({ data: row })).rejects.toMatchObject({ code: 'P2002' })
-    expect(mockError).not.toHaveBeenCalled()
+    const collision = await rejection(prisma.evidencePoolArticle.create({ data: row }))
+    expect(collision.code).toBe('P2002')
+    expect(isExpectedClaimCollision(collision.message)).toBe(true)
 
-    await expect(prisma.user.create({ data: { email: user.email, name: 'Dup' } })).rejects.toMatchObject({ code: 'P2002' })
-    expect(mockError).toHaveBeenCalledTimes(1)
+    const other = await rejection(prisma.user.create({ data: { email: user.email, name: 'Dup' } }))
+    expect(other.code).toBe('P2002')
+    expect(isExpectedClaimCollision(other.message)).toBe(false)
   })
 
   it('gives a second slug when the first is taken between the check and the write', async () => {
