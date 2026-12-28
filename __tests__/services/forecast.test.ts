@@ -40,9 +40,8 @@ describe('createForecast — slug collision retry exhaustion', () => {
 
     vi.mocked(prisma.prediction.findMany).mockResolvedValue([])
 
-    const slugError = Object.assign(new Error('Unique constraint'), {
+    const slugError = Object.assign(new Error('Unique constraint failed on the constraint: `predictions_slug_key`'), {
       code: 'P2002',
-      meta: { target: ['slug'] },
     })
     vi.mocked(prisma.prediction.create).mockRejectedValue(slugError)
 
@@ -59,9 +58,8 @@ describe('createForecast — slug collision retry exhaustion', () => {
 
     vi.mocked(prisma.prediction.findMany).mockResolvedValue([])
 
-    const slugError = Object.assign(new Error('Unique constraint'), {
+    const slugError = Object.assign(new Error('Unique constraint failed on the constraint: `predictions_slug_key`'), {
       code: 'P2002',
-      meta: { target: ['slug'] },
     })
     vi.mocked(prisma.prediction.create)
       .mockRejectedValueOnce(slugError)
