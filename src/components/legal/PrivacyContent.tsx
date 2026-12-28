@@ -41,8 +41,8 @@ export default function PrivacyContent() {
         <h2 className={H2}>4. Service Providers and Transfers</h2>
         <p>We do not sell your personal data. Providers that process data for us:</p>
         <ul className="list-disc ml-6 mt-2 space-y-1">
-          <li><strong>Amazon Web Services:</strong> hosting, database, email delivery infrastructure and AI model access (Bedrock).</li>
-          <li><strong>Google:</strong> sign-in (OAuth), Google Analytics and AI models (Vertex AI / Gemini).</li>
+          <li><strong>Amazon Web Services:</strong> email delivery infrastructure and AI model access (Bedrock).</li>
+          <li><strong>Google:</strong> hosting, database, sign-in (OAuth), Google Analytics and AI models (Vertex AI / Gemini).</li>
           <li><strong>GitHub:</strong> sign-in (OAuth).</li>
           <li><strong>Resend:</strong> transactional emails.</li>
           <li><strong>Cloudflare:</strong> a region check (geo.lipu.dev) that tells the site whether to show the cookie banner. It receives your IP address, as any web request does, and returns only whether a banner is needed; we store nothing from it.</li>
