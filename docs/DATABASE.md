@@ -118,8 +118,11 @@ The central table (`Prediction`). Field groups:
   distinct settling outlets (daatan#2121: on a long-running forecast the pool
   is mostly pre-event articles, so the share alone became unreachable). The
   same bar gates the latch and the alert (`settlementBacking` in
-  `context.ts`); an unbacked pin sets the flag false and skips the
-  high-confidence Telegram alert. A **latched** forecast (`settled`) stays
+  `settlement-backing.ts`). An unbacked pin is not published at all (retro#1198):
+  `recomputeFromPool` takes the pooled estimate the pin replaced, which glides like
+  any other, and the pin stays on the snapshot as `meta.weakPin`. An Oracul that
+  does not send that estimate still gets the pin published, with the flag false and
+  no high-confidence Telegram alert. A **latched** forecast (`settled`) stays
   flagged on every write whatever its number, until it is resolved, the latch
   is cleared, or a human dismisses it — before this, the next unpinned write
   re-derived the flag from the bare level and the latch dropped out of the

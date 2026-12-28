@@ -3,7 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 vi.mock('@/lib/prisma', () => ({ prisma: {} }))
 vi.mock('@/lib/services/telegram', () => ({ notifyHighConfidence: vi.fn(), notifySettled: vi.fn() }))
 
-import { settledAlertFacts, settlementBacking } from '@/lib/services/context'
+import { settledAlertFacts } from '@/lib/services/context'
+import { settlementBacking } from '@/lib/services/settlement-backing'
 import { snapshotPoolRows } from '@/lib/services/oracle-snapshot'
 
 /**

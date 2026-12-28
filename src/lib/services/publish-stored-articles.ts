@@ -156,6 +156,7 @@ export async function publishStoredArticles(
             nEff: estimate.nEff,
             ageAdjustedMass: estimate.ageAdjustedMass,
             meanEvidenceAgeDays: estimate.meanEvidenceAgeDays,
+            weakPin: estimate.weakPin,
           }),
     })
     log.info(
