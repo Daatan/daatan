@@ -35,10 +35,16 @@ describe('sitemap static routes (daatan#2057)', () => {
     expect(list.filter((u) => u.includes('home-v5'))).toEqual([])
   })
 
-  it('lists legal pages in English only while /he and /ru render the English text', async () => {
+  it('lists Terms and Privacy per locale, and the untranslated disclaimer in English only', async () => {
     const list = await urls()
-    expect(list).toEqual(expect.arrayContaining(['https://daatan.com/privacy', 'https://daatan.com/terms', 'https://daatan.com/disclaimer']))
-    expect(list.filter((u) => /\/(he|ru)\/(privacy|terms|disclaimer)$/.test(u))).toEqual([])
+    expect(list).toEqual(expect.arrayContaining([
+      'https://daatan.com/privacy',
+      'https://daatan.com/terms',
+      'https://daatan.com/he/privacy',
+      'https://daatan.com/ru/terms',
+      'https://daatan.com/disclaimer',
+    ]))
+    expect(list.filter((u) => /\/(he|ru)\/disclaimer$|\/eo\//.test(u))).toEqual([])
   })
 
   it('lists the "Who foresaw X?" hub but none of its noindex event pages (daatan#2217)', async () => {

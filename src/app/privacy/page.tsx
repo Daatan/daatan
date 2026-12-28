@@ -8,8 +8,6 @@ export const metadata: Metadata = {
   description: "DAATAN's Privacy Policy: what data we collect, how we use and protect it, your rights, and how cookies and authentication work on the forecasting platform.",
   alternates: {
     canonical: '/privacy',
-    // he/ru render this same English text (see [locale]/privacy/page.tsx) —
-    // matches the hreflang shape sitemap.ts already emits for this route.
     languages: { 'x-default': '/privacy', en: '/privacy', he: '/he/privacy', ru: '/ru/privacy' },
   },
 }

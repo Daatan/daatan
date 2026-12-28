@@ -162,9 +162,9 @@ It returns an empty sitemap unless `APP_ENV=production`, so staging is never sub
   the case studies. The `/he|ru|eo` copies live under `src/app/[locale]/retroanalysis` and build their
   metadata with the URL locale (`retroMetadata` in `src/app/retroanalysis/metadata.ts`)
 - `/he` and `/ru` versions of the localized static routes (`localeStaticRoutes`; `eo` is
-  deliberately left out of the sitemap, and the `/eo` locale layout is `noindex`). Not the legal
-  pages: `/he|ru/{privacy,terms,disclaimer}` render English and canonical to the EN page until
-  they're translated (#1934), so they get no locale entry or hreflang (daatan#2057).
+  deliberately left out of the sitemap, and the `/eo` locale layout is `noindex`). Terms and
+  Privacy are translated (#1934) and listed per locale; `/he|ru/disclaimer` still renders English
+  and canonicals to the EN page, so it gets no locale entry or hreflang (daatan#2057).
 - Public forecasts (`/forecasts/[slug]`) with status `ACTIVE`, `PENDING`, `RESOLVED_CORRECT` or
   `RESOLVED_WRONG` that pass the quality bar below — hourly while open, monthly once resolved
   (`lastModified` = `resolvedAt` for resolved forecasts). `/he/…` and `/ru/…` variants are
