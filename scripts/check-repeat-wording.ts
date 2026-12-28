@@ -30,6 +30,10 @@ const NOW = new Date('2026-11-02T12:00:00Z')
 
 const BEFORE_ONLY = `Reuters, 2026-02-28: The U.S. and Israel launched aerial attacks in Iran.
 Jerusalem Post, 2026-10-21: Since the April 7 ceasefire, no strikes have been reported; the IDF remains on war footing.`
+// "No strike in the period" needs news for the whole period: BEFORE_ONLY ends six days before the
+// deadline, and a careful model rightly answers 'unresolvable' to that.
+const QUIET_THROUGH_DEADLINE = `${BEFORE_ONLY}
+Reuters, 2026-10-29: The ceasefire that took effect on April 7 has held for more than six months, with no Israeli strikes on Iran since.`
 const AFTER_TOO = `Reuters, 2026-02-28: The U.S. and Israel launched aerial attacks in Iran.
 Reuters, 2026-09-20: Israeli aircraft struck targets inside Iran overnight, the first strikes since the April 7 ceasefire.`
 
@@ -130,7 +134,7 @@ const RESEARCH_CASES: ResearchCase[] = [
         name: '#2589: "will not" claim, rules with a start date, only an earlier occurrence',
         claim: `Israel will not strike Iran by October 27, 2026.`,
         rules: `Resolves YES if no Israeli military strike on Iranian territory is carried out on or after 2026-08-17 and by October 27, 2026, as reported by AP, Reuters or BBC. Resolves NO if such a strike occurs in that period. Earlier strikes do not count.`,
-        context: BEFORE_ONLY,
+        context: QUIET_THROUGH_DEADLINE,
         correct: true,
     },
 ]

@@ -43,7 +43,7 @@ function ledgerReturns(...reports: Array<{ total_settled_pins: number; contradic
 describe('POST /api/admin/forecasts/backfill-settlement-pins', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    push.mockResolvedValue(undefined)
+    push.mockResolvedValue(true)
   })
 
   it('re-pushes every resolved binary carrying a pin, with the outcome its status implies', async () => {

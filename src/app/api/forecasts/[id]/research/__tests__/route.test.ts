@@ -386,7 +386,7 @@ describe('POST /api/forecasts/[id]/research', () => {
     const queryGenCall = generateContentMock.mock.calls.find(c => isQueryGenPrompt(c[0].prompt))
     const verdictCall = generateContentMock.mock.calls.find(c => !isQueryGenPrompt(c[0].prompt))
     expect(queryGenCall![0].model).toBe('gemini-3.8-flash')
-    expect(verdictCall![0].model).toBe('gemini-3.8-flash')
+    expect(verdictCall![0].model).toBe('gemini-helium')
   })
 
   it('returns 200 with LLM result when all three initial searches fail', async () => {

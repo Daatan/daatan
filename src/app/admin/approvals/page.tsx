@@ -5,6 +5,8 @@ import { toast } from 'react-hot-toast'
 import Link from 'next/link'
 import Image from 'next/image'
 import { UserLink } from '@/components/UserLink'
+import type { DraftSource } from '@/lib/services/draft-preview'
+import { DraftAnalysisAdmin } from '@/app/forecasts/[id]/_forecast/DraftAnalysisAdmin'
 
 type PendingForecast = {
     id: string
@@ -37,6 +39,8 @@ type PendingForecast = {
         articlesUsed: number | null
         /** Figures in the question that the outcome may have revealed. */
         figures: string[]
+        /** The articles the draft was made from. */
+        sources: DraftSource[]
     } | null
 }
 
@@ -416,6 +420,8 @@ export default function ApprovalsPage() {
                                             )}
                                         </div>
                                     )}
+
+                                    {!resolved && <DraftAnalysisAdmin id={p.id} retroSources={p.retroSimulation?.sources} />}
                                 </div>
 
                                 {/* Per-item actions — hidden once resolved */}

@@ -1,6 +1,7 @@
 'use client'
 import { AlertCircle } from 'lucide-react'
 import { useTranslations } from 'next-intl'
+import { DraftAnalysisAdmin } from './DraftAnalysisAdmin'
 import type { Prediction } from './types'
 
 interface Props {
@@ -34,6 +35,7 @@ export function BotApprovalSection({ prediction, isApproving, onApprove }: Props
           {t('reject')}
         </button>
       </div>
+      <DraftAnalysisAdmin id={prediction.id} />
       {(prediction.sentiment || prediction.confidence != null || prediction.consensusLine) && (
         <div className="mt-3 p-3 bg-cobalt/10 border border-indigo-100 rounded-lg space-y-1.5 text-sm">
           {prediction.sentiment && (

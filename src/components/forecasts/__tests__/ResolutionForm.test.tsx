@@ -16,6 +16,9 @@ const render = (ui: ReactElement) =>
 
 const mockFetch = vi.fn()
 
+/** Answer the required "when did the outcome become known" with the shortest choice. */
+const answerTime = () => fireEvent.click(screen.getByLabelText(/cannot be established/))
+
 describe('ResolutionForm', () => {
   beforeEach(() => {
     vi.resetAllMocks()
@@ -40,6 +43,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={vi.fn()} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
     fireEvent.click(submitButton)
 
@@ -52,6 +56,7 @@ describe('ResolutionForm', () => {
           outcome: 'correct',
           evidenceLinks: undefined,
           resolutionNote: undefined,
+          outcomeTime: { kind: 'unknown' },
         }),
       })
     })
@@ -67,6 +72,7 @@ describe('ResolutionForm', () => {
     expect(mockFetch).not.toHaveBeenCalled()
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     expect(submitButton).not.toBeDisabled()
   })
 
@@ -77,6 +83,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
     fireEvent.click(submitButton)
 
@@ -91,6 +98,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Wrong'))
+    answerTime()
     const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
     fireEvent.click(submitButton)
 
@@ -110,6 +118,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
     fireEvent.click(submitButton)
 
@@ -122,6 +131,7 @@ describe('ResolutionForm', () => {
   const resolveAsCorrect = (onResolved?: () => void) => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} recheckDelaysMs={[0]} />)
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
   }
 
@@ -183,6 +193,7 @@ describe('ResolutionForm', () => {
 
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} onResolved={onResolved} />)
     fireEvent.click(screen.getByText('Wrong'))
+    answerTime()
     fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
 
     expect(await screen.findByText('Already resolved as: Correct')).toBeInTheDocument()
@@ -196,6 +207,7 @@ describe('ResolutionForm', () => {
 
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
 
     expect(await screen.findByText('Deadline has not passed')).toBeInTheDocument()
@@ -235,6 +247,7 @@ describe('ResolutionForm', () => {
 
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     fireEvent(document, new Event('visibilitychange'))
 
     await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(1))
@@ -248,6 +261,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
 
     await waitFor(() => {
@@ -263,6 +277,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     fireEvent.click(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0])
 
     await waitFor(() => {
@@ -276,6 +291,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     const evidenceTextarea = document.getElementById('evidence') as HTMLTextAreaElement
     fireEvent.change(evidenceTextarea, {
       target: { value: 'https://example.com/1\nhttps://example.com/2' },
@@ -330,6 +346,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
     fireEvent.click(submitButton)
 
@@ -375,6 +392,7 @@ describe('ResolutionForm', () => {
     render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
 
     fireEvent.click(screen.getByText('Correct'))
+    answerTime()
     const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
     fireEvent.click(submitButton)
 
@@ -414,6 +432,7 @@ describe('ResolutionForm', () => {
       expect(noteTextarea.value).toBe('The claim cannot be resolved from available evidence.')
 
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       expect(noteTextarea.value).toBe('')
     })
 
@@ -422,6 +441,7 @@ describe('ResolutionForm', () => {
       await runAiResearch()
 
       fireEvent.click(screen.getByText('Wrong'))
+      answerTime()
       const noteTextarea = document.getElementById('note') as HTMLTextAreaElement
       expect(noteTextarea.value).toBe('The claim cannot be resolved from available evidence.')
     })
@@ -434,6 +454,7 @@ describe('ResolutionForm', () => {
       fireEvent.change(noteTextarea, { target: { value: 'My own reasoning.' } })
 
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       expect(noteTextarea.value).toBe('My own reasoning.')
     })
 
@@ -442,13 +463,14 @@ describe('ResolutionForm', () => {
       await runAiResearch()
 
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       mockFetch.mockResolvedValueOnce({ ok: true, json: async () => ({}) })
       const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
       fireEvent.click(submitButton)
 
       await waitFor(() => {
-        expect(mockFetch).toHaveBeenCalledTimes(2)
-        const callBody = JSON.parse(mockFetch.mock.calls[1][1].body)
+        const resolveCall = mockFetch.mock.calls.find(([url]) => url.endsWith('/resolve'))
+        const callBody = JSON.parse(resolveCall![1].body)
         expect(callBody.outcome).toBe('correct')
         expect(callBody.resolutionNote).toBeUndefined()
       })
@@ -461,6 +483,7 @@ describe('ResolutionForm', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} settled confidence={3} />)
 
       fireEvent.click(screen.getByText('Wrong'))
+      answerTime()
       expect(screen.queryByText(/reviewed the disagreement/i)).not.toBeInTheDocument()
     })
 
@@ -468,6 +491,7 @@ describe('ResolutionForm', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} settled confidence={3} />)
 
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       expect(screen.getByText(/settled this forecast as an accomplished fact/i)).toBeInTheDocument()
       const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
       expect(submitButton).toBeDisabled()
@@ -480,6 +504,7 @@ describe('ResolutionForm', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} confidence={95} />)
 
       fireEvent.click(screen.getByText('Wrong'))
+      answerTime()
       expect(screen.getByText(/current confidence is extreme/i)).toBeInTheDocument()
     })
 
@@ -487,12 +512,15 @@ describe('ResolutionForm', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} settled confidence={3} />)
 
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       fireEvent.click(screen.getByRole('checkbox'))
       const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
       expect(submitButton).not.toBeDisabled()
 
       fireEvent.click(screen.getByText('Wrong'))
+      answerTime()
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       expect(submitButton).toBeDisabled()
     })
 
@@ -501,6 +529,7 @@ describe('ResolutionForm', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} settled confidence={3} />)
 
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       fireEvent.click(screen.getByRole('checkbox'))
       const submitButton = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
       fireEvent.click(submitButton)
@@ -537,6 +566,7 @@ describe('ResolutionForm', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} resolveByDatetime={future} />)
 
       fireEvent.click(screen.getByText('Wrong'))
+      answerTime()
       const submit = screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
       expect(screen.getByText(/has not passed yet/)).toBeInTheDocument()
       expect(submit).toBeDisabled()
@@ -554,6 +584,7 @@ describe('ResolutionForm', () => {
     it('does not gate an early Correct', () => {
       render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} resolveByDatetime={future} />)
       fireEvent.click(screen.getByText('Correct'))
+      answerTime()
       expect(screen.queryByText(/has not passed yet/)).not.toBeInTheDocument()
       expect(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]).not.toBeDisabled()
     })
@@ -616,6 +647,85 @@ describe('ResolutionForm', () => {
       })
       expect(screen.getByTestId('ai-caution-banner')).toHaveTextContent('settlement claims on both sides')
       expect(screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]).toBeDisabled()
+    })
+  })
+
+  // daatan#2739
+  describe('when the outcome became known', () => {
+    const reply = (body: unknown) => ({ ok: true, json: async () => body })
+    const submit = () => screen.getAllByRole('button', { name: /Confirm Resolution/i })[0]
+    const event = {
+      kind: 'event', at: '2026-12-10T20:13:00.000Z', url: 'https://news.example/vote', title: 'Government sworn in',
+      source: 'news.example', event: 'The Knesset approved the government.', dateOnly: false,
+    }
+    /** Routes each endpoint to its own reply, whatever the order of the calls. */
+    const serve = (suggestion: unknown, verdict: unknown = {}) =>
+      mockFetch.mockImplementation(async (url: string) => reply(url.endsWith('/outcome-time') ? { suggestion } : url.endsWith('/research') ? verdict : {}))
+    const sent = () => JSON.parse(mockFetch.mock.calls.find(([url]) => url.endsWith('/resolve'))![1].body).outcomeTime
+
+    it('blocks a scored binary resolution until answered, and does not ask on void', () => {
+      render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+      fireEvent.click(screen.getByText('Correct'))
+      expect(submit()).toBeDisabled()
+      fireEvent.click(screen.getByLabelText(/when it was first reported/))
+      expect(submit()).toBeDisabled()
+
+      fireEvent.click(screen.getByText('Void'))
+      expect(screen.queryByTestId('outcome-time')).not.toBeInTheDocument()
+      expect(submit()).not.toBeDisabled()
+    })
+
+    it('prefills the time and link after AI Assist and sends them as an exact instant', async () => {
+      serve(event, { outcome: 'correct', reasoning: 'Vote passed.', evidenceLinks: [] })
+      render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+      fireEvent.click(screen.getByText('AI Assist'))
+
+      expect(await screen.findByTestId('outcome-time-suggestion')).toHaveTextContent('The Knesset approved the government.')
+      expect(screen.getByRole('link', { name: /Government sworn in/ })).toHaveAttribute('href', event.url)
+      fireEvent.click(submit())
+      await waitFor(() => expect(sent()).toEqual({ kind: 'event', at: event.at, url: event.url }))
+    })
+
+    it('drops the suggestion when the outcome changes', async () => {
+      serve(event)
+      render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+      fireEvent.click(screen.getByText('Correct'))
+      fireEvent.click(screen.getByRole('button', { name: 'Suggest the time' }))
+      await screen.findByTestId('outcome-time-suggestion')
+
+      fireEvent.click(screen.getByText('Wrong'))
+      expect(screen.queryByTestId('outcome-time-suggestion')).not.toBeInTheDocument()
+      expect(submit()).toBeDisabled()
+    })
+
+    it('keeps what the resolver chose while the suggestion was loading', async () => {
+      serve(event)
+      render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+      fireEvent.click(screen.getByText('Correct'))
+      fireEvent.click(screen.getByRole('button', { name: 'Suggest the time' }))
+      answerTime()
+      await screen.findByTestId('outcome-time-suggestion')
+      expect(screen.getByLabelText(/cannot be established/)).toBeChecked()
+    })
+
+    it('offers the deadline only once it has passed', () => {
+      const { unmount } = render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} resolveByDatetime="2026-01-31T23:59:59Z" />)
+      fireEvent.click(screen.getByText('Wrong'))
+      expect(screen.getByLabelText('When the deadline passed (2026-01-31)')).toBeInTheDocument()
+      unmount()
+      render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} resolveByDatetime={new Date(Date.now() + 86_400_000).toISOString()} />)
+      fireEvent.click(screen.getByText('Correct'))
+      expect(screen.queryByLabelText(/When the deadline passed/)).not.toBeInTheDocument()
+    })
+
+    it('says so when the suggestion fails, and still lets the resolver answer', async () => {
+      mockFetch.mockResolvedValueOnce({ ok: false, status: 500 })
+      render(<ResolutionForm predictionId="pred-1" outcomeType="BINARY" options={[]} />)
+      fireEvent.click(screen.getByText('Correct'))
+      fireEvent.click(screen.getByRole('button', { name: 'Suggest the time' }))
+      expect(await screen.findByText(/The suggestion failed/)).toBeInTheDocument()
+      answerTime()
+      expect(submit()).not.toBeDisabled()
     })
   })
 })

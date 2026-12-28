@@ -14,7 +14,7 @@ export default function PrivacyContentEo() {
       <section>
         <h2 className={H2}>1. Kiuj ni estas</h2>
         <p>
-          DAATAN (daatan.com) funkciigas ĉi tiun platformon kaj estas la regisoro (controller) de viaj personaj datumoj. Kontakto: {email}.
+          DAATAN (daatan.com) funkciigas ĉi tiun platformon kaj respondecas pri la traktado de viaj personaj datumoj (controller). Kontakto: {email}.
         </p>
       </section>
 
@@ -46,7 +46,7 @@ export default function PrivacyContentEo() {
           <li><strong>Google:</strong> ensaluto (OAuth), Google Analytics kaj modeloj de artefarita intelekto (Vertex AI / Gemini).</li>
           <li><strong>GitHub:</strong> ensaluto (OAuth).</li>
           <li><strong>Resend:</strong> transakciaj retmesaĝoj.</li>
-          <li><strong>Cloudflare:</strong> kontrolo de regiono (geo.lipu.dev), kiu diras al la retejo, ĉu montri la kuketan standardon. Ĝi ricevas vian IP-adreson, same kiel ĉiu reta peto, kaj redonas nur, ĉu standardo necesas; ni konservas nenion el ĝi.</li>
+          <li><strong>Cloudflare:</strong> kontrolo de regiono (geo.lipu.dev), kiu diras al la retejo, ĉu montri la kuketan avizon. Ĝi ricevas vian IP-adreson, same kiel ĉiu reta peto, kaj redonas nur, ĉu avizo necesas; ni konservas nenion el ĝi.</li>
           <li><strong>OpenRouter:</strong> rezerva aliro al modeloj de artefarita intelekto.</li>
           <li><strong>Telegram:</strong> sciigoj, kiujn vi elektas ricevi.</li>
         </ul>
@@ -58,7 +58,7 @@ export default function PrivacyContentEo() {
       <section>
         <h2 className={H2}>5. Kuketoj kaj loka konservado</h2>
         <p>
-          Necesaj kuketoj tenas vin ensalutinta kaj memoras viajn preferojn. Ĉe via unua vizito la retejo kontrolas, en kiu regiono vi estas. En EU/EEA, Britio kaj Svislando — aŭ kiam la regiono ne povas esti determinita — kuketoj de Google Analytics estas uzataj nur, se vi akceptas ilin en la kuketa standardo. Aliloke ili estas defaŭlte ŝaltitaj, sciigo tion diras, kaj vi povas rifuzi. Via elekto estas konservata en via retumilo, kaj vi povas ŝanĝi ĝin iam ajn ĉi tie aŭ per la ligilo &quot;Kuketaj agordoj&quot; en la paĝpiedo; la rifuzo ankaŭ forigas la kuketojn de Google Analytics. Ni uzas nek reklamojn nek spuradon inter retejoj.
+          Necesaj kuketoj tenas vin ensalutinta kaj memoras viajn preferojn. Ĉe via unua vizito la retejo kontrolas, en kiu regiono vi estas. En EU/EEA, Britio kaj Svislando — aŭ kiam la regiono ne povas esti determinita — kuketoj de Google Analytics estas uzataj nur, se vi akceptas ilin en la kuketa avizo. Aliloke ili estas defaŭlte ŝaltitaj, sciigo tion diras, kaj vi povas rifuzi. Via elekto estas konservata en via retumilo, kaj vi povas ŝanĝi ĝin iam ajn ĉi tie aŭ per la ligilo &quot;Kuketaj agordoj&quot; en la paĝpiedo; la rifuzo ankaŭ forigas la kuketojn de Google Analytics. Ni uzas nek reklamojn nek spuradon inter retejoj.
         </p>
         <p className="mt-2">
           <CookieSettingsLink className="underline hover:text-white bg-transparent border-0 p-0 cursor-pointer" />
@@ -68,21 +68,21 @@ export default function PrivacyContentEo() {
       <section>
         <h2 className={H2}>6. Konservado de datumoj</h2>
         <p>
-          DAATAN estas produkto kun konstanta historio de rezultoj, do prognozoj kaj engaĝiĝoj estas konservataj, dum via konto ekzistas. Forigo de via konto (Agordoj → Forigi konton) tuj forigas vian konton kaj la rilatajn datumojn. &quot;Forgesi mian historion&quot; en la Agordoj anstataŭe malligas vin de viaj solvitaj engaĝiĝoj kaj nuligas viajn derivitajn poentarojn, dum la poentaroj de aliaj uzantoj kalkulitaj kontraŭ ili restas netuŝitaj. Servilaj savkopioj estas anstataŭigataj laŭ sia regula rotacio.
+          DAATAN estas produkto kun konstanta historio de rezultoj, do prognozoj kaj engaĝiĝoj estas konservataj, dum via konto ekzistas. Forigo de via konto (Agordoj → Forigi konton) tuj forigas vian konton kaj la rilatajn datumojn. &quot;Forgesi mian historion&quot; en la Agordoj anstataŭe malligas vin de viaj solvitaj engaĝiĝoj kaj nuligas viajn derivitajn poentarojn, dum la poentaroj de aliaj uzantoj, kalkulitaj surbaze de ili, restas netuŝitaj. Servilaj savkopioj estas anstataŭigataj laŭ sia regula rotacio.
         </p>
       </section>
 
       <section>
         <h2 className={H2}>7. Viaj rajtoj</h2>
         <p>
-          Depende de via loĝloko, vi havas la rajton aliri, korekti, eksporti, limigi aŭ kontraŭi la traktadon de viaj datumoj, retiri konsenton kaj plendi al via datumprotekta aŭtoritato. Vi povas mem forigi vian konton en la Agordoj, aŭ skribi al {email} pri iu ajn el ĉi tiuj petoj.
+          Depende de via loĝloko, vi havas la rajton aliri, korekti kaj eksporti viajn datumojn, limigi ilian traktadon aŭ kontraŭi ĝin, retiri vian konsenton kaj plendi al via datumprotekta aŭtoritato. Vi povas mem forigi vian konton en la Agordoj, aŭ skribi al {email} por iu ajn el ĉi tiuj petoj.
         </p>
       </section>
 
       <section>
         <h2 className={H2}>8. Infanoj</h2>
         <p>
-          DAATAN ne estas destinita al iu ajn malpli ol {MINIMUM_AGE}-jara. Se vi kredas, ke infano registriĝis, kontaktu {email}, kaj ni forigos la konton.
+          DAATAN ne estas destinita por personoj, kiuj havas malpli ol {MINIMUM_AGE} jarojn. Se vi kredas, ke infano registriĝis, kontaktu {email}, kaj ni forigos la konton.
         </p>
       </section>
 

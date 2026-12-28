@@ -3,7 +3,11 @@ import { z } from 'zod'
 import { withAuth } from '@/lib/api-middleware'
 import { apiError } from '@/lib/api-error'
 import { prisma } from '@/lib/prisma'
+import { refreshCredibilityFeedback } from '@/lib/services/evidence-pool'
+import { createLogger } from '@/lib/logger'
 import { CUTOFF_STATUSES, recordOutcomeCutoff } from '@/lib/services/outcome-cutoff'
+
+const log = createLogger('outcome-cutoff')
 
 const bodySchema = z
   .object({
@@ -37,6 +41,7 @@ export const GET = withAuth(
  * Record when a forecast's outcome became publicly known (daatan#2144) — the earliest
  * reliably verifiable confirmation, with its evidence — or record that no reliable cutoff
  * can be established (`insufficient`). Append-only: a correction is another POST.
+ * On a resolved forecast this also rebuilds its entry in retro's ledgers (daatan#2739).
  */
 export const POST = withAuth(
   async (request, user, { params }) => {
@@ -58,7 +63,12 @@ export const POST = withAuth(
       evidenceUrls,
       recordedBy: user.id,
     })
-    return NextResponse.json({ cutoff: row }, { status: 201 })
+    // The decision is saved either way; `ledger: 'failed'` tells the admin to POST it again.
+    const ledger = await refreshCredibilityFeedback(params.id).catch((err) => {
+      log.error({ predictionId: params.id, err }, 'event=credibility_feedback_refresh_failed')
+      return 'failed' as const
+    })
+    return NextResponse.json({ cutoff: row, ledger }, { status: 201 })
   },
   { roles: ['ADMIN'] },
 )

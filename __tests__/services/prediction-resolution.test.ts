@@ -7,6 +7,7 @@ const mockTx = {
   commitment: { update: vi.fn() },
   user: { update: vi.fn() },
   resolutionSnapshot: { create: vi.fn() },
+  predictionOutcomeCutoff: { create: vi.fn() },
 }
 
 vi.mock('@/lib/prisma', () => ({
@@ -72,7 +73,7 @@ describe('resolvePrediction', () => {
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
     await expect(
-      resolvePrediction('missing-id', { outcome: 'correct', resolvedById: 'admin-1' })
+      resolvePrediction('missing-id', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
     ).rejects.toMatchObject({ statusCode: 404 })
   })
 
@@ -81,7 +82,7 @@ describe('resolvePrediction', () => {
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
     await expect(
-      resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1' })
+      resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
     ).rejects.toMatchObject({ statusCode: 400 })
   })
 
@@ -95,7 +96,7 @@ describe('resolvePrediction', () => {
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
     await expect(
-      resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1' })
+      resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('correctOptionId is required') })
   })
 
@@ -109,7 +110,7 @@ describe('resolvePrediction', () => {
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
     await expect(
-      resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', correctOptionId: 'opt-WRONG' })
+      resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' }, correctOptionId: 'opt-WRONG' })
     ).rejects.toMatchObject({ statusCode: 400, message: expect.stringContaining('does not match') })
   })
 
@@ -120,7 +121,7 @@ describe('resolvePrediction', () => {
     prisma.prediction.findUnique.mockResolvedValue(makePrediction())
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
-    await resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1' })
+    await resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
 
     expect(mockTx.commitment.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
@@ -139,7 +140,7 @@ describe('resolvePrediction', () => {
     prisma.prediction.findUnique.mockResolvedValue(makePrediction())
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
-    await resolvePrediction('pred-1', { outcome: 'wrong', resolvedById: 'admin-1' })
+    await resolvePrediction('pred-1', { outcome: 'wrong', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
 
     expect(mockTx.commitment.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
@@ -175,7 +176,7 @@ describe('resolvePrediction', () => {
     )
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
-    await resolvePrediction('pred-1', { outcome: 'wrong', resolvedById: 'admin-1' })
+    await resolvePrediction('pred-1', { outcome: 'wrong', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
 
     expect(mockTx.user.update).toHaveBeenCalledWith({
       where: { id: 'user-1' },
@@ -191,7 +192,7 @@ describe('resolvePrediction', () => {
     )
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
-    await resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1' })
+    await resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
 
     expect(mockTx.commitment.update).toHaveBeenCalledWith({
       where: { id: 'c1' },
@@ -206,7 +207,7 @@ describe('resolvePrediction', () => {
     prisma.prediction.findUnique.mockResolvedValue(makePrediction())
     const { resolvePrediction } = await import('@/lib/services/prediction-resolution')
 
-    await resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1' })
+    await resolvePrediction('pred-1', { outcome: 'correct', resolvedById: 'admin-1', outcomeTime: { kind: 'unknown' } })
 
     expect(mockTx.prediction.update).toHaveBeenCalledWith(
       expect.objectContaining({

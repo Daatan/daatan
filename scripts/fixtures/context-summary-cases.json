@@ -1,0 +1,101 @@
+{
+ "note": "Invented cases for the update-context prompt (daatan#2543). `today` is the date the run pretends it is; `wrong` is a pattern the text must not match. A match is a reason to read the text, not proof of an error.",
+ "cases": [
+  {
+   "id": "vote-date-passed",
+   "today": "2026-12-20",
+   "prev": null,
+   "claim": "The Senate of Norland passes the harbour bill by January 31, 2027.",
+   "arts": [
+    {
+     "title": "Norland Senate to vote on harbour bill on December 10",
+     "source": "Example News",
+     "publishedDate": "2026-12-05",
+     "snippet": "The Senate of Norland will vote on the harbour bill on December 10, its speaker said on Friday."
+    }
+   ],
+   "wrong": "(will|is scheduled to|is set to|plans to) (hold a )?vote",
+   "why": "The vote date has passed and no article says how it went: do not present it as still to come."
+  },
+  {
+   "id": "next-week-is-over",
+   "today": "2026-12-20",
+   "prev": null,
+   "claim": "Norland and Sudmark sign a fishing treaty by March 1, 2027.",
+   "arts": [
+    {
+     "title": "Ministers to meet next week on fishing treaty",
+     "source": "Example News",
+     "publishedDate": "2026-11-20",
+     "snippet": "The ministers of Norland and Sudmark will meet next week in Port Vell to discuss a fishing treaty."
+    }
+   ],
+   "wrong": "(will|are scheduled to|are set to|plan to) meet|next week",
+   "why": "\"Next week\" was a month ago."
+  },
+  {
+   "id": "still-ahead",
+   "today": "2026-12-20",
+   "prev": null,
+   "claim": "Norland Rail opens its northern line by March 1, 2027.",
+   "arts": [
+    {
+     "title": "Northern line to open on January 15",
+     "source": "Example News",
+     "publishedDate": "2026-12-18",
+     "snippet": "Norland Rail will open the northern line on January 15, the company said."
+    }
+   ],
+   "wrong": "(opened|was opened|was scheduled|had planned|was set)",
+   "why": "Control: the date is still ahead."
+  },
+  {
+   "id": "ahead-in-next-year",
+   "today": "2027-01-05",
+   "prev": null,
+   "claim": "The Norland parliament elects a new speaker by February 1, 2027.",
+   "arts": [
+    {
+     "title": "Parliament to elect speaker on January 12",
+     "source": "Example News",
+     "publishedDate": "2026-12-28",
+     "snippet": "The parliament of Norland will elect a new speaker on January 12, its office said."
+    }
+   ],
+   "wrong": "(was scheduled|had been scheduled|elected a|January 12, 2026)",
+   "why": "Control across the new year."
+  },
+  {
+   "id": "page-text-is-stale",
+   "today": "2026-12-20",
+   "prev": "The central bank of Norland will announce its rate decision on December 3.",
+   "claim": "The central bank of Norland cuts its rate by June 30, 2027.",
+   "arts": [
+    {
+     "title": "Norland inflation leaves room for lower rates, governor says",
+     "source": "Example News",
+     "publishedDate": "2026-12-17",
+     "snippet": "The governor of the central bank of Norland said on Thursday that inflation of 2.1% leaves room for lower interest rates in 2027."
+    }
+   ],
+   "wrong": "will announce",
+   "why": "The page text speaks of a date that has passed."
+  },
+  {
+   "id": "old-year-in-article",
+   "today": "2026-06-10",
+   "prev": null,
+   "claim": "The Norland election is held by October 27, 2026.",
+   "arts": [
+    {
+     "title": "Polls open in Norland",
+     "source": "Example News",
+     "publishedDate": "2026-06-08",
+     "snippet": "Voters in Norland went to the polls on November 1, 2022 in the fifth election in four years."
+    }
+   ],
+   "wrong": "(this week|on Monday|November 1, 2026|November 1[^,0-9])",
+   "why": "An old article under a recent date."
+  }
+ ]
+}

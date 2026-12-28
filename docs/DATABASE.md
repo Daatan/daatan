@@ -222,7 +222,9 @@ Every AI-estimate write, from any path, is one `ContextSnapshot` row written by
 **`recordEstimate`** (`src/lib/services/context.ts` — the single writer since
 v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
 What a write stores and announces is decided by the pure `decideEstimateWrite` in the same
-file; `recordEstimate` reads the state, writes and notifies.
+file; `recordEstimate` locks the forecast's row, reads the state and writes in one
+transaction, then notifies. The lock comes before the read, so a write that overlaps
+a pin sees the latch and is held (daatan#2540).
 
 | column | meaning |
 |---|---|
@@ -994,9 +996,17 @@ outcome (not VOID/UNRESOLVABLE), the resolve route fire-and-forget calls
 `pushCredibilityFeedback()` in `evidence-pool.ts`, which posts the
 forecast's non-excluded, non-`opinion`-class pool articles' stances to
 retro's `POST /leaderboard/ingest` (source, stance, evidence_class,
-credibility_weight, evidence_weight, plus the boolean outcome). Storage-only
-on retro's side today — accumulates real resolution data ahead of a future
-scoring step; does not affect any live `credibility_weight`.
+credibility_weight, evidence_weight, plus the boolean outcome). Retro replays
+its source board from all such pushes at once, and since 2026-12-22 (retro#1263)
+the board sets each source's weight in the estimate.
+
+A row's `credibilityWeight` is the weight its source had when the article was
+read. `recomputeFromPool()` also sends the row's `source` name, and retro weighs
+the row by the source's record as it stands now (retro#1312); the stored value
+is the fallback. So after a resolution is made, reverted or corrected, a
+forecast picks the new weights up at its next recompute (new article, daily
+requote, admin re-publish), with no article read again. The snapshot stores the
+weights that were used; the pool row keeps the one from reading time.
 
 Only `APP_ENV=production` writes to these ledgers, for both the push and its
 retraction. Other environments log
@@ -1373,13 +1383,20 @@ the specific outcome, with its basis and evidence URLs. It is **append-only** (n
 `status` is `approved` (has `cutoff_at`) or `insufficient` (no reliable cutoff could be
 established). A resolved forecast with no approved cutoff keeps its resolution but
 contributes nothing to pundit ratings. Never derive a cutoff from the deadline, the
-resolution time or `added_at`. The rule lives in `src/lib/services/outcome-cutoff.ts`
+resolution time or `added_at`. The one exception is an outcome that became known only
+because the deadline passed: there the deadline is that moment, and the resolver says so.
+Since daatan#2739 `POST /api/forecasts/[id]/resolve` writes the row itself: a binary
+`correct`/`wrong` cannot be resolved without an answer (a time, the deadline, or "cannot be
+established"). The rule lives in `src/lib/services/outcome-cutoff.ts`
 (`isScorableReading`): undated readings never score; a day-precision `published_date`
 (date-only, or a midnight-UTC placeholder) scores only when that whole day, in any
 timezone, precedes the cutoff; a reading flagged `settled` never scores. It is applied in
 `loadResolvedPunditStances` (so every recalculation path) and, fix-forward, in
-`pushCredibilityFeedback` when a cutoff is on record at push time — retro's ledger is not
-rewritten. The elections app applies the same rule from the same table. The public source
+`pushCredibilityFeedback`: without an approved cutoff no source or author reading is sent,
+only the settlement pin (daatan#2739). Recording a cutoff on an already resolved forecast,
+or correcting it, withdraws the forecast's entry from retro's ledgers and sends it again
+under the new cutoff (`refreshCredibilityFeedback`). Entries pushed before 2026-12-27
+without a cutoff stay until one is recorded. The elections app applies the same rule from the same table. The public source
 page's "Calls before the outcome" block (`/sources/[name]`, daatan#2340) uses the same rule
 and the same approved cutoffs to pick which of an outlet's articles count; it shows their
 mean lean, not a score.
@@ -1451,7 +1468,8 @@ carries `dropped:{event,date,release}` when the lookup named a date that the rel
 read as one edition of a recurring publication the forecast doesn't pin, or when that check
 failed, daatan#2297; `stageTimings.releaseCheckMs` is the check's time), or
 `{fired:true,status:"found",event,date,sourceUrl,adopted}`; `dateBasis` is the
-value *after* the lookup, so `found`+`adopted` rows read `from_sources`;
+value *after* the lookup, so `found`+`adopted` rows read `from_sources`, or `assumed` when
+`sourceUrl` is empty (daatan#2445);
 `draftSearch`, the draft's own Google Search (daatan#2290; off for now, so `null`):
 `{queries}`, or `null` when the leg that answered had no search). Every attempt's `details.definedness` holds the #2166 claim-definedness verdict; the
 author's re-check of an edited claim, or a publish over an unclear verdict, adds a

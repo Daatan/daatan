@@ -165,6 +165,22 @@ describe('POST /api/forecasts/[id]/approve', () => {
     expect(await res.json()).toHaveProperty('error')
   })
 
+  it('returns 409 when the rules name another deadline than the resolution date (daatan#2734)', async () => {
+    const { POST } = await import('@/app/api/forecasts/[id]/approve/route')
+    const { prisma } = await import('@/lib/prisma')
+    mockAuth.mockResolvedValue(APPROVER_SESSION)
+    vi.mocked(prisma.prediction.findFirst).mockResolvedValue(makeBotPrediction({
+      resolveByDatetime: new Date('2099-12-31T23:59:59Z'),
+      resolutionRules: 'Resolves YES if it happens by December 31, 2098.',
+    }) as any)
+
+    const req = new NextRequest('http://localhost/api/forecasts/pred-1/approve', { method: 'POST' })
+    const res = await POST(req, { params: Promise.resolve({ id: 'pred-1' }) })
+
+    expect(res.status).toBe(409)
+    expect(prisma.prediction.update).not.toHaveBeenCalled()
+  })
+
   it('returns 400 when forecast is not PENDING_APPROVAL', async () => {
     const { POST } = await import('@/app/api/forecasts/[id]/approve/route')
     const { prisma } = await import('@/lib/prisma')

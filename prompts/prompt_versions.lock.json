@@ -169,6 +169,14 @@
       "schema_hash": null,
       "schema_chars": null
     },
+    "outcome-time": {
+      "version": "v1",
+      "hash": "83755ded884dbef8",
+      "chars": 652,
+      "schema": "firstReportSchema",
+      "schema_hash": "f43385e0e508bc48",
+      "schema_chars": 241
+    },
     "panel-estimate": {
       "version": "v1",
       "hash": "261acc6e2592335c",
@@ -362,9 +370,9 @@
       "schema_chars": null
     },
     "update-context": {
-      "version": "v3",
-      "hash": "30cb5c6982f1b7d7",
-      "chars": 603,
+      "version": "v4",
+      "hash": "e4ecf49965485ed0",
+      "chars": 598,
       "schema": null,
       "schema_hash": null,
       "schema_chars": null

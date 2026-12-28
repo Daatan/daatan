@@ -5,6 +5,7 @@ import { getForecastById, updateForecastStatus, deleteForecast } from '@/lib/ser
 import { notifySearchEngines } from '@/lib/services/indexnow'
 import { getRetroSimulation } from '@/lib/services/retro-simulation'
 import { isPendingTopicDraft } from '@/lib/services/topic-suggestions/drafts'
+import { findTextDateConflict, textDateConflictMessage } from '@/lib/utils/text-date-conflict'
 
 const updateStatusSchema = z.object({
   status: z.enum(['DRAFT', 'ACTIVE', 'PENDING', 'PENDING_APPROVAL', 'RESOLVED_CORRECT', 'RESOLVED_WRONG', 'VOID', 'UNRESOLVABLE']),
@@ -42,6 +43,15 @@ export const PATCH = withAuth(async (req, user, { params }) => {
   // its classifier and estimate; a bare status flip would leave it private and unestimated.
   if ((result.data.status === 'ACTIVE' || result.data.status === 'PENDING') && (await isPendingTopicDraft(id))) {
     return NextResponse.json({ error: 'Approve a topic draft from /admin/approvals' }, { status: 409 })
+  }
+
+  // daatan#2734: a status change to ACTIVE publishes a draft, so it checks what publish checks.
+  if (result.data.status === 'ACTIVE') {
+    const current = await getForecastById(id)
+    const conflict = current && ['DRAFT', 'PENDING_APPROVAL'].includes(current.status) ? findTextDateConflict(current) : null
+    if (current && conflict) {
+      return NextResponse.json({ error: textDateConflictMessage(conflict, current.resolveByDatetime) }, { status: 409 })
+    }
   }
 
   const prediction = await updateForecastStatus(id, result.data.status)

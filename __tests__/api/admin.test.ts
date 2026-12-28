@@ -16,6 +16,7 @@ vi.mock('@/lib/prisma', () => ({
     prediction: {
       findMany: vi.fn(),
       count: vi.fn(),
+      findFirst: vi.fn(),
       findUnique: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
@@ -132,6 +133,23 @@ describe('PATCH /api/admin/forecasts/[id]', () => {
       where: { id: 'p1' },
       data: { status: 'ACTIVE' },
     }))
+  })
+
+  it('refuses to make a draft live when its dates disagree (daatan#2734)', async () => {
+    const { prisma } = await import('@/lib/prisma')
+    const { PATCH } = await import('@/app/api/admin/forecasts/[id]/route')
+
+    vi.mocked(prisma.prediction.findFirst).mockResolvedValueOnce({
+      id: 'p1',
+      status: 'DRAFT',
+      claimText: 'It will happen by December 31, 2099.',
+      resolutionRules: 'Resolves YES if it happens by December 31, 2098.',
+      resolveByDatetime: new Date('2099-12-31T23:59:59Z'),
+    } as any)
+
+    const res = await PATCH(makeRequest('http://localhost/api/admin/forecasts/p1', 'PATCH', { status: 'ACTIVE' }), CTX_WITH_ID('p1'))
+    expect(res.status).toBe(409)
+    expect(prisma.prediction.update).not.toHaveBeenCalled()
   })
 
   it('refuses to make a retro simulation live (daatan#2217)', async () => {

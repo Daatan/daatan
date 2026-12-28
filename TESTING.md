@@ -189,7 +189,7 @@ Full test suite + integration tests run in CI. If any blocking check fails, the 
 
 GitHub Actions (`.github/workflows/deploy.yml`) runs on every PR:
 - `Type check`, `Lint`
-- `Unit tests` — related tests only, same script as pre-push (on pushes to `main` the full suite runs instead, in 4 shards)
+- `Unit tests` — the full suite in 4 shards, on PRs and on pushes to `main`
 - `Integration Tests` (`npm run test:integration`) — required since #1985
 - `Build & Test` — the required status check: fails (never skips) when any job above failed, then `next build` (PRs), `npm audit --audit-level=critical`, env-var parity check
 

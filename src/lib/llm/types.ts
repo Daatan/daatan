@@ -1,4 +1,4 @@
-import type { ModelParam } from './registry'
+import type { ModelParam, ThinkingLevel } from './registry'
 import type { LlmStage } from './stageModels'
 import type { Schema } from './schema-types'
 
@@ -44,6 +44,8 @@ export interface LLMRequest {
   /** Gemini `thinkingConfig.thinkingBudget` in tokens (0 = off). Unset keeps the
    *  model's default dynamic thinking. Vertex and Gemini legs only. */
   thinkingBudget?: number
+  /** Gemini `thinkingConfig.thinkingLevel`, for models that take no budget. Vertex and Gemini legs only. */
+  thinkingLevel?: ThinkingLevel
   /** Cap on the answer's length in tokens. Every leg sends it; unset keeps the model's default. */
   maxTokens?: number
   /** Params sent even where the leg's model quirk says otherwise (registry `force`). */

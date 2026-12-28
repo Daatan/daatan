@@ -257,6 +257,55 @@
     ]
   },
   {
+    "stage": "context_summary",
+    "file": "lib/services/draft-preview.ts",
+    "legs": [
+      {
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "responseMimeType": "text/plain",
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 1024
+            }
+          }
+        },
+        "timers": [
+          30000
+        ]
+      },
+      {
+        "leg": "openrouter",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "body": {
+          "model": "meta-llama/llama-3.3-70b-instruct",
+          "messages": [
+            {
+              "role": "user",
+              "content": "<prompt>"
+            }
+          ],
+          "temperature": 0
+        },
+        "timers": [
+          30000
+        ]
+      }
+    ]
+  },
+  {
     "stage": "express_draft",
     "file": "lib/llm/expressPrediction.ts",
     "legs": [
@@ -544,6 +593,38 @@
     ]
   },
   {
+    "stage": "outcome_time",
+    "file": "lib/services/outcome-time-suggestion.ts",
+    "legs": [
+      {
+        "leg": "vertex",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-helium:generateContent",
+        "body": {
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ],
+          "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": "sha256:f43385e0e508bc48",
+            "thinkingConfig": {
+              "thinkingLevel": "MEDIUM"
+            }
+          }
+        },
+        "timers": [
+          60000
+        ]
+      }
+    ]
+  },
+  {
     "stage": "prediction_extract",
     "file": "lib/llm/gemini.ts",
     "legs": [
@@ -708,7 +789,7 @@
     "legs": [
       {
         "leg": "vertex",
-        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-3.8-flash:generateContent",
+        "url": "https://aiplatform.googleapis.com/v1/projects/test-project/locations/global/publishers/google/models/gemini-helium:generateContent",
         "body": {
           "contents": [
             {
@@ -723,7 +804,10 @@
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:b93236f952e555cd",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingLevel": "MEDIUM"
+            }
           }
         },
         "timers": [

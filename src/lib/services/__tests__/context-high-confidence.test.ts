@@ -13,7 +13,8 @@ vi.mock('@/lib/prisma', () => ({
     predictionTranslation: {
       deleteMany: vi.fn(),
     },
-    $transaction: vi.fn().mockResolvedValue([{ id: 'snap-1' }]),
+    $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }))
 
@@ -56,7 +57,8 @@ const matchInput = (probability: number) => ({
 describe('high-confidence crossing alert', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(prisma.$transaction).mockResolvedValue([{ id: 'snap-1' }] as never)
+    vi.mocked(prisma.$transaction).mockImplementation((async (fn: (tx: typeof prisma) => unknown) => fn(prisma)) as never)
+    vi.mocked(prisma.contextSnapshot.create).mockResolvedValue({ id: 'snap-1' } as never)
     vi.mocked(prisma.contextSnapshot.findFirst).mockResolvedValue(null as never)
   })
 
@@ -306,7 +308,8 @@ describe('high-confidence crossing alert', () => {
 describe('settled persistence', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(prisma.$transaction).mockResolvedValue([{ id: 'snap-1' }] as never)
+    vi.mocked(prisma.$transaction).mockImplementation((async (fn: (tx: typeof prisma) => unknown) => fn(prisma)) as never)
+    vi.mocked(prisma.contextSnapshot.create).mockResolvedValue({ id: 'snap-1' } as never)
     vi.mocked(prisma.contextSnapshot.findFirst).mockResolvedValue(null as never)
   })
 
@@ -393,7 +396,8 @@ describe('settled persistence', () => {
 describe('saveClockSnapshot — cause-aware alerts', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    vi.mocked(prisma.$transaction).mockResolvedValue([{ id: 'snap-clock' }] as never)
+    vi.mocked(prisma.$transaction).mockImplementation((async (fn: (tx: typeof prisma) => unknown) => fn(prisma)) as never)
+    vi.mocked(prisma.contextSnapshot.create).mockResolvedValue({ id: 'snap-clock' } as never)
   })
 
   it('never calls notifyHighConfidence, even when the written value crosses 80', async () => {

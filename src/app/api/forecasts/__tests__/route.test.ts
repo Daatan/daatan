@@ -814,6 +814,35 @@ describe('/api/forecasts', () => {
             expect(response.status).toBe(400)
         })
 
+        it.each([
+            ['English rules', 'Resolves YES if it happens by December 31, 2098.', undefined],
+            ['rules checked in their English version', 'ייקבע ככן אם יקרה עד 31 בדצמבר 2098.', 'Resolves YES if it happens by December 31, 2098.'],
+        ])('daatan#2734: rejects rules that name another deadline (%s)', async (_name, resolutionRules, english) => {
+            const { prisma } = await import('@/lib/prisma')
+            mockAuth.mockResolvedValue({
+                user: { id: 'user1', email: 'user@example.com', role: 'USER' },
+            } as any)
+            vi.mocked(prisma.user.findUnique).mockResolvedValue({ id: 'user1', rs: 100 } as any)
+            vi.mocked(prisma.prediction.create).mockClear()
+            const claimText = 'The thing will happen by December 31, 2099.'
+            if (english) {
+                mockNormalize.mockResolvedValueOnce({
+                    language: 'he', isEnglish: false,
+                    english: { claimText, detailsText: null, resolutionRules: english },
+                    original: { claimText, detailsText: null, resolutionRules },
+                })
+            }
+
+            const response = await POST(new NextRequest('http://localhost/api/forecasts', {
+                method: 'POST',
+                body: JSON.stringify({ claimText, resolveByDatetime: '2099-12-31T23:59:59Z', outcomeType: 'BINARY', resolutionRules }),
+            }), { params: {} } as any)
+
+            expect(response.status).toBe(400)
+            expect((await response.json()).error).toMatch(/resolution rules say.*2098/)
+            expect(prisma.prediction.create).not.toHaveBeenCalled()
+        })
+
         it('allows creation when the claim text date agrees with resolveByDatetime', async () => {
             const { prisma } = await import('@/lib/prisma')
 

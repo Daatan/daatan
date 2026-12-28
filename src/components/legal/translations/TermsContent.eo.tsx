@@ -19,7 +19,7 @@ export default function TermsContentEo() {
       <section>
         <h2 className={H2}>2. La naturo de prognoz-spurado</h2>
         <p>
-          DAATAN estas platformo por spurado de prognozoj kun informaj celoj. Fidunuoj (CU) kaj la Reputacia Poentaro (RS) havas <strong>neniun monan valoron</strong>. Ili ne povas esti aĉetitaj, venditaj aŭ interŝanĝitaj kontraŭ kontanta mono aŭ fizikaj varoj.
+          DAATAN estas platformo por spurado de prognozoj, por informaj celoj. Fidunuoj (CU) kaj la Reputacia Poentaro (RS) havas <strong>neniun monan valoron</strong>. Ili ne povas esti aĉetitaj, venditaj aŭ interŝanĝitaj kontraŭ kontanta mono aŭ fizikaj varoj.
         </p>
       </section>
 
@@ -47,14 +47,14 @@ export default function TermsContentEo() {
       <section>
         <h2 className={H2}>5. Via enhavo</h2>
         <p>
-          Vi konservas la proprieton de la prognozoj kaj komentoj, kiujn vi afiŝas. Vi donas al DAATAN tutmondan, neekskluzivan, senpagan licencon gastigi, montri, poentumi kaj distribui ilin kiel parton de la platformo. Ĉar DAATAN estas produkto kun konstanta historio de rezultoj, viaj solvitaj prognozoj povas resti videblaj kaj daŭre influi la poentarojn de aliaj uzantoj; vi povas iam ajn forigi vian konton aŭ malligi vian solvitan historion en la Agordoj (vidu la Privatecan Politikon). Komentoj estas aŭtomate moderigataj, kaj ni povas forigi enhavon, kiu rompas ĉi tiujn Kondiĉojn. Por raporti enhavon, skribu al {getContactEmail()}.
+          Vi konservas la proprieton de la prognozoj kaj komentoj, kiujn vi afiŝas. Vi donas al DAATAN tutmondan, neekskluzivan, senpagan licencon por gastigi, montri, poentumi kaj distribui ilin kiel parton de la platformo. Ĉar DAATAN estas produkto kun konstanta historio de rezultoj, viaj solvitaj prognozoj povas resti videblaj kaj daŭre influi la poentarojn de aliaj uzantoj; vi povas iam ajn forigi vian konton aŭ malligi vian solvitan historion en la Agordoj (vidu la Privatecan Politikon). Komentoj estas aŭtomate moderigataj, kaj ni povas forigi enhavon, kiu rompas ĉi tiujn Kondiĉojn. Por raporti enhavon, skribu al {getContactEmail()}.
         </p>
       </section>
 
       <section>
         <h2 className={H2}>6. Solvado de prognozoj</h2>
         <p>
-          Prognozojn solvas difinitaj solvantoj laŭ la kriterioj precizigitaj dum la kreado. Solvoj estas definitivaj post ilia traktado, krom kiam ni korektas klaran eraron.
+          Prognozojn solvas nomumitaj solvantoj laŭ la kriterioj precizigitaj dum la kreado. Solvoj estas definitivaj, post kiam ili estas prilaboritaj, krom kiam ni korektas klaran eraron.
         </p>
       </section>
 
@@ -82,7 +82,7 @@ export default function TermsContentEo() {
       <section>
         <h2 className={H2}>10. Limigo de respondeco</h2>
         <p>
-          Laŭ la plej granda amplekso permesata de la leĝo, DAATAN kaj ĝiaj programistoj ne respondecas pri iuj ajn nerektaj, hazardaj aŭ sekvaj damaĝoj rezultantaj el via uzo de la platformo.
+          Laŭ la plej granda amplekso permesata de la leĝo, DAATAN kaj ĝiaj programistoj ne respondecas pri iuj ajn nerektaj, akcesoraj aŭ sekvaj damaĝoj rezultantaj el via uzo de la platformo.
         </p>
       </section>
 

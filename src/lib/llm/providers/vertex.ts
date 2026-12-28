@@ -143,6 +143,7 @@ export class VertexProvider implements LLMProvider {
             ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
             ...(request.maxTokens !== undefined ? { maxOutputTokens: request.maxTokens } : {}),
             ...(request.thinkingBudget !== undefined ? { thinkingConfig: { thinkingBudget: request.thinkingBudget } } : {}),
+            ...(request.thinkingLevel !== undefined ? { thinkingConfig: { thinkingLevel: request.thinkingLevel } } : {}),
           },
         }),
         signal: controller.signal,
