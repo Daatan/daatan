@@ -161,6 +161,7 @@ const poolAggregateResponseSchema = z.object({
   mean_evidence_age_days: optNum,
   settlement_suppressed: z.boolean().nullish(),
   settlement_suppression_reason: optStr,
+  credibility_weights: z.record(z.string(), z.number()).nullish(),
 })
 
 export const parsePoolAggregateResponse = validator<PoolAggregateApiResponse>()(

@@ -996,9 +996,17 @@ outcome (not VOID/UNRESOLVABLE), the resolve route fire-and-forget calls
 `pushCredibilityFeedback()` in `evidence-pool.ts`, which posts the
 forecast's non-excluded, non-`opinion`-class pool articles' stances to
 retro's `POST /leaderboard/ingest` (source, stance, evidence_class,
-credibility_weight, evidence_weight, plus the boolean outcome). Storage-only
-on retro's side today — accumulates real resolution data ahead of a future
-scoring step; does not affect any live `credibility_weight`.
+credibility_weight, evidence_weight, plus the boolean outcome). Retro replays
+its source board from all such pushes at once, and since 2026-12-22 (retro#1263)
+the board sets each source's weight in the estimate.
+
+A row's `credibilityWeight` is the weight its source had when the article was
+read. `recomputeFromPool()` also sends the row's `source` name, and retro weighs
+the row by the source's record as it stands now (retro#1312); the stored value
+is the fallback. So after a resolution is made, reverted or corrected, a
+forecast picks the new weights up at its next recompute (new article, daily
+requote, admin re-publish), with no article read again. The snapshot stores the
+weights that were used; the pool row keeps the one from reading time.
 
 Only `APP_ENV=production` writes to these ledgers, for both the push and its
 retraction. Other environments log

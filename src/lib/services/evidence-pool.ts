@@ -1108,6 +1108,9 @@ export interface PoolAggregateApiResponse {
   /** Why: `settlement_conflict` (valid settled votes in both directions),
    *  `settlement_event_dates_disagree`, … Null when nothing was suppressed. */
   settlement_suppression_reason?: string | null
+  /** The source weight used for each row, by the `source` name sent (retro#1312). A name
+   *  missing here kept its stored weight; absent from an older Oracul. */
+  credibility_weights?: Record<string, number> | null
 }
 
 /**
@@ -1362,6 +1365,10 @@ export async function recomputeFromPool(
           stance: a.stance,
           certainty: a.certainty,
           credibility_weight: a.credibilityWeight,
+          // With the source's name, retro weighs the row by the source's record as it stands
+          // now; the weight stored at reading time is its fallback (retro#1312). So a changed
+          // resolution reaches this forecast at its next recompute, with no article re-read.
+          source: a.source,
           relevance_score: a.relevanceScore,
           evidence_weight: a.evidenceWeight,
           published_date: a.publishedDate,
@@ -1470,13 +1477,27 @@ export async function recomputeFromPool(
     usableSize: usable.length,
     excludedCount,
     incompleteCount,
-    usableArticles: usable,
+    // The weights behind this number, not the ones stored at reading time: a snapshot
+    // records them, and the page shows them (retro#1312).
+    usableArticles: withUsedWeights(usable, agg.credibility_weights),
     evidenceMass: agg.evidence_mass ?? null,
     nEff: agg.n_eff ?? null,
     ageAdjustedMass: agg.age_adjusted_mass ?? null,
     meanEvidenceAgeDays: agg.mean_evidence_age_days ?? null,
     settlementSuppressionReason: agg.settlement_suppressed ? (agg.settlement_suppression_reason ?? null) : null,
   }
+}
+
+function withUsedWeights(
+  articles: PoolRecomputeArticle[],
+  used: Record<string, number> | null | undefined,
+): PoolRecomputeArticle[] {
+  if (!used) return articles
+  const byName = new Map(Object.entries(used))
+  return articles.map((a) => ({
+    ...a,
+    credibilityWeight: (a.source !== null ? byName.get(a.source) : undefined) ?? a.credibilityWeight,
+  }))
 }
 
 export interface IngestResolutionApiResponse {
