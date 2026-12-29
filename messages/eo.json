@@ -194,7 +194,7 @@
     "aiHowNoSources": "Ankoraŭ neniuj fontoj — takso aperos kiam iuj troviĝos",
     "aiHowEstimating": "La Orakulo legas la novaĵojn por unua takso — kutime malpli ol minuto; la paĝo ĝisdatiĝos per si mem",
     "aiHowModelOnly": "Takso de la modelo sen eksteraj fontoj",
-    "aiHowEvidence": "Surbaze de {count, plural, one {# fonto} other {# fontoj}}",
+    "aiHowEvidence": "Surbaze de {count, plural, one {# artikolo} other {# artikoloj}}",
     "aiHowLink": "kiel tio estas kalkulita",
     "temporalClockAnnotation": "inkluzivas alĝustigon laŭ la restanta tempo — templimo post {days} tagoj",
     "signInToVote": "Ensalutu por voĉdoni",

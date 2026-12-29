@@ -194,7 +194,7 @@
     "aiHowNoSources": "אין עדיין מקורות — הערכה תופיע כשיימצאו כאלה",
     "aiHowEstimating": "האוראקול קורא את החדשות להערכה ראשונה — בדרך כלל פחות מדקה; העמוד יתעדכן מעצמו",
     "aiHowModelOnly": "הערכת מודל ללא מקורות חיצוניים",
-    "aiHowEvidence": "מבוסס על {count, plural, one {מקור #} other {# מקורות}}",
+    "aiHowEvidence": "מבוסס על {count, plural, one {כתבה אחת} other {# כתבות}}",
     "aiHowLink": "איך זה מחושב",
     "temporalClockAnnotation": "כולל התאמת זמן שנותר — המועד האחרון בעוד {days} ימים",
     "signInToVote": "התחברו כדי להצביע",
