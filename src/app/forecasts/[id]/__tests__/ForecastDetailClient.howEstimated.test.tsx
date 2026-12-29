@@ -100,13 +100,13 @@ describe('ForecastDetailClient — how the AI estimate was made (daatan#1806)', 
   it('evidence-backed number: names the source count and links the explainer', async () => {
     await renderWith({ usableEvidenceCount: 3 })
     const line = screen.getByTestId(LINE)
-    expect(line).toHaveTextContent('Based on 3 sources')
+    expect(line).toHaveTextContent('Based on 3 articles')
     expect(line.querySelector('a')).toHaveAttribute('href', '/help/rating-numbers')
   })
 
   it('singular source reads naturally', async () => {
     await renderWith({ usableEvidenceCount: 1 })
-    expect(screen.getByTestId(LINE)).toHaveTextContent('Based on 1 source')
+    expect(screen.getByTestId(LINE)).toHaveTextContent('Based on 1 article')
   })
 
   it('number with an empty pool: says it is a model estimate', async () => {

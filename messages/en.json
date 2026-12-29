@@ -194,7 +194,7 @@
     "aiHowNoSources": "No sources yet — an estimate will appear once some are found",
     "aiHowEstimating": "Oracul is reading the news for a first estimate — usually under a minute; this page updates by itself",
     "aiHowModelOnly": "Model estimate without external sources",
-    "aiHowEvidence": "Based on {count, plural, one {# source} other {# sources}}",
+    "aiHowEvidence": "Based on {count, plural, one {# article} other {# articles}}",
     "aiHowLink": "how this is calculated",
     "temporalClockAnnotation": "includes time-remaining adjustment — deadline in {days} days",
     "signInToVote": "Sign in to vote",

@@ -150,7 +150,7 @@ describe('ForecastDetailClient — waiting for the first Oracul estimate (daatan
     await act(async () => {
       rerender(page(data, { usableEvidenceCount: 3, initialContextSnapshots: [snapshot()] }))
     })
-    expect(screen.getByTestId('ai-how-estimated')).toHaveTextContent('Based on 3 sources')
+    expect(screen.getByTestId('ai-how-estimated')).toHaveTextContent('Based on 3 articles')
   })
 
   it('an abstaining first run shows "Insufficient evidence"', async () => {
@@ -229,7 +229,7 @@ describe('ForecastDetailClient — waiting for the first Oracul estimate (daatan
       await act(async () => {
         rerender(page(data, { usableEvidenceCount: 3, initialContextSnapshots: [oracul, draft] }))
       })
-      expect(screen.getByTestId('ai-how-estimated')).toHaveTextContent('Based on 3 sources')
+      expect(screen.getByTestId('ai-how-estimated')).toHaveTextContent('Based on 3 articles')
     })
 
     it('a page opened after the estimate landed does not poll', async () => {
