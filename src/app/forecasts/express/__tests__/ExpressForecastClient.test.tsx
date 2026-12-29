@@ -1600,6 +1600,7 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
 
   it.each<[string, Array<() => Response | Promise<Response>>, Array<() => Response>, string | RegExp]>([
     ['create refused: the route\'s error', [() => json({ error: 'Unauthorized' }, 401)], [], 'Unauthorized'],
+    ['create refused over dates: the page\'s own wording (#2762)', [() => json({ error: 'raw', dateConflict: { field: 'rules', date: '2030-01-31T23:59:59.999Z', resolveByDatetime: '2030-06-30T12:00:00.000Z' } }, 400)], [], /^The rules say Jan 31, 2030, but the Resolve By date is Jun 30, 2030/],
     ['create refused without an error', [() => json({}, 500)], [], messages.expressForecast.createFailed],
     ['create body not JSON: the parse error', [() => new Response('Bad gateway', { status: 502 })], [], /is not valid JSON/],
     ['create request failed: its message', [() => Promise.reject(new Error('offline'))], [], 'offline'],

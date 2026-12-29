@@ -13,9 +13,8 @@ import { DAY_MS } from '@/lib/time'
  * fires *after* creation — no use blocking the request on it.
  *
  * Deliberately only matches *unambiguous* phrasings gated behind "by"/
- * "before" (or an unambiguous ISO date) — vague language like "end of summer
- * 2026" must NOT match, so ordinary claim text and genuinely ambiguous
- * deadlines fall through uncontested rather than false-positive block.
+ * "before" — vague language like "end of summer 2026" must NOT match, so
+ * ordinary claim text and genuinely ambiguous deadlines fall through uncontested rather than false-positive block.
  *
  * Dates are constructed directly via `Date.UTC` (not date-fns `parse` against
  * a `new Date()` reference) so the result never depends on server-local
@@ -30,9 +29,10 @@ const MONTH_NAMES = [
 
 const MONTH_PATTERN = `(${MONTH_NAMES.join('|')})`
 
-// "2026-08-31" (no trigger word, treated like "by"), "before 2027-01-01"
-// (trigger captured so the day-before adjustment below applies to it too).
-const ISO_DATE_RE = /\b(?:(on\s+or\s+before|by|before)\s+)?(\d{4})-(\d{2})-(\d{2})\b/gi
+// "by 2026-08-31", "before 2027-01-01", "resolves on 2026-08-31". Never a bare ISO date: the
+// rules name their start date that way ("between 2026-12-29 and …"), and reading it as the
+// deadline refused correct forecasts (daatan#2762).
+const ISO_DATE_RE = /\b(on\s+or\s+before|by|before|resolves?\s+on)\s+(\d{4})-(\d{2})-(\d{2})\b/gi
 
 // "by the end of 2026", "before end of 2027" — deliberately requires the
 // year to immediately follow "end of"; "end of summer 2026" has "summer" in
@@ -63,11 +63,17 @@ function endOfUtcDay(year: number, monthIndex: number, day: number): Date | null
 
 /**
  * "By <date>" and "on or before <date>" mean the deadline IS that date; "before <date>" means the day
- * before it (ms arithmetic, so it rolls over months/years correctly). A
- * missing/undefined trigger (the bare-ISO-date case) is treated like "by".
+ * before it (ms arithmetic, so it rolls over months/years correctly).
  */
-function boundaryForTrigger(trigger: string | undefined, namedDate: Date): Date {
-  return trigger?.toLowerCase() === 'before' ? new Date(namedDate.getTime() - DAY_MS) : namedDate
+function boundaryForTrigger(trigger: string, namedDate: Date): Date {
+  return trigger.toLowerCase() === 'before' ? new Date(namedDate.getTime() - DAY_MS) : namedDate
+}
+
+/** "Events before December 29, 2026 do not count" sets the start of the period, not its end. */
+function isStartOfPeriod(m: RegExpMatchArray, text: string): boolean {
+  if (m[1].toLowerCase() !== 'before') return false
+  const restOfSentence = text.slice(m.index! + m[0].length).split(/[.;\n]/, 1)[0]
+  return /\b(?:not|never)\s+(?:be\s+)?count(?:ed)?\b|\b(?:excluded|ignored|disregarded)\b/i.test(restOfSentence)
 }
 
 /**
@@ -80,7 +86,7 @@ export function extractDatesFromClaimText(text: string): Date[] {
 
   for (const m of text.matchAll(ISO_DATE_RE)) {
     const d = endOfUtcDay(Number(m[2]), Number(m[3]) - 1, Number(m[4]))
-    if (d) dates.push(boundaryForTrigger(m[1], d))
+    if (d && !isStartOfPeriod(m, text)) dates.push(boundaryForTrigger(m[1], d))
   }
 
   for (const m of text.matchAll(END_OF_YEAR_RE)) {
@@ -90,12 +96,12 @@ export function extractDatesFromClaimText(text: string): Date[] {
 
   for (const m of text.matchAll(MONTH_DAY_YEAR_RE)) {
     const d = endOfUtcDay(Number(m[4]), MONTH_NAMES.indexOf(m[2].toLowerCase()), Number(m[3]))
-    if (d) dates.push(boundaryForTrigger(m[1], d))
+    if (d && !isStartOfPeriod(m, text)) dates.push(boundaryForTrigger(m[1], d))
   }
 
   for (const m of text.matchAll(DAY_MONTH_YEAR_RE)) {
     const d = endOfUtcDay(Number(m[4]), MONTH_NAMES.indexOf(m[3].toLowerCase()), Number(m[2]))
-    if (d) dates.push(boundaryForTrigger(m[1], d))
+    if (d && !isStartOfPeriod(m, text)) dates.push(boundaryForTrigger(m[1], d))
   }
 
   return dates

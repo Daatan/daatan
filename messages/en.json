@@ -187,6 +187,7 @@
     "aiUnevidencedNotice": "The pool behind this number currently holds no usable evidence — every article gathered for this claim failed extraction or was set aside. The estimate stands until fresh evidence lands, but nothing here backs it.",
     "settledPinSources": "Reported as decided by: <names></names>",
     "rulesDeadlineWarning": "The rules say {rulesDate}, but the Resolve By date is {resolveBy}. The forecast is resolved by its rules, so make the two agree.",
+    "claimDeadlineConflict": "The claim says {claimDate}, but the Resolve By date is {resolveBy}. Change one of them so they agree.",
     "deadlineDivergenceWarning": "The claim text implies a deadline of {claimDeadline}, which disagrees with the Resolve By date above. Consider aligning them.",
     "aiInsufficientEvidence": "Insufficient evidence",
     "aiNoSourcesYet": "No sources yet",

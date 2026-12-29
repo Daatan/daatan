@@ -37,7 +37,7 @@ export function textDateConflictMessage({ field, date }: TextDateConflict, resol
 
 /** Thrown when an edit would leave the dates in conflict; the route answers 400 with the message. */
 export class ForecastDateConflictError extends Error {
-  constructor(conflict: TextDateConflict, resolveByDatetime: Date) {
+  constructor(readonly conflict: TextDateConflict, readonly resolveByDatetime: Date) {
     super(textDateConflictMessage(conflict, resolveByDatetime))
     this.name = 'ForecastDateConflictError'
   }

@@ -85,7 +85,9 @@ describe('POST /api/forecasts/[id]/publish — dates must agree (daatan#2734)', 
 
     const res = await publish()
     expect(res.status).toBe(400)
-    expect((await res.json()).error).toMatch(/resolution rules say.*2097/)
+    const body = await res.json()
+    expect(body.error).toMatch(/resolution rules say.*2097/)
+    expect(body.dateConflict).toMatchObject({ field: 'rules', date: '2097-12-31T23:59:59.999Z' })
     expect(mockPublishForecast).not.toHaveBeenCalled()
   })
 })

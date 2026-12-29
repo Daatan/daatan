@@ -4,6 +4,7 @@ import { useState, useEffect, useReducer, useRef, useMemo } from 'react'
 import { useRouter } from 'next/navigation'
 import { Sparkles, Search, FileText, Loader2, AlertCircle, Edit2, RotateCcw, ArrowLeft, X, Plus, List, Trash2, Eye, EyeOff, ShieldCheck, Newspaper, ExternalLink, Info, type LucideIcon } from 'lucide-react'
 import { useTranslations, useLocale } from 'next-intl'
+import { dateConflictText } from '@/lib/date-conflict-text'
 import { Button } from '@/components/ui/Button'
 import { DateTimeField } from '@/components/ui/DateTimeField'
 import { SimilarForecastsWarning } from '@/components/forecasts/SimilarForecastsWarning'
@@ -70,6 +71,7 @@ export default function ExpressForecastClient({
   onInputChange
 }: ExpressForecastClientProps) {
   const t = useTranslations('expressForecast')
+  const f = useTranslations('forecast')
   const locale = useLocale()
   const router = useRouter()
 
@@ -338,7 +340,7 @@ export default function ExpressForecastClient({
   const publishFailure = (error: PublishError, fallbackKey: 'createFailed' | 'publishFailed') =>
     error.kind === 'request'
       ? error.cause
-      : new Error(localizedValidationError(error.body, t) ?? (error.body.error || t(fallbackKey)))
+      : new Error(dateConflictText(error.body, f, locale) ?? localizedValidationError(error.body, t) ?? (error.body.error || t(fallbackKey)))
 
   const handleCreatePrediction = async () => {
     const finalData = isEditing ? editForm : generated

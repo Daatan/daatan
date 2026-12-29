@@ -3,6 +3,7 @@
 // i18n, the state and the cancellation policy. A `request` error carries whatever was
 // thrown (a network failure, an abort, a body that was not JSON), because the flow
 // shows that message as is.
+import type { DateConflictBody } from '@/lib/api-error'
 import { createClientLogger } from '@/lib/client-logger'
 import { normalizeForecastTags } from '@/lib/forecast-tags'
 import type { MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
@@ -28,6 +29,7 @@ export type ApiResult<T, E = HttpError | RequestError> = { ok: true; data: T } |
 export interface RouteErrorBody {
   error?: string
   details?: Array<{ path?: unknown[] }>
+  dateConflict?: DateConflictBody
 }
 export type PublishError = HttpError<RouteErrorBody> | RequestError
 
