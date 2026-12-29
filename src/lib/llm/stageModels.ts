@@ -18,7 +18,6 @@ export const LLM_STAGES = [
   'translation_grounded',
   'search_query',
   'context_summary',
-  'ai_estimate',
   'temporal_classifier',
   'relation_typer',
   'backfill_rules',

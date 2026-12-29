@@ -271,13 +271,6 @@ export const STAGES: Readonly<Record<LlmStage, StageEntry>> = {
     eval: 'scripts/eval-context-summary.ts',
     evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-24: 72 cases, see the note' },
   },
-  ai_estimate: {
-    primary: NEXT_GEMINI,
-    params: { temperature: 0, reasoningBudget: 512 },
-    note:
-      'Moved with guess_chances, for the same reasons. On 73 resolved forecasts Brier 0.360 against 0.343 on 2.5-flash (95% interval of the difference -0.03 to +0.06). p50 10 to 3.7 s, p90 19-20 to 5.8 s.',
-    evalResult: { model: 'gemini-3.8-flash', ref: 'daatan#1763, 2026-12-25: 73 resolved forecasts, see the note' },
-  },
   temporal_classifier: {
     primary: NEXT_GEMINI,
     params: { temperature: 0, reasoningBudget: 512 },

@@ -22,7 +22,6 @@ vi.mock('@/lib/services/telegram', () => ({
   notifySecurityError: vi.fn(),
 }))
 vi.mock('@/lib/services/daatan-author', () => ({ notifyForecastOwner: vi.fn() }))
-vi.mock('@/lib/services/ai-estimate', () => ({ triggerAiProbabilityEstimate: vi.fn() }))
 
 import { POST } from '../route'
 import { createCommitment } from '@/lib/services/commitment'

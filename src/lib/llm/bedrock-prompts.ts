@@ -68,7 +68,6 @@ export type PromptName =
     | 'grounded-date-lookup'
     | 'express-search-block'
     | 'search-query'
-    | 'ai-estimate'
 
 /**
  * Every prompt this app sends to a model. This is the source of truth (#1658):
@@ -967,9 +966,6 @@ You can search the web with Google Search. Use it for the facts that decide this
 Claim: "{{claim}}"
 
 Search query:`,
-    'ai-estimate': `You are a calibrated forecasting assistant. Given the following prediction claim, estimate the probability (0–100) that it will resolve as TRUE/correct. Reply with ONLY a single integer between 0 and 100, nothing else.
-
-Claim: {{claimText}}`,
 }
 
 /**

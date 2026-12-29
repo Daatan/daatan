@@ -19,15 +19,6 @@
     }
   },
   {
-    "stage": "ai_estimate",
-    "file": "lib/services/ai-estimate.ts",
-    "model": "gemini-3.8-flash",
-    "params": {
-      "temperature": 0,
-      "thinkingBudget": 512
-    }
-  },
-  {
     "stage": "backfill_rules",
     "file": "app/api/admin/forecasts/backfill-rules/route.ts",
     "model": "gemini-3.8-flash",

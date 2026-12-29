@@ -96,7 +96,6 @@ export const PROMPT_SCHEMAS: Record<PromptName, Schema | null> = {
     'grounded-date-lookup': null,
     'express-search-block': null,
     'search-query': null,
-    'ai-estimate': null,
 }
 
 /**
