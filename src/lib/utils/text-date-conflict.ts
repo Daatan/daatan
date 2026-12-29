@@ -1,6 +1,6 @@
 import { formatDisplayDate } from '@/lib/utils/date'
 import { isDeadlineDivergent } from '@/lib/utils/deadline-divergence'
-import { extractDatesFromClaimText } from '@/lib/utils/extractDatesFromText'
+import { extractDatesFromClaimText, findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
 
 export interface TextDateConflict {
   field: 'claim' | 'rules'
@@ -28,6 +28,21 @@ export function findTextDateConflict(f: ForecastDates, now: Date = new Date()): 
     }
   }
   return null
+}
+
+/**
+ * The resolution date that would settle a conflict: a future date the claim or the rules name,
+ * which both of them accept. Null when nothing is in conflict, when no date suits both, or when
+ * several do and only the author can choose (daatan#2762). Reads English only.
+ */
+export function deadlineThatAgrees({ claimText, resolutionRules, resolveByDatetime }: ForecastDates, now: Date = new Date()): Date | null {
+  const accepted = (by: Date) =>
+    !(claimText && findClaimTextDeadlineMismatch(claimText, by))
+    && !findTextDateConflict({ claimText, resolutionRules, resolveByDatetime: by }, now)
+  if (accepted(resolveByDatetime)) return null
+  const named = [claimText, resolutionRules].flatMap((text) => (text ? extractDatesFromClaimText(text) : []))
+  const fits = new Map(named.filter((d) => d > now && accepted(d)).map((d) => [d.getTime(), d]))
+  return fits.size === 1 ? [...fits.values()][0] : null
 }
 
 export function textDateConflictMessage({ field, date }: TextDateConflict, resolveByDatetime: Date): string {

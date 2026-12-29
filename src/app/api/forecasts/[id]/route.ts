@@ -130,7 +130,7 @@ export const PATCH = withAuth(async (request, user, { params }) => {
     return NextResponse.json(updated)
   } catch (err) {
     if (err instanceof ForecastDateConflictError) {
-      return dateConflictError(err.conflict, err.resolveByDatetime, { route: 'edit', predictionId: id })
+      return dateConflictError(err.conflict, err.resolveByDatetime, {}, { route: 'edit', predictionId: id })
     }
     if (err instanceof ForecastTranslationUnavailableError) {
       return apiError('Translation service is temporarily unavailable. Please try again.', 503)

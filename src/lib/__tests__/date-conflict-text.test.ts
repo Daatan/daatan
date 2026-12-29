@@ -4,7 +4,7 @@ import { dateConflictText } from '../date-conflict-text'
 import he from '../../../messages/he.json'
 import ru from '../../../messages/ru.json'
 
-const dates = { date: '2026-12-29T23:59:59.999Z', resolveByDatetime: '2027-03-31T23:59:59.000Z' }
+const dates = { date: '2026-12-29T23:59:59.999Z', resolveByDatetime: '2027-03-31T23:59:59.000Z', suggestedDate: null }
 
 describe('dateConflictText (daatan#2762)', () => {
   it('words a refusal in the language of the page', () => {

@@ -259,12 +259,12 @@ export const POST = withAuth(async (request, user) => {
   // ambiguous one like "end of summer") — see extractDatesFromText.ts.
   const claimDeadlineMismatch = findClaimTextDeadlineMismatch(data.claimText, resolveByDatetime)
   if (claimDeadlineMismatch) {
-    return dateConflictError({ field: 'claim', date: claimDeadlineMismatch }, resolveByDatetime, { route: 'create', userId: user.id })
+    return dateConflictError({ field: 'claim', date: claimDeadlineMismatch }, resolveByDatetime, data, { route: 'create', userId: user.id })
   }
 
   // daatan#2734: the rules decide the outcome, so a deadline they name must be this one too.
   const rulesConflict = findTextDateConflict({ resolutionRules: data.resolutionRules, resolveByDatetime })
-  if (rulesConflict) return dateConflictError(rulesConflict, resolveByDatetime, { route: 'create', userId: user.id })
+  if (rulesConflict) return dateConflictError(rulesConflict, resolveByDatetime, data, { route: 'create', userId: user.id })
 
   const budget = takeLlmBudget('forecast-create', budgetCallerForUser(user))
   if (!budget.allowed) return budget.response
@@ -288,7 +288,7 @@ export const POST = withAuth(async (request, user) => {
   // Text in another language can only be checked in its English version.
   if (!normalized.isEnglish) {
     const conflict = findTextDateConflict({ ...normalized.english, resolveByDatetime })
-    if (conflict) return dateConflictError(conflict, resolveByDatetime, { route: 'create', userId: user.id })
+    if (conflict) return dateConflictError(conflict, resolveByDatetime, normalized.english, { route: 'create', userId: user.id })
   }
 
   let newsAnchorId = data.newsAnchorId

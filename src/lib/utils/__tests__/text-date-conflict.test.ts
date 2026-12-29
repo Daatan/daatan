@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { findTextDateConflict, textDateConflictMessage } from '../text-date-conflict'
+import { deadlineThatAgrees, findTextDateConflict, textDateConflictMessage } from '../text-date-conflict'
 
 const now = new Date('2026-12-01T00:00:00Z')
 const endOf2027 = new Date('2027-12-31T23:59:00Z')
@@ -42,4 +42,19 @@ describe('findTextDateConflict (daatan#2734)', () => {
   it('accepts missing rules', () => {
     expect(findTextDateConflict({ claimText: null, resolutionRules: null, resolveByDatetime: endOf2027 }, now)).toBeNull()
   })
+})
+
+describe('deadlineThatAgrees (daatan#2762)', () => {
+  const agrees = (claimText: string | null, resolutionRules: string | null) =>
+    deadlineThatAgrees({ claimText, resolutionRules, resolveByDatetime: endOf2027 }, now)?.toISOString().slice(0, 10) ?? null
+
+  it.each<[string, string | null, string | null, string | null]>([
+    ['the date the rules name', 'It happens.', 'Resolves YES if it happens by June 30, 2027.', '2027-06-30'],
+    ['the date both name', 'It happens by June 30, 2027.', 'Resolves YES if it happens by June 30, 2027.', '2027-06-30'],
+    ['the claim\'s day when the rules are a day off', 'It happens by June 30, 2027.', 'Resolves YES if it happens before June 30, 2027.', '2027-06-30'],
+    ['nothing when nothing is in conflict', 'It happens by December 31, 2027.', null, null],
+    ['nothing when moving the date would contradict the claim', 'It happens by December 31, 2027.', 'Resolves YES if it happens by June 30, 2027.', null],
+    ['nothing when several dates fit', null, 'A deal signed by June 1, 2027 and in force by September 1, 2027.', null],
+    ['nothing when the date has passed', null, 'Resolves YES if it happens by June 30, 2026.', null],
+  ])('offers %s', (_name, claimText, rules, expected) => expect(agrees(claimText, rules)).toBe(expected))
 })

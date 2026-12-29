@@ -23,6 +23,8 @@ export interface DateConflictBody {
   field: 'claim' | 'rules'
   date: string
   resolveByDatetime: string
+  /** The resolution date that would settle it, when there is exactly one. */
+  suggestedDate: string | null
 }
 
 interface ApiErrorBody {
