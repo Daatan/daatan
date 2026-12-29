@@ -30,7 +30,6 @@ vi.mock('@/lib/prisma', () => ({
 
 vi.mock('@/lib/services/telegram', () => ({ notifyNewCommitment: vi.fn(), notifyServerError: vi.fn() }))
 vi.mock('@/lib/services/notification', () => ({ createNotification: vi.fn() }))
-vi.mock('@/lib/services/ai-estimate', () => ({ triggerAiProbabilityEstimate: vi.fn() }))
 
 import { prisma } from '@/lib/prisma'
 import { createCommitment } from '../commitment'

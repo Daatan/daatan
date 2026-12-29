@@ -1,70 +1,5 @@
 [
   {
-    "stage": "ai_estimate",
-    "file": "lib/services/ai-estimate.ts",
-    "legs": [
-      {
-        "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
-        "body": {
-          "generationConfig": {
-            "responseMimeType": "text/plain",
-            "temperature": 0,
-            "thinkingConfig": {
-              "thinkingBudget": 512
-            }
-          },
-          "safetySettings": [],
-          "contents": [
-            {
-              "role": "user",
-              "parts": [
-                {
-                  "text": "<prompt>"
-                }
-              ]
-            }
-          ]
-        },
-        "timers": [
-          30000
-        ]
-      },
-      {
-        "leg": "openrouter",
-        "url": "https://openrouter.ai/api/v1/chat/completions",
-        "body": {
-          "model": "admin/chosen-model",
-          "messages": [
-            {
-              "role": "user",
-              "content": "<prompt>"
-            }
-          ],
-          "temperature": 0
-        },
-        "timers": [
-          30000
-        ]
-      },
-      {
-        "leg": "ollama",
-        "url": "http://ollama.test:11434/api/generate",
-        "body": {
-          "model": "qwen2.5:7b",
-          "prompt": "<prompt>",
-          "stream": false,
-          "options": {
-            "temperature": 0
-          }
-        },
-        "timers": [
-          30000
-        ]
-      }
-    ]
-  },
-  {
     "stage": "backfill_rules",
     "file": "app/api/admin/forecasts/backfill-rules/route.ts",
     "legs": [
@@ -277,6 +212,71 @@
   {
     "stage": "context_summary",
     "file": "app/api/forecasts/[id]/context/route.ts",
+    "legs": [
+      {
+        "leg": "gemini",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "body": {
+          "generationConfig": {
+            "responseMimeType": "text/plain",
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingBudget": 1024
+            }
+          },
+          "safetySettings": [],
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ]
+        },
+        "timers": [
+          30000
+        ]
+      },
+      {
+        "leg": "openrouter",
+        "url": "https://openrouter.ai/api/v1/chat/completions",
+        "body": {
+          "model": "admin/chosen-model",
+          "messages": [
+            {
+              "role": "user",
+              "content": "<prompt>"
+            }
+          ],
+          "temperature": 0
+        },
+        "timers": [
+          30000
+        ]
+      },
+      {
+        "leg": "ollama",
+        "url": "http://ollama.test:11434/api/generate",
+        "body": {
+          "model": "qwen2.5:7b",
+          "prompt": "<prompt>",
+          "stream": false,
+          "options": {
+            "temperature": 0
+          }
+        },
+        "timers": [
+          30000
+        ]
+      }
+    ]
+  },
+  {
+    "stage": "context_summary",
+    "file": "lib/services/draft-preview.ts",
     "legs": [
       {
         "leg": "gemini",
@@ -711,6 +711,39 @@
     ]
   },
   {
+    "stage": "outcome_time",
+    "file": "lib/services/outcome-time-suggestion.ts",
+    "legs": [
+      {
+        "leg": "gemini",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent",
+        "body": {
+          "generationConfig": {
+            "responseMimeType": "application/json",
+            "responseSchema": "sha256:f43385e0e508bc48",
+            "thinkingConfig": {
+              "thinkingLevel": "MEDIUM"
+            }
+          },
+          "safetySettings": [],
+          "contents": [
+            {
+              "role": "user",
+              "parts": [
+                {
+                  "text": "<prompt>"
+                }
+              ]
+            }
+          ]
+        },
+        "timers": [
+          60000
+        ]
+      }
+    ]
+  },
+  {
     "stage": "prediction_extract",
     "file": "lib/llm/gemini.ts",
     "legs": [
@@ -926,12 +959,15 @@
     "legs": [
       {
         "leg": "gemini",
-        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent",
+        "url": "https://generativelanguage.googleapis.com/v1beta/models/gemini-helium:generateContent",
         "body": {
           "generationConfig": {
             "responseMimeType": "application/json",
             "responseSchema": "sha256:b93236f952e555cd",
-            "temperature": 0
+            "temperature": 0,
+            "thinkingConfig": {
+              "thinkingLevel": "MEDIUM"
+            }
           },
           "safetySettings": [],
           "contents": [

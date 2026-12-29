@@ -6,6 +6,7 @@ import type { MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
 import type { DateBasis, GroundedDateOutcome } from '@/lib/llm/expressPrediction'
 import type { AssumedYear } from '@/lib/utils/assumedYear'
 import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
+import { findTextDateConflict } from '@/lib/utils/text-date-conflict'
 
 export interface GeneratedPrediction {
   claimText: string
@@ -50,6 +51,7 @@ export interface GeneratedPrediction {
   // it surfaces on the review screen instead of only at publish time). Null when
   // the claim has no explicit date phrase or it agrees with resolveByDatetime.
   claimDeadlineMismatch?: string | null
+  rulesDeadlineMismatch?: string | null
   // #2586: the author named a month and no year; `otherYear` is the one the draft did not take.
   assumedYear?: AssumedYear | null
   // #1813: 'inverted' when the server could not make the rules resolve YES on the
@@ -280,6 +282,12 @@ export function applyEdit(generated: GeneratedPrediction, editForm: EditableFiel
   const claimDeadlineMismatch = editForm.resolveByDatetime
     ? findClaimTextDeadlineMismatch(editForm.claimText, new Date(editForm.resolveByDatetime))?.toISOString() ?? null
     : null
+  const rulesDeadlineMismatch = editForm.resolveByDatetime
+    ? findTextDateConflict({
+        resolutionRules: editForm.resolutionRules,
+        resolveByDatetime: new Date(editForm.resolveByDatetime),
+      })?.date.toISOString() ?? null
+    : null
   // Once the author moves the date it is no longer the looked-up one, nor our choice of year.
   const dateMoved = editForm.resolveByDatetime !== generated.resolveByDatetime
   const groundedDate = dateMoved ? undefined : generated.groundedDate
@@ -298,7 +306,7 @@ export function applyEdit(generated: GeneratedPrediction, editForm: EditableFiel
   const { claimText, resolveByDatetime, detailsText, resolutionRules, tags, options } = editForm
   return {
     ...generated, claimText, resolveByDatetime, detailsText, resolutionRules, tags, options,
-    ungroundedYears, dateBasis, claimDeadlineMismatch, groundedDate, assumedYear, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength,
+    ungroundedYears, dateBasis, claimDeadlineMismatch, rulesDeadlineMismatch, groundedDate, assumedYear, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength,
   }
 }
 

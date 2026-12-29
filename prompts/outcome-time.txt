@@ -1,0 +1,16 @@
+A forecast has been closed. Find when its outcome became publicly known.
+
+Forecast: {{claimText}}
+Rules: {{resolutionRules}}
+Created: {{created}}
+Deadline: {{deadline}}
+Outcome: {{outcome}}
+
+Articles, oldest first (number | published, UTC | source | title | what it says):
+{{articles}}
+
+Questions:
+1. What event decided this outcome under the rules?
+2. Did the outcome become known only because the deadline passed and nothing had happened?
+3. If not, which is the first article that reports the deciding event as having happened? Give its number, or null if none does.
+4. On what date (UTC) did the deciding event happen? Give null if you cannot tell.

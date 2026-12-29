@@ -2,20 +2,10 @@ import type { OracleClaimDetail, OracleProvenanceModels, OracleProvenanceOracle,
 import type { SearchResult } from '@/lib/services/oracleSearch'
 import type { ContributingSource } from '@/lib/services/forecast-sources'
 import type { EvidencePoolArticle } from '@prisma/client'
+import { PUBLISH_PERCENT_MAX, PUBLISH_PERCENT_MIN } from '@/lib/percent-bounds'
 
-/**
- * A published probability never touches a literal 0 or 100 — our evidence is
- * *reporting*, not observation, so even a pinned outcome keeps a reporting-error
- * margin (system-model §6.2).
- *
- * Deliberately wider than the clock path's `[PIN_LOW, PIN_HIGH]` = [3, 97]
- * (`evidence-glide.ts`): that is the settlement *pin value* convention, and
- * imposing it here would compress honestly-wide intervals — a forecast that
- * means 2–98 should be allowed to say so. The only rule this bound encodes is
- * the one §6.2 states: not 0, not 100.
- */
-export const PUBLISH_PERCENT_MIN = 1
-export const PUBLISH_PERCENT_MAX = 99
+// Re-exported for this module's existing importers.
+export { PUBLISH_PERCENT_MIN, PUBLISH_PERCENT_MAX }
 
 /**
  * The requote cron (temporal-clock.ts) skips a clock write that moves the

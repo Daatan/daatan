@@ -1,5 +1,6 @@
 import { ClaimArchetype, ClaimDirection } from '@prisma/client'
 import { createLogger } from '@/lib/logger'
+import { withBaseRate } from './base-rate'
 import { withQuestionQuantity } from './question-quantity'
 import {
   getOracleBaseUrl,
@@ -715,6 +716,9 @@ export const getOraculForecast = async (
     return { forecast: null, logId: null, failureClass: 'oracle_unconfigured' }
   }
 
+  // A past-dated run must not carry a rate that counts questions resolved after its date.
+  const baseRate = options?.asOf ? {} : await withBaseRate(options?.claimArchetype)
+
   const t0 = Date.now()
   try {
     const res = await oracleFetch(cfg, '/forecast', {
@@ -744,6 +748,7 @@ export const getOraculForecast = async (
         // The question's numeric bar (daatan#2176). Log-only on retro's side
         // (confusion-flag rule 2); omitted unless THRESHOLD and parseable.
         ...withQuestionQuantity(question, options?.claimArchetype, meta.predictionId),
+        ...baseRate,
         // What the question actually means (retro #353) — e.g. that only an
         // official announcement settles it. Omitted when the claim has no rules
         // rather than defaulted, so retro's cache key (retro#510) separates

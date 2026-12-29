@@ -1,10 +1,12 @@
 'use client'
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect } from 'react'
 import { Loader2, CheckCircle, XCircle, ExternalLink, Bot, History, Compass, Hash, Pencil } from 'lucide-react'
 import { toast } from 'react-hot-toast'
 import Link from 'next/link'
 import Image from 'next/image'
 import { UserLink } from '@/components/UserLink'
+import type { DraftSource } from '@/lib/services/draft-preview'
+import { DraftAnalysisAdmin } from '@/app/forecasts/[id]/_forecast/DraftAnalysisAdmin'
 
 type PendingForecast = {
     id: string
@@ -37,41 +39,81 @@ type PendingForecast = {
         articlesUsed: number | null
         /** Figures in the question that the outcome may have revealed. */
         figures: string[]
+        /** The articles the draft was made from. */
+        sources: DraftSource[]
     } | null
 }
+
+const PAGE_SIZE = 20
 
 export default function ApprovalsPage() {
     const [predictions, setPredictions] = useState<PendingForecast[]>([])
     const [total, setTotal] = useState(0)
-    const [loadedAt, setLoadedAt] = useState(0)
-    const isLoading = loadedAt === 0
+    const [page, setPage] = useState(1)
+    const [totalPages, setTotalPages] = useState(0)
+    const [loadedPage, setLoadedPage] = useState<number | null>(null)
+    // The page `predictions` belongs to. It lags `page` while loading and when a load fails.
+    const [listPage, setListPage] = useState<number | null>(null)
+    const [reloadCount, setReloadCount] = useState(0)
+    const isLoading = loadedPage !== page
     const [actioningId, setActioningId] = useState<string | null>(null)
     const [isBulkActioning, setIsBulkActioning] = useState(false)
     const [resolvedIds, setResolvedIds] = useState<Record<string, 'approved' | 'rejected'>>({})
     const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
 
-    const fetchPending = useCallback(async () => {
-        try {
+    useEffect(() => {
+        // A response that a newer request has overtaken must not replace what is on screen.
+        let stale = false
+        const load = async () => {
             try {
-                const res = await fetch('/api/admin/approvals')
-                if (res.ok) {
-                    const data = await res.json()
-                    setPredictions(data.predictions)
-                    setTotal(data.total)
+                const res = await fetch(`/api/admin/approvals?page=${page}&limit=${PAGE_SIZE}`)
+                if (!res.ok) throw new Error(`HTTP ${res.status}`)
+                const data: { predictions: PendingForecast[]; total: number; pages: number } = await res.json()
+                if (stale) return
+                if (data.predictions.length === 0 && data.total > 0 && page > data.pages) {
+                    setPage(data.pages)
+                    return
                 }
+                const loaded = new Set(data.predictions.map((p) => p.id))
+                setPredictions(data.predictions)
+                setSelectedIds((prev) => new Set([...prev].filter((id) => loaded.has(id))))
+                setTotal(data.total)
+                setTotalPages(data.pages)
+                setListPage(page)
+                setLoadedPage(page)
             } catch {
-                // silent
+                if (stale) return
+                toast.error('Failed to load pending approvals')
+                setLoadedPage(page)
             }
-        } finally {
-            setLoadedAt(Date.now())
         }
-    }, [])
+        load()
+        return () => { stale = true }
+    }, [page, reloadCount])
 
-    useEffect(() => { fetchPending() }, [fetchPending])
+    // A failed load of another page must not leave the previous page's drafts on screen.
+    const hasList = !isLoading && listPage === page
+    const visible = hasList ? predictions : []
 
-    const unresolvedIds = predictions
+    const reload = () => setReloadCount((n) => n + 1)
+    // The delay leaves the Approved / Rejected banner readable before the card goes.
+    const reloadSoon = () => { setTimeout(reload, 800) }
+
+    const goToPage = (next: number) => {
+        setSelectedIds(new Set())
+        setPage(next)
+    }
+
+    const retry = () => {
+        setLoadedPage(null)
+        reload()
+    }
+
+    // Bulk actions are built from these two lists, so they can only reach drafts on screen.
+    const unresolvedIds = visible
         .filter((p) => !resolvedIds[p.id])
         .map((p) => p.id)
+    const selected = unresolvedIds.filter((id) => selectedIds.has(id))
 
     const allSelected = unresolvedIds.length > 0 && unresolvedIds.every((id) => selectedIds.has(id))
 
@@ -91,13 +133,6 @@ export default function ApprovalsPage() {
         })
     }
 
-    const removeResolved = (id: string) => {
-        setTimeout(() => {
-            setPredictions((prev) => prev.filter((p) => p.id !== id))
-            setSelectedIds((prev) => { const next = new Set(prev); next.delete(id); return next })
-        }, 800)
-    }
-
     const handleApprove = async (id: string) => {
         setActioningId(id)
         try {
@@ -106,7 +141,6 @@ export default function ApprovalsPage() {
                 setResolvedIds((prev) => ({ ...prev, [id]: 'approved' }))
                 setTotal((prev) => prev - 1)
                 toast.success('Forecast approved')
-                removeResolved(id)
             } else {
                 const data = await res.json().catch(() => ({}))
                 toast.error(data.error || 'Failed to approve forecast')
@@ -115,6 +149,7 @@ export default function ApprovalsPage() {
             toast.error('Network error — failed to approve')
         } finally {
             setActioningId(null)
+            reloadSoon()
         }
     }
 
@@ -131,7 +166,6 @@ export default function ApprovalsPage() {
                 setResolvedIds((prev) => ({ ...prev, [id]: 'rejected' }))
                 setTotal((prev) => prev - 1)
                 toast.success('Forecast rejected')
-                removeResolved(id)
             } else {
                 const data = await res.json().catch(() => ({}))
                 toast.error(data.error || 'Failed to reject forecast')
@@ -140,11 +174,12 @@ export default function ApprovalsPage() {
             toast.error('Network error — failed to reject')
         } finally {
             setActioningId(null)
+            reloadSoon()
         }
     }
 
     const handleBulkApprove = async () => {
-        const ids = [...selectedIds]
+        const ids = selected
         if (!confirm(`Approve ${ids.length} selected forecast${ids.length !== 1 ? 's' : ''}?`)) return
         setIsBulkActioning(true)
         setSelectedIds(new Set())
@@ -155,17 +190,17 @@ export default function ApprovalsPage() {
                 if (res.ok) {
                     setResolvedIds((prev) => ({ ...prev, [id]: 'approved' }))
                     setTotal((prev) => prev - 1)
-                    removeResolved(id)
                     approved++
                 }
             } catch { /* continue */ }
         }
         toast.success(`Approved ${approved} of ${ids.length} forecasts`)
         setIsBulkActioning(false)
+        reloadSoon()
     }
 
     const handleBulkReject = async () => {
-        const ids = [...selectedIds]
+        const ids = selected
         if (!confirm(`Reject ${ids.length} selected forecast${ids.length !== 1 ? 's' : ''}? They will be moved to VOID status.`)) return
         setIsBulkActioning(true)
         setSelectedIds(new Set())
@@ -180,17 +215,17 @@ export default function ApprovalsPage() {
                 if (res.ok) {
                     setResolvedIds((prev) => ({ ...prev, [id]: 'rejected' }))
                     setTotal((prev) => prev - 1)
-                    removeResolved(id)
                     rejected++
                 }
             } catch { /* continue */ }
         }
         toast.success(`Rejected ${rejected} of ${ids.length} forecasts`)
         setIsBulkActioning(false)
+        reloadSoon()
     }
 
     const handleApproveAll = async () => {
-        if (!confirm(`Approve all ${unresolvedIds.length} pending forecasts?`)) return
+        if (!confirm(`Approve all ${unresolvedIds.length} pending forecasts on this page?`)) return
         setIsBulkActioning(true)
         setSelectedIds(new Set())
         let approved = 0
@@ -200,13 +235,13 @@ export default function ApprovalsPage() {
                 if (res.ok) {
                     setResolvedIds((prev) => ({ ...prev, [id]: 'approved' }))
                     setTotal((prev) => prev - 1)
-                    removeResolved(id)
                     approved++
                 }
             } catch { /* continue */ }
         }
         toast.success(`Approved ${approved} forecasts`)
         setIsBulkActioning(false)
+        reloadSoon()
     }
 
     const isActioning = isBulkActioning || actioningId !== null
@@ -222,7 +257,7 @@ export default function ApprovalsPage() {
                     </p>
                 </div>
                 <div className="flex items-center gap-2">
-                    {selectedIds.size > 0 && (
+                    {selected.length > 0 && (
                         <>
                             <button
                                 onClick={handleBulkApprove}
@@ -230,7 +265,7 @@ export default function ApprovalsPage() {
                                 className="flex items-center gap-1.5 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
                             >
                                 {isBulkActioning ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                                Approve selected ({selectedIds.size})
+                                Approve selected ({selected.length})
                             </button>
                             <button
                                 onClick={handleBulkReject}
@@ -238,25 +273,25 @@ export default function ApprovalsPage() {
                                 className="flex items-center gap-1.5 px-4 py-2 bg-navy-700 border border-red-800/50 text-red-500 text-sm font-medium rounded-lg hover:bg-red-900/20 disabled:opacity-50 transition-colors"
                             >
                                 <XCircle className="w-4 h-4" />
-                                Reject selected ({selectedIds.size})
+                                Reject selected ({selected.length})
                             </button>
                         </>
                     )}
-                    {selectedIds.size === 0 && unresolvedIds.length > 1 && (
+                    {selected.length === 0 && unresolvedIds.length > 1 && (
                         <button
                             onClick={handleApproveAll}
                             disabled={isActioning}
                             className="flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
                         >
                             {isBulkActioning ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle className="w-4 h-4" />}
-                            Approve All ({unresolvedIds.length})
+                            Approve all on this page ({unresolvedIds.length})
                         </button>
                     )}
                 </div>
             </div>
 
             {/* Select-all row */}
-            {!isLoading && unresolvedIds.length > 0 && (
+            {unresolvedIds.length > 0 && (
                 <div className="flex items-center gap-2 mb-3 px-1">
                     <input
                         type="checkbox"
@@ -266,7 +301,7 @@ export default function ApprovalsPage() {
                         className="w-4 h-4 accent-blue-500 cursor-pointer"
                     />
                     <label htmlFor="select-all" className="text-sm text-gray-400 cursor-pointer select-none">
-                        {allSelected ? 'Deselect all' : `Select all (${unresolvedIds.length})`}
+                        {allSelected ? 'Deselect all' : `Select all on this page (${unresolvedIds.length})`}
                     </label>
                 </div>
             )}
@@ -275,7 +310,14 @@ export default function ApprovalsPage() {
                 <div className="flex justify-center py-16">
                     <Loader2 className="w-8 h-8 text-blue-500 animate-spin" />
                 </div>
-            ) : predictions.length === 0 ? (
+            ) : !hasList ? (
+                <div className="text-center py-16">
+                    <p className="text-gray-500 font-medium">Could not load pending approvals.</p>
+                    <button type="button" onClick={retry} className="mt-3 px-3 py-1 border rounded-sm text-sm text-gray-400 hover:bg-navy-800">
+                        Retry
+                    </button>
+                </div>
+            ) : total === 0 && predictions.length === 0 ? (
                 <div className="text-center py-16">
                     <CheckCircle className="w-12 h-12 text-green-400 mx-auto mb-3" />
                     <p className="text-gray-500 font-medium">All clear!</p>
@@ -416,6 +458,8 @@ export default function ApprovalsPage() {
                                             )}
                                         </div>
                                     )}
+
+                                    {!resolved && <DraftAnalysisAdmin id={p.id} retroSources={p.retroSimulation?.sources} />}
                                 </div>
 
                                 {/* Per-item actions — hidden once resolved */}
@@ -467,8 +511,32 @@ export default function ApprovalsPage() {
                     })}
 
                     <p className="text-xs text-gray-400 text-center pt-2">
-                        {total} forecast{total !== 1 ? 's' : ''} pending approval
+                        {total} forecast{total !== 1 ? 's' : ''} pending approval, {unresolvedIds.length} of them on this page
                     </p>
+                </div>
+            )}
+
+            {totalPages > 1 && (
+                <div className="mt-4 flex justify-between items-center text-sm text-gray-600">
+                    <div>Page {page} of {totalPages}</div>
+                    <div className="flex gap-2">
+                        <button
+                            type="button"
+                            onClick={() => goToPage(Math.max(1, page - 1))}
+                            disabled={page <= 1 || isLoading || isActioning}
+                            className="px-3 py-1 border rounded-sm disabled:opacity-50 hover:bg-navy-800"
+                        >
+                            Previous
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => goToPage(Math.min(totalPages, page + 1))}
+                            disabled={page >= totalPages || isLoading || isActioning}
+                            className="px-3 py-1 border rounded-sm disabled:opacity-50 hover:bg-navy-800"
+                        >
+                            Next
+                        </button>
+                    </div>
                 </div>
             )}
         </div>

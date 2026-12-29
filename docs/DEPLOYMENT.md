@@ -110,13 +110,12 @@ a non-`main` branch (see [VERSIONING.md](../VERSIONING.md)); CI's `Version bump`
 ```
 typecheck ───┐
 lint ────────┤
-unit-test* ──┼──► build ──┬──► build-app-image ────────┬──► deploy-staging   (push to main)
+unit-test ───┼──► build ──┬──► build-app-image ────────┬──► deploy-staging   (push to main)
 integration ─┘ (Build &   └──► build-migrations-image ─┘
                 Test)
                   build ─────► resolve-release ─────► deploy-production-gce   (tag push v*)
 
-unit-test*  = `unit-test` on PRs (related tests only, scripts/run-related-tests.sh)
-              or `unit-test-full` on push/tag (full suite, 4 shards)
+unit-test   = the full unit suite in 4 shards, on PRs and on main
 
 integration = `npm run test:integration` against the dockerized test postgres
               from docker-compose.test.yml (required since daatan#1960)
@@ -124,8 +123,8 @@ integration = `npm run test:integration` against the dockerized test postgres
 
 `build` ("Build & Test") is the required status check. It runs whenever the workflow wasn't
 cancelled (except a production dispatch, which deploys an already tested
-image: see `docs/GCP_MIGRATION.md`) and its first step fails it unless typecheck, lint, integration and the unit job
-for the event all succeeded — a skipped required check would count as passing on GitHub, so
+image: see `docs/GCP_MIGRATION.md`) and its first step fails it unless typecheck, lint, integration and the unit
+tests all succeeded — a skipped required check would count as passing on GitHub, so
 it must fail instead of skipping.
 
 The image builds and deploys are skipped on PRs. The `Version bump` check is a separate

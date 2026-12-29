@@ -25,6 +25,7 @@ export type PromptName =
     | 'bot-config-generation'
     | 'research-query-generation'
     | 'resolution-research'
+    | 'outcome-time'
     | 'topic-extraction'
     | 'guess-chances'
     | 'content-moderation'
@@ -67,7 +68,6 @@ export type PromptName =
     | 'grounded-date-lookup'
     | 'express-search-block'
     | 'search-query'
-    | 'ai-estimate'
 
 /**
  * Every prompt this app sends to a model. This is the source of truth (#1658):
@@ -156,6 +156,22 @@ Generate a structured prediction with:
 
 Return as JSON matching the schema.`,
 
+    'outcome-time': `A forecast has been closed. Find when its outcome became publicly known.
+
+Forecast: {{claimText}}
+Rules: {{resolutionRules}}
+Created: {{created}}
+Deadline: {{deadline}}
+Outcome: {{outcome}}
+
+Articles, oldest first (number | published, UTC | source | title | what it says):
+{{articles}}
+
+Questions:
+1. What event decided this outcome under the rules?
+2. Did the outcome become known only because the deadline passed and nothing had happened?
+3. If not, which is the first article that reports the deciding event as having happened? Give its number, or null if none does.
+4. On what date (UTC) did the deciding event happen? Give null if you cannot tell.`,
     'resolution-research': `You are an expert fact-checker and forecast resolver.
 Your task is to determine the outcome of the following forecast.
 
@@ -325,7 +341,7 @@ Claim: "{{claimText}}"
 Recent news articles:
 {{articlesText}}
 
-Report only what the articles say has happened or has been said, if it matters for the claim. The reader sees only your text, so write about the events themselves, never about the articles or an earlier text. Do not give an opinion, and do not say whether the claim has come true or will. Current year: {{currentYear}}.
+Report only what the articles say has happened or has been said, if it matters for the claim. The reader sees only your text, so write about the events themselves, never about the articles or an earlier text. Do not give an opinion, and do not say whether the claim has come true or will. Today is {{currentDate}}.
 If the articles contain no facts about the claim, answer only NO_RELEVANT_FACTS.`,
 
     'topic-extraction': `Extract the main topic of this article in 5-10 words suitable as a web search query. Return ONLY the search query, nothing else.
@@ -950,9 +966,6 @@ You can search the web with Google Search. Use it for the facts that decide this
 Claim: "{{claim}}"
 
 Search query:`,
-    'ai-estimate': `You are a calibrated forecasting assistant. Given the following prediction claim, estimate the probability (0–100) that it will resolve as TRUE/correct. Reply with ONLY a single integer between 0 and 100, nothing else.
-
-Claim: {{claimText}}`,
 }
 
 /**

@@ -19,15 +19,6 @@
     }
   },
   {
-    "stage": "ai_estimate",
-    "file": "lib/services/ai-estimate.ts",
-    "model": "gemini-3.8-flash",
-    "params": {
-      "temperature": 0,
-      "thinkingBudget": 512
-    }
-  },
-  {
     "stage": "backfill_rules",
     "file": "app/api/admin/forecasts/backfill-rules/route.ts",
     "model": "gemini-3.8-flash",
@@ -60,6 +51,15 @@
   {
     "stage": "context_summary",
     "file": "app/api/forecasts/[id]/context/route.ts",
+    "model": "gemini-3.8-flash",
+    "params": {
+      "temperature": 0,
+      "thinkingBudget": 1024
+    }
+  },
+  {
+    "stage": "context_summary",
+    "file": "lib/services/draft-preview.ts",
     "model": "gemini-3.8-flash",
     "params": {
       "temperature": 0,
@@ -125,6 +125,17 @@
     }
   },
   {
+    "stage": "outcome_time",
+    "file": "lib/services/outcome-time-suggestion.ts",
+    "model": "gemini-helium",
+    "params": {
+      "googleTimeoutMs": 60000,
+      "primaryOnly": true,
+      "schema": "expr: firstReportSchema",
+      "thinkingLevel": "MEDIUM"
+    }
+  },
+  {
     "stage": "prediction_extract",
     "file": "lib/llm/gemini.ts",
     "model": "gemini-3.8-flash",
@@ -156,12 +167,13 @@
   {
     "stage": "research_verdict",
     "file": "lib/services/resolutionResearch.ts",
-    "model": "gemini-3.8-flash",
+    "model": "gemini-helium",
     "params": {
       "googleTimeoutMs": 75000,
       "primaryOnly": "expr: source === 'research' || source === 'topic-draft-check'",
       "schema": "expr: researchSchema",
-      "temperature": 0
+      "temperature": 0,
+      "thinkingLevel": "MEDIUM"
     }
   },
   {

@@ -10,9 +10,10 @@ const log = createLogger('prisma')
 // is noise. Prisma error events carry no error code or call site — just
 // { timestamp, message, target } — so suppression is scoped by matching the
 // message to that one constraint: a P2002 on any other constraint, and every
-// other error, is still logged.
+// other error, is still logged. The pg adapter names the index when Postgres reports
+// it (always, so far) and the fields otherwise; both forms are matched.
 const CLAIM_COLLISION =
-  /Unique constraint failed on the fields:.*predictionId.*url_hash/s
+  /Unique constraint failed on the (?:constraint:.*evidence_pool_articles_current_url_key|fields:.*predictionId.*url_hash)/s
 
 export const isExpectedClaimCollision = (message: string): boolean =>
   CLAIM_COLLISION.test(message)

@@ -89,6 +89,14 @@ The central table (`Prediction`). Field groups:
   not edited since the trigger landed (2026-11; no backfill). Evidence-pool rows read
   before it answered the old text: `textStalePoolRowWhere` in `evidence-pool.ts`, the
   `forecast-text-stale` health alert, and the remediation scope `text-edit`.
+  Nothing re-reads them automatically, by decision (daatan#2274): such edits are rare, and a
+  re-read can move a public number, so a person starts it. After an edit that changes the
+  **meaning** of an `ACTIVE` forecast, run that scope
+  ([API.md](API.md), `POST /api/admin/evidence-pool/remediate`), once the last edit is
+  10 minutes old. Until then the published number partly answers the old question.
+  An edit of the claim made with raw SQL also skips the headline regeneration the app does on
+  save: a revision stops matching by `claimHash`, and the card falls back to the
+  `predictions.headline` written for the old claim.
 - **Outcome**: `outcomeType` (BINARY | MULTIPLE_CHOICE | NUMERIC_THRESHOLD),
   `outcomePayload` JSON, `prediction_options` rows for MC/numeric,
   `resolveByDatetime` (the platform deadline).
@@ -110,8 +118,11 @@ The central table (`Prediction`). Field groups:
   distinct settling outlets (daatan#2121: on a long-running forecast the pool
   is mostly pre-event articles, so the share alone became unreachable). The
   same bar gates the latch and the alert (`settlementBacking` in
-  `context.ts`); an unbacked pin sets the flag false and skips the
-  high-confidence Telegram alert. A **latched** forecast (`settled`) stays
+  `settlement-backing.ts`). An unbacked pin is not published at all (retro#1198):
+  `recomputeFromPool` takes the pooled estimate the pin replaced, which glides like
+  any other, and the pin stays on the snapshot as `meta.weakPin`. An Oracul that
+  does not send that estimate still gets the pin published, with the flag false and
+  no high-confidence Telegram alert. A **latched** forecast (`settled`) stays
   flagged on every write whatever its number, until it is resolved, the latch
   is cleared, or a human dismisses it — before this, the next unpinned write
   re-derived the flag from the bare level and the latch dropped out of the
@@ -222,7 +233,9 @@ Every AI-estimate write, from any path, is one `ContextSnapshot` row written by
 **`recordEstimate`** (`src/lib/services/context.ts` — the single writer since
 v1.33.0; design: retro `docs/ORACLE_VARIABLES.md` §6).
 What a write stores and announces is decided by the pure `decideEstimateWrite` in the same
-file; `recordEstimate` reads the state, writes and notifies.
+file; `recordEstimate` locks the forecast's row, reads the state and writes in one
+transaction, then notifies. The lock comes before the read, so a write that overlaps
+a pin sees the latch and is held (daatan#2540).
 
 | column | meaning |
 |---|---|
@@ -878,7 +891,8 @@ still have and this one does not.
 news-indexer's `/articles/by-url` (Phase 2 of the matching redesign, news-indexer
 `docs/MATCHING_ARCHITECTURE.md`) — an exact match against news-indexer's own `person`/`outlet`
 tables. All nullable; `author`/`personId`/`personName` were historically backfilled
-(2026-07-15: 88% author, 24% person coverage), `outletId`/`outletName` (#1131) are
+(2026-07-15: 88% author, 24% person coverage; only a finished extraction writes them, so a
+filter by `personId` misses rows that never finished one and can't be used to count failures), `outletId`/`outletName` (#1131) are
 forward-populated only — and in practice have never been populated on pool rows
 (0% coverage as of 2026-08-17; 527 of 31,195 rows on 2026-10-11, always equal to `source`).
 The credibility-feedback push therefore sends `outletName ?? source` as the author signal's
@@ -994,9 +1008,17 @@ outcome (not VOID/UNRESOLVABLE), the resolve route fire-and-forget calls
 `pushCredibilityFeedback()` in `evidence-pool.ts`, which posts the
 forecast's non-excluded, non-`opinion`-class pool articles' stances to
 retro's `POST /leaderboard/ingest` (source, stance, evidence_class,
-credibility_weight, evidence_weight, plus the boolean outcome). Storage-only
-on retro's side today — accumulates real resolution data ahead of a future
-scoring step; does not affect any live `credibility_weight`.
+credibility_weight, evidence_weight, plus the boolean outcome). Retro replays
+its source board from all such pushes at once, and since 2026-12-22 (retro#1263)
+the board sets each source's weight in the estimate.
+
+A row's `credibilityWeight` is the weight its source had when the article was
+read. `recomputeFromPool()` also sends the row's `source` name, and retro weighs
+the row by the source's record as it stands now (retro#1312); the stored value
+is the fallback. So after a resolution is made, reverted or corrected, a
+forecast picks the new weights up at its next recompute (new article, daily
+requote, admin re-publish), with no article read again. The snapshot stores the
+weights that were used; the pool row keeps the one from reading time.
 
 Only `APP_ENV=production` writes to these ledgers, for both the push and its
 retraction. Other environments log
@@ -1088,7 +1110,9 @@ their pool row.
 ## Matrix views — `source_question_cell`, `archetype_tag_base_rates`
 
 Plain read-only views (daatan#1644 items 2.1 and 2.6, migration `20261226120000_matrix_views`).
-Nothing in the app reads them and they are not in `schema.prisma`: query them with SQL. A
+They are not in `schema.prisma`: query them with SQL. The app reads one of them in one place:
+`withBaseRate()` (`src/lib/services/base-rate.ts`) sends the all-tags rate of a question's
+archetype to the Oracul as `base_rate`, which accepts it and does not use it. A
 migration that drops or retypes a column they name must drop and re-create the view.
 
 `source_question_cell` has one row per claim of one extraction. A pool row with no
@@ -1266,7 +1290,8 @@ results (`rsChange`, `brierScore`, `peerScore`, `aiScore`, `eloChange`).
 `aiSourceAtCommit` (daatan#2271) says where `aiProbabilityAtCommit` came from, by the latest
 non-clock context snapshot with a probability at or before the stake: `oracle` (it carries the
 Oracle payload, so `oracle_mean` is set), `llm` (the LLM fallback), `unknown` (no such snapshot
-yet), `claim_llm` (the claim-text-only guess backfilled after the stake), `oracle_inverted` (the
+yet), `claim_llm` (the claim-text-only guess backfilled after the stake; only on stakes made before
+v1.96.178, which removed that stage: a stake with no estimate now stays null), `oracle_inverted` (the
 Oracul's estimate of the opposite event: the forecast's rules inverted its claim, daatan#2273; set
 only by migration `20261121120000`, on 3 forecasts). Null exactly when
 `aiProbabilityAtCommit` is. Backfilled for history by migration `20261121000000`; everything
@@ -1373,13 +1398,20 @@ the specific outcome, with its basis and evidence URLs. It is **append-only** (n
 `status` is `approved` (has `cutoff_at`) or `insufficient` (no reliable cutoff could be
 established). A resolved forecast with no approved cutoff keeps its resolution but
 contributes nothing to pundit ratings. Never derive a cutoff from the deadline, the
-resolution time or `added_at`. The rule lives in `src/lib/services/outcome-cutoff.ts`
+resolution time or `added_at`. The one exception is an outcome that became known only
+because the deadline passed: there the deadline is that moment, and the resolver says so.
+Since daatan#2739 `POST /api/forecasts/[id]/resolve` writes the row itself: a binary
+`correct`/`wrong` cannot be resolved without an answer (a time, the deadline, or "cannot be
+established"). The rule lives in `src/lib/services/outcome-cutoff.ts`
 (`isScorableReading`): undated readings never score; a day-precision `published_date`
 (date-only, or a midnight-UTC placeholder) scores only when that whole day, in any
 timezone, precedes the cutoff; a reading flagged `settled` never scores. It is applied in
 `loadResolvedPunditStances` (so every recalculation path) and, fix-forward, in
-`pushCredibilityFeedback` when a cutoff is on record at push time — retro's ledger is not
-rewritten. The elections app applies the same rule from the same table. The public source
+`pushCredibilityFeedback`: without an approved cutoff no source or author reading is sent,
+only the settlement pin (daatan#2739). Recording a cutoff on an already resolved forecast,
+or correcting it, withdraws the forecast's entry from retro's ledgers and sends it again
+under the new cutoff (`refreshCredibilityFeedback`). Entries pushed before 2026-12-27
+without a cutoff stay until one is recorded. The elections app applies the same rule from the same table. The public source
 page's "Calls before the outcome" block (`/sources/[name]`, daatan#2340) uses the same rule
 and the same approved cutoffs to pick which of an outlet's articles count; it shows their
 mean lean, not a score.
@@ -1451,7 +1483,8 @@ carries `dropped:{event,date,release}` when the lookup named a date that the rel
 read as one edition of a recurring publication the forecast doesn't pin, or when that check
 failed, daatan#2297; `stageTimings.releaseCheckMs` is the check's time), or
 `{fired:true,status:"found",event,date,sourceUrl,adopted}`; `dateBasis` is the
-value *after* the lookup, so `found`+`adopted` rows read `from_sources`;
+value *after* the lookup, so `found`+`adopted` rows read `from_sources`, or `assumed` when
+`sourceUrl` is empty (daatan#2445);
 `draftSearch`, the draft's own Google Search (daatan#2290; off for now, so `null`):
 `{queries}`, or `null` when the leg that answered had no search). Every attempt's `details.definedness` holds the #2166 claim-definedness verdict; the
 author's re-check of an edited claim, or a publish over an unclear verdict, adds a
@@ -1507,3 +1540,11 @@ anchor time).
    sibling row is settled history — only a failed row with **no** successful
    sibling blocks `migrate deploy`. Check with:
    `select migration_name, finished_at is not null as ok, rolled_back_at is not null as rb from _prisma_migrations where migration_name = '<name>' order by started_at;`
+8. **`resolutionOutcome` says whether the claim came true, not whether the AI was right.**
+   `wrong` on a forecast the AI held near 3% means the AI was right. To judge an estimate, compare
+   its number with the outcome (`correct` = 1, `wrong` = 0).
+9. **A recomputed pool number is not the number on the page.** An open-ended forecast is published
+   after the time glide, and a settled one is held at its pin. Before saying that a change moves
+   forecasts, compare against `confidence` / `aiCiLow` / `aiCiHigh`, or replay the glide
+   ("Replaying the published number" above). A move of several points in the raw pool can be 0 or 1
+   on the page.

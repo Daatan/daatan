@@ -1,6 +1,45 @@
 /** A binary commitment's implied P(YES) on 0–1, the `p` its Brier is scored on. */
 export const stakeProbability = (cuCommitted: number): number => (cuCommitted + 100) / 200
 
+/** Brier score of a 50/50 answer: a stake at it earns no RS, and one below it counts as correct. */
+export const COIN_FLIP_BRIER = 0.25
+
+export interface CommitmentScore {
+  /** The stated probability on 0–1 that the Brier score judges. */
+  p: number
+  brierScore: number
+  rsChange: number
+  /** Brier of the community minus the user's; positive means the user did better. Null without a snapshot. */
+  peerScore: number | null
+  /** The same against the AI estimate. */
+  aiScore: number | null
+}
+
+/**
+ * Score one stake on a resolved forecast; `resolvePrediction` stores the result. On
+ * MULTIPLE_CHOICE the stake is P(the picked option) in percent, and `outcome` is whether that
+ * option won; every other type stakes −100..100 on the claim. The two snapshots were taken at
+ * commit time, on 0–1.
+ */
+export function scoreCommitment({ isMultipleChoice, cuCommitted, outcome, communityProbability, aiProbability }: {
+  isMultipleChoice: boolean
+  cuCommitted: number
+  outcome: 0 | 1
+  communityProbability: number | null
+  aiProbability: number | null
+}): CommitmentScore {
+  const p = isMultipleChoice ? cuCommitted / 100 : stakeProbability(cuCommitted)
+  const brier = (probability: number) => Math.pow(probability - outcome, 2)
+  const brierScore = brier(p)
+  return {
+    p,
+    brierScore,
+    rsChange: Math.round((COIN_FLIP_BRIER - brierScore) * 100),
+    peerScore: communityProbability == null ? null : brier(communityProbability) - brierScore,
+    aiScore: aiProbability == null ? null : brier(aiProbability) - brierScore,
+  }
+}
+
 /**
  * Community probability for a binary forecast: the mean of committers' stated
  * estimates. Each commit's implied P(YES) is (cuCommitted + 100) / 200 — the

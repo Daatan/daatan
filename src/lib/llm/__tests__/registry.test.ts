@@ -25,6 +25,7 @@ const paramsSchema = z
   .object({
     temperature: z.number().min(0).max(2).optional(),
     reasoningBudget: z.number().int().min(0).optional(),
+    reasoningLevel: z.enum(['LOW', 'MEDIUM', 'HIGH']).optional(),
     maxTokens: z.number().int().positive().optional(),
     googleSearch: z.boolean().optional(),
   })

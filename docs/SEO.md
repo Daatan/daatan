@@ -367,8 +367,8 @@ build one from `req.nextUrl`.
 The allowlist lives in `src/lib/top-level-routes.ts` and covers locales, `src/app` route
 dirs, metadata routes and `public/` entries. `__tests__/config/top-level-routes.test.ts`
 fails when it drifts from the filesystem, so **a new top-level route or `public/` file must
-be added there**. `scripts/run-related-tests.sh` runs it on every push and PR. `vitest related`
-can't select it, because it reads the filesystem instead of importing the routes. Still 200: paths the proxy matcher skips (anything starting with `api`,
+be added there**. The pre-push hook always runs it (`scripts/run-related-tests.sh`), and CI runs the
+whole suite. `vitest related` can't select it, because it reads the filesystem instead of importing the routes. Still 200: paths the proxy matcher skips (anything starting with `api`,
 `_next/static`, `favicon.ico`, …) and a bad id under a route that still has a `loading.tsx`
 (`/authors/[author]/*`, `/leaderboard/ai`, `/leaderboard/versus`, `/notifications`,
 `/commitments`), which also sends `noindex`. `/forecasts/<bad-slug>` answers 404 since daatan#2450.
@@ -519,6 +519,10 @@ After that the root shows the
 forecast feed as before. The feed itself stays indexable at `/forecasts`; the root's own
 indexable content is now the home-v5 page. The left menu has "Forecasts" → `/forecasts` and
 "Home" → `/home` (hidden on self-host).
+
+`watchdog.yml` sends the same cookie, by name, to check the feed at `/`, and it counts any redirect on
+the pages it checks (`/`, `/forecasts`, `/leaderboard`, `/auth/signin`) as a failure. If you rename the
+cookie or redirect one of those pages, change the workflow in the same PR.
 
 **Path (2026-11-16):** the page lived at the preview path `/home-v5` until v1.70.5; it is now
 `/home` (`/he/home`, …), and `/home-v5` (with or without a locale prefix) 301-redirects there

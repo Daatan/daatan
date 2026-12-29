@@ -4,10 +4,10 @@ import { buildContextPrompt, usableSummary } from '../contextSummary'
 const article = { title: 'Talks resume', source: 'Reuters', publishedDate: '2026-12-20', snippet: 'Envoys met in Doha.' }
 
 describe('buildContextPrompt', () => {
-  it('puts the claim, the year and every article with its snippet into the prompt', async () => {
-    const prompt = await buildContextPrompt('A deal is signed', null, [article, { title: 'Second', snippet: 'Text two.' }], 2026)
+  it('puts the claim, the date of the run and every article with its snippet into the prompt', async () => {
+    const prompt = await buildContextPrompt('A deal is signed', null, [article, { title: 'Second', snippet: 'Text two.' }], new Date('2026-12-21T09:00:00Z'))
     expect(prompt).toContain('A deal is signed')
-    expect(prompt).toContain('Current year: 2026')
+    expect(prompt).toContain('Today is 2026-12-21.')
     expect(prompt).toContain('[Article 1]\nTitle: Talks resume\nSource: Reuters\nPublished: 2026-12-20\nSnippet: Envoys met in Doha.')
     expect(prompt).toContain('[Article 2]\nTitle: Second\nSource: Unknown\nPublished: Unknown\nSnippet: Text two.')
     expect(prompt).not.toContain('Text now on the page')
@@ -15,7 +15,7 @@ describe('buildContextPrompt', () => {
   })
 
   it('asks to update the text already on the page', async () => {
-    const prompt = await buildContextPrompt('A deal is signed', 'Talks stalled in May.', [article], 2026)
+    const prompt = await buildContextPrompt('A deal is signed', 'Talks stalled in May.', [article])
     expect(prompt).toContain('Text now on the page:\n"Talks stalled in May."')
   })
 })

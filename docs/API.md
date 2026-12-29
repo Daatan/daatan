@@ -73,6 +73,8 @@ Create a new prediction (status = DRAFT).
 
 `tags` is normalised before validation (`normalizeForecastTags`, `src/lib/forecast-tags.ts`). Entries are trimmed. Empty, non-string and over-50-character entries are dropped, duplicates (by slug) are removed, and the list is cut to `MAX_FORECAST_TAGS` (5). A body with too many tags is therefore accepted with the first 5 kept instead of failing with `400` (daatan#1787).
 
+**Dates must agree (daatan#1404, daatan#2734).** `400` when the claim names an explicit deadline that is not the day of `resolveByDatetime`, or when the resolution rules name only deadlines more than 72 h away from it (`findTextDateConflict`, `src/lib/utils/text-date-conflict.ts`). A text in another language is checked in its English version. The same check answers `400` on `PATCH /api/forecasts/[id]` and on publish, and `409` on approve and on `PATCH /api/admin/forecasts/[id]` that makes a draft `ACTIVE`. An edit that touches none of claim, rules and date is not checked.
+
 **Response** `201` — created prediction with author, newsAnchor, options
 
 **`asDaatan: true` (admin only, daatan#2301)** — publish under the Daatan account (`username: daatan`, created on first use by `getOrCreateDaatanUser()`, `src/lib/services/daatan-author.ts`). Daatan becomes `authorId`; the caller is recorded in `prediction_creators`, which no public read selects. `403` for a non-admin. `POST /api/forecasts/[id]/publish` lets any admin publish such a draft, and the author notifications (`NEW_COMMITMENT`, `COMMENT_ON_FORECAST`) go to the recorded creator instead of the Daatan account. The forecast page shows admins a "Created by" line. The username `daatan` is reserved: signup skips it and the profile form refuses it (`isReservedUsername`, `src/lib/daatan-account.ts`), and the account is left off the leaderboards.
@@ -103,7 +105,7 @@ Delete forecast. Only DRAFT status allowed (admin can delete any).
 ---
 
 ### `POST /api/forecasts/[id]/publish` — Auth
-Transition DRAFT → ACTIVE. Author only.
+Transition DRAFT → ACTIVE. Author only. `400` when the dates disagree (see `POST /api/forecasts`).
 
 ---
 
@@ -120,10 +122,16 @@ Resolve a prediction. Processes all commitments, distributes rewards, updates ba
   "correctOptionId": "cuid",  // required for MULTIPLE_CHOICE
   "resolutionOverrodePin": true,         // required when the outcome contradicts the Oracul pin / extreme confidence (daatan#1234)
   "earlyResolutionAcknowledged": true    // required for "wrong"/"unresolvable" before the deadline (daatan#2076)
+  "outcomeTime":                            // required for "correct"/"wrong" on a BINARY forecast (daatan#2739), one of:
+    { "kind": "event", "at": "2026-12-10T20:13:21Z", "url": "https://..." }  // first public report; explicit offset, not in the future
+    // { "kind": "deadline" }               // known only because the deadline passed; it must have passed
+    // { "kind": "unknown" }                // cannot be established: no source gets credit
 }
 ```
 
 **400** when a required acknowledgment is missing. The pre-deadline gate uses `claimDeadline`, falling back to `resolveByDatetime` (`detectEarlyResolution`, `src/lib/utils/early-resolution.ts`). `correct` and `void` are never gated.
+
+`outcomeTime` is saved as a `prediction_outcome_cutoffs` row in the same transaction (`event`/`deadline` → `approved`, `unknown` → `insufficient`), so the credibility push that follows already uses it. A later correction goes through `POST /api/admin/forecasts/[id]/outcome-cutoff`.
 
 **Response** — the updated `Prediction` row, plus `timings` (daatan#1139): how long the transaction's two phases took — `scoringMs` (per-commitment Brier/RS/Glicko-2) and `updatingMs` (ELO + per-tag rating write-back). `ResolutionForm.tsx`'s "Scoring commitments…" / "Updating ratings…" step labels use these to self-calibrate their client-side timer (`@/lib/forecast-timing`, same EWMA pattern as forecast creation), the same way `POST /api/forecasts/[id]/research`'s `timings` already calibrates its own step labels.
 
@@ -310,6 +318,11 @@ The chosen source is recorded in `externalReasoning` on the snapshot (`"TruthMac
 
 ---
 
+### `POST /api/forecasts/[id]/outcome-time` — Admin / Resolver
+Suggest when a BINARY forecast's outcome became known, to prefill the resolve form (daatan#2739). **Body** `{ "outcome": "correct" | "wrong" }`. The model picks an article from the forecast's evidence pool, or says the deadline passed; the returned time is that article's own publication date or the deadline, never one the model wrote. Returns `{ suggestion }`: `{ kind: "event", at, url, title, source, event, dateOnly }`, `{ kind: "deadline", at, event }`, or `null`. Nothing is saved. Within a day of the hand-recorded time on 16 of 30 forecasts, so a human has to confirm it. 30 calls per hour per user; `400` for a non-binary forecast, `404` when AI features are off.
+
+---
+
 ### `POST /api/forecasts/[id]/research` — Auth
 AI-assisted resolution research for resolvers. Searches for recent articles about the forecast claim (Oracul → 3-way parallel local fallback; the window extends 3 days past the deadline to catch post-event confirmation coverage), always adds LLM-generated targeted queries on top — raw-claim searches tend to surface roundups whose snippets omit the specific entity (daatan#1467) — then asks an LLM to suggest a resolution outcome and evidence links. The verdict prompt also gets up to 12 rows of the forecast's evidence pool: settlement assertions first, then the most recently added, each with the claim the extractor read in that article (daatan#2180). Rate-limited to 10 calls per hour per user. Requires `RESOLVER` or `ADMIN` role.
 
@@ -382,7 +395,7 @@ LLM-translate the forecast's claim/details/rules and card `headline` (daatan#181
 ### `POST /api/forecasts/express/generate` — Auth
 Generate an "express" forecast via AI from a URL or topic.
 
-The draft can also search by itself (daatan#2290, the `googleSearch` stage param on Gemini Flash-Lite), but that is off: the result's `draftSearch` field (`{ queries }`, or `null` for a leg without search) is `null` for now. When the draft came from a leg without search and reports its resolution date as `assumed` (#1706), one extra call asks Gemini on Vertex, with the native `googleSearch` tool, for the date of the scheduled event the forecast hinges on (`src/lib/llm/groundedDateLookup.ts`). A date at most 100 days out goes through one more short call (`src/lib/llm/groundedDateRelease.ts`): the next edition of a recurring publication (an index, ranking or statistic) counts only when the input or claim names that edition, so for an open-ended claim the date is discarded (daatan#2297). A found date is put in front of the model as a `[Reference]` block and the forecast is drafted again, so the claim text, rules and `resolveByDatetime` stay coherent and `dateBasis` comes back `from_sources`. Vertex only — the lookup bypasses the LLM fallback chain, which has no grounding; with no Vertex credentials, a failed call, or no scheduled date found, the first draft is returned unchanged with its "assumed date" warning. The lookup starts beside moderation and search on the author's input (#1890; a bare URL waits for the drafted claim) and is aborted when not needed, so the assumed path adds one re-draft (~5 s) plus whatever part of the lookup outlasts search and the first draft. The result's `groundedDate` field records what happened.
+The draft can also search by itself (daatan#2290, the `googleSearch` stage param on Gemini Flash-Lite), but that is off: the result's `draftSearch` field (`{ queries }`, or `null` for a leg without search) is `null` for now. When the draft came from a leg without search and reports its resolution date as `assumed` (#1706), one extra call asks Gemini on Vertex, with the native `googleSearch` tool, for the date of the scheduled event the forecast hinges on (`src/lib/llm/groundedDateLookup.ts`). A date at most 100 days out goes through one more short call (`src/lib/llm/groundedDateRelease.ts`): the next edition of a recurring publication (an index, ranking or statistic) counts only when the input or claim names that edition, so for an open-ended claim the date is discarded (daatan#2297). A found date is put in front of the model as a `[Reference]` block and the forecast is drafted again, so the claim text, rules and `resolveByDatetime` stay coherent and `dateBasis` comes back `from_sources`. When the lookup names no source URL the date is still used, but `dateBasis` is reported as `assumed`, so the review screen asks the author to confirm it (daatan#2445). Vertex only — the lookup bypasses the LLM fallback chain, which has no grounding; with no Vertex credentials, a failed call, or no scheduled date found, the first draft is returned unchanged with its "assumed date" warning. The lookup starts beside moderation and search on the author's input (#1890; a bare URL waits for the drafted claim) and is aborted when not needed, so the assumed path adds one re-draft (~5 s) plus whatever part of the lookup outlasts search and the first draft. The result's `groundedDate` field records what happened.
 
 When the input names a month without a year ("till June"), the year in the resolution date is ours, even though the model reports `explicit_in_claim`. The result's `assumedYear` field (`{ month, otherYear }`, month 0-11, or `null`) says so (#2586, `src/lib/utils/assumedYear.ts`, no LLM call). The review screen names the date taken and offers the other year; picking it drafts again with that year added to the input. `null` when the deadline is under 60 days away, or the input states the year or a relative one ("next year"). Recorded in `forecast_creation_attempts.details.assumedYear`.
 
@@ -706,7 +719,7 @@ Bulk-submit every URL in the sitemap to IndexNow. No-op without `INDEXNOW_KEY`; 
 Recompute `PunditTagRating` for one tag: archive the tag's rows to `pundit_tag_rating_archives`, delete them, then replay full history (`ensurePunditTagRatingsSeeded`). The replay scores only readings published before each forecast's outcome cutoff, and skips forecasts with no approved cutoff (daatan#2144). The only path that computes pundit ratings (daatan#1293). `?tag=` (default `israeli-elections-2026`); `404` for an unknown tag. Returns `{ tagSlug, updated, changed, scoringVersion, elapsedMs }`; an archive is kept only when `changed`. Driven daily at 06:15 UTC by `.github/workflows/pundit-ratings-recalculate.yml`.
 
 ### `GET|POST /api/admin/forecasts/[id]/outcome-cutoff` — Admin
-The outcome-time cutoff for a forecast (daatan#2144): the earliest reliably verifiable public confirmation that its specific outcome occurred. `POST { status: 'approved' | 'insufficient', cutoffAt?, basis, evidenceUrls? }` appends a decision (`201 { cutoff }`); `approved` needs `cutoffAt` (ISO 8601 with an explicit offset) and at least one evidence URL, `insufficient` records that no reliable cutoff can be established. Append-only: a correction is another `POST`, and the newest row is in force. `GET` → `{ cutoffs }`, newest first. `404` for an unknown forecast.
+The outcome-time cutoff for a forecast (daatan#2144): the earliest reliably verifiable public confirmation that its specific outcome occurred. `POST { status: 'approved' | 'insufficient', cutoffAt?, basis, evidenceUrls? }` appends a decision (`201 { cutoff, ledger }`); `approved` needs `cutoffAt` (ISO 8601 with an explicit offset) and at least one evidence URL, `insufficient` records that no reliable cutoff can be established. Append-only: a correction is another `POST`, and the newest row is in force. On a resolved binary forecast the `POST` also withdraws its entry from retro's source and author ledgers and sends it again under the new cutoff (daatan#2739); `ledger` is `refreshed`, `not_applicable` (not a resolved binary), `skipped` (ledger writes are off here) or `failed` (the decision is saved; `POST` again to retry). `GET` → `{ cutoffs }`, newest first. `404` for an unknown forecast.
 
 ### `GET /api/admin/rating-feedback` — Admin
 Aggregates the manual number-rating feedback loop (daatan#1223) for the admin Ratings tab: `{ promptsSent, totalVotes, responseRate, ratingDistribution, byRater, votes }`, where each vote joins the article, the forecast and the frozen Oracul numbers the rater saw.
@@ -747,7 +760,10 @@ Analytics for Express forecast creation attempts. Returns success rate, daily br
 Replay ELO history from scratch over all resolved commitments. Used after data corrections.
 
 ### `GET /api/admin/approvals` — Admin / Resolver / Approver
-List forecasts with status `PENDING_APPROVAL`. A retro draft carries `retroSimulation.figures`: the figures in its question that no report from before the event had (`docs/RETRO_SIMULATIONS.md`, "Figure mark").
+List forecasts with status `PENDING_APPROVAL`, newest first (ties by id). `?page=` (default 1) and `?limit=` (default 20, at most 100); returns `predictions`, `total` and `pages`. A retro draft carries `retroSimulation.figures`: the figures in its question that no report from before the event had (`docs/RETRO_SIMULATIONS.md`, "Figure mark"); and `retroSimulation.sources`: the articles it was made from.
+
+### `POST /api/admin/approvals/[id]/analyze` — Admin / Approver
+"Analyze context" for a pending draft: searches the news, asks the Oracul and writes a summary. Nothing is saved to the forecast. A retro draft gets the analysis stored when it was made (`asOf` is its date), with no new search. **Returns** `{ asOf, summary, probability, insufficientData, sources }`; `stance: null` marks an article the Oracul did not use. `400` when the forecast is not awaiting approval, `503` when the search finds nothing.
 
 ### `GET /api/admin/users`
 List all users.

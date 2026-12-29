@@ -492,6 +492,8 @@ Two cron routes have no scheduled caller at all — no workflow, no EventBridge 
 
 Since #1952 the scheduled workflows target production only (staging is normally off, #2089); `watchdog.yml` and `cert-expiry.yml` check staging only while its GCE VM is running (daatan#2463).
 
+A step with no `shell:` runs under `bash -e`, without `pipefail`: in `fetch | jq …` a failed fetch passes as success with empty output. Start a step that has such a pipeline with `set -o pipefail`, or give it `shell: bash`, which turns `pipefail` on.
+
 Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`, `backfill-english-canonical.yml`, `backfill-oracle-sources.yml`, `backfill-tags.yml` (re-push resolved forecasts' topic tags to the Oracul, #1917). `android-release.yml` uploads to a Play testing track on `android-v*` tags, `android/**` pushes to `main` and dispatch, and on the 1st of each month (05:23) builds without uploading (see `android/README.md`); `version.yml`, `terraform-validate.yml` (when `terraform/**` changes) and `docker-build-check.yml` (builds both images without pushing when `Dockerfile`/`.dockerignore` change, #1960) run on pull requests. Dependabot (`.github/dependabot.yml`) opens weekly npm, Docker and GitHub Actions update PRs.
 
 #### Deploy Workflow (`deploy.yml`)
@@ -512,7 +514,7 @@ Manual-only workflows: `rollback.yml`, `staging-up.yml`, `release-selfhost.yml`,
 
 **Build Stage** (parallel jobs, Node.js 24):
 - `Type check` and `Lint`
-- `Unit tests` — on PRs, only tests related to changed files (`scripts/run-related-tests.sh`); on `main` pushes, the full suite sharded 4 ways (`Unit tests (full suite)`)
+- `Unit tests` — the full suite in 4 shards, on PRs and on `main` pushes
 - `Integration Tests` (`npm run test:integration`) — required (#1985)
 - `Build & Test` — the required status check: a gate that fails (never skips) if any test job failed, plus `next build` (PRs only), `npm audit --audit-level=critical` and the env-var parity check
 - On `main` pushes (not `v*` tags): `Build & Push App Image` and `Build & Push Migrations Image` to Artifact Registry, started in parallel with the tests (#1992); no AWS access
@@ -883,6 +885,20 @@ AWS_PROFILE=daatan
 | Push to `main` | Staging (staging.daatan.com) |
 | Push tag `v*` | Production (daatan.com) |
 | Manual workflow | Either environment |
+
+**When a PR will not merge and your change is not the reason:**
+
+- **CodeQL never started.** A ruleset on `main` also requires CodeQL results, and now and then its
+  run does not start for a commit. The PR then stays `BLOCKED` with nothing red. Closing and
+  reopening did not help (seen on #2092); pushing an empty commit did.
+- **The branch is behind `main`.** The required checks are strict: rebase, and bump the version again
+  ([VERSIONING.md](./VERSIONING.md)).
+- **`Build & Test` fails on `npm audit` in every PR at once.** A new critical advisory was published
+  for a package we already use. Fix it in a PR of its own, not in yours.
+- **GitGuardian flags a translation file.** It can read a sample email next to a password label in
+  `messages/*.json` as a credential. If the value is only a placeholder,
+  mark the incident as a false positive; don't rewrite the text. If it is a real secret, rotate it
+  first: it stays in the PR's history even after a later commit removes it.
 
 ### Testing
 

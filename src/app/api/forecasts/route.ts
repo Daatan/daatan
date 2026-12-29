@@ -14,6 +14,7 @@ import { createLogger } from '@/lib/logger'
 import { toError } from '@/lib/utils/error'
 import { withRetry } from '@/lib/utils/retry'
 import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
+import { findTextDateConflict, textDateConflictMessage } from '@/lib/utils/text-date-conflict'
 import { formatDisplayDate } from '@/lib/utils/date'
 import { tagSlug } from '@/lib/utils/tag-slug'
 import { getOrCreateDaatanUser } from '@/lib/services/daatan-author'
@@ -265,6 +266,10 @@ export const POST = withAuth(async (request, user) => {
     )
   }
 
+  // daatan#2734: the rules decide the outcome, so a deadline they name must be this one too.
+  const rulesConflict = findTextDateConflict({ resolutionRules: data.resolutionRules, resolveByDatetime })
+  if (rulesConflict) return apiError(textDateConflictMessage(rulesConflict, resolveByDatetime), 400)
+
   const budget = takeLlmBudget('forecast-create', budgetCallerForUser(user))
   if (!budget.allowed) return budget.response
 
@@ -282,6 +287,12 @@ export const POST = withAuth(async (request, user) => {
   if (moderationResult.isOffensive) {
     const cleanReason = moderationResult.reason.replace('OFFENSIVE_INPUT:', '').trim()
     return apiError(`Moderation: ${cleanReason}`, 400)
+  }
+
+  // Text in another language can only be checked in its English version.
+  if (!normalized.isEnglish) {
+    const conflict = findTextDateConflict({ ...normalized.english, resolveByDatetime })
+    if (conflict) return apiError(textDateConflictMessage(conflict, resolveByDatetime), 400)
   }
 
   let newsAnchorId = data.newsAnchorId

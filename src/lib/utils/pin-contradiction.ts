@@ -1,3 +1,5 @@
+import { AWAITING_AI_RESOLUTION_HIGH, AWAITING_AI_RESOLUTION_LOW } from '@/lib/percent-bounds'
+
 /**
  * Resolve-time pin-acknowledgment gate (daatan#1234 check #2). The Oracul's
  * settlement pin and its extreme-confidence band both fire off the same
@@ -10,8 +12,6 @@
  * to compare, so no contradiction is reported. `settled` is still exposed
  * separately in the return value purely for UI copy (pin vs. band wording).
  */
-const AWAITING_AI_RESOLUTION_LOW = 10
-const AWAITING_AI_RESOLUTION_HIGH = 90
 
 export type ResolutionOutcome = 'correct' | 'wrong' | 'void' | 'unresolvable'
 

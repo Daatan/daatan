@@ -84,6 +84,19 @@ describe('generateExpressPrediction — claimDeadlineMismatch (#1706)', () => {
     expect(new Date(result.claimDeadlineMismatch!).getUTCMonth()).toBe(5) // June, 0-indexed
   })
 
+  it('daatan#2734: flags rules that name another deadline', async () => {
+    mockPrediction({
+      claimText: 'The thing will happen by December 31, 2099',
+      resolveByDatetime: '2099-12-31T23:59:59Z',
+      resolutionRules: 'Resolves YES if it happens by December 31, 2098.',
+    })
+
+    const result = await generateExpressPrediction('some input', undefined, true)
+
+    expect(result.claimDeadlineMismatch).toBeNull()
+    expect(result.rulesDeadlineMismatch).toBe('2098-12-31T23:59:59.999Z')
+  })
+
   it('is null (skipSources path) when the claim and resolveByDatetime agree', async () => {
     mockPrediction({
       claimText: 'Israel will hold Knesset elections by December 31, 2027',

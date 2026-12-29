@@ -62,6 +62,8 @@ export interface ResolvedPoolEstimate extends SingleRunEstimate {
    * not a pool aggregate and nothing is glided.
    */
   meanEvidenceAgeDays?: number | null
+  /** See `PoolRecompute.weakPin`. Set on the `pool` outcome only. */
+  weakPin?: PoolRecompute['weakPin']
 }
 
 /**
@@ -208,5 +210,6 @@ export async function resolvePooledEstimate(
     nEff: pool.nEff,
     ageAdjustedMass: pool.ageAdjustedMass,
     meanEvidenceAgeDays: pool.meanEvidenceAgeDays,
+    weakPin: pool.weakPin,
   }
 }

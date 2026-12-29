@@ -176,6 +176,7 @@ export async function republishForecasts(predictionIds: string[], apply: boolean
           nEff: resolved.nEff,
           ageAdjustedMass: resolved.ageAdjustedMass,
           meanEvidenceAgeDays: resolved.meanEvidenceAgeDays,
+          weakPin: resolved.weakPin,
           oracleSnapshot: {
             mean: probability,
             std: stanceStdToPercent(resolved.std),

@@ -3,13 +3,15 @@ import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { hashUrl } from '@/lib/utils/hash'
 import { approvedCutoffs, isScorableReading } from '@/lib/services/outcome-cutoff'
-import { percentToStance, toClaimsDetail, type EnrichedOracleSource } from '@/lib/services/oracle-snapshot'
+import { percentToStance, stanceToPercent, toClaimsDetail, type EnrichedOracleSource } from '@/lib/services/oracle-snapshot'
+import { settlementBacking, type WeakPin } from '@/lib/services/settlement-backing'
 import type { EvidenceDispute, EvidencePoolArticle, ClaimArchetype, ClaimDirection, PredictionStatus } from '@prisma/client'
 import { getOracleConfig, oracleFetch } from '@/lib/services/oracleClient'
 import { claimArchetypeParam, claimDirectionParam, TRANSPORT_NULL_REASONS } from '@/lib/services/oracle'
 import { leftoverReason } from '@/lib/services/oracle-outcomes'
 import { parseIngestResolutionResponse, parsePoolAggregateResponse, parseRetractResponse } from '@/lib/services/upstream-schemas'
 import { createLogger } from '@/lib/logger'
+import { withBaseRate } from './base-rate'
 import { withQuestionQuantity } from './question-quantity'
 import { publishedForecastWhere } from '@/lib/forecast-visibility'
 import { DAY_MS } from '@/lib/time'
@@ -1103,11 +1105,20 @@ export interface PoolAggregateApiResponse {
    *  (daatan#2525). Null when no dated row carries weight, and absent from an Oracul
    *  older than retro#1215. */
   mean_evidence_age_days?: number | null
+  /** The pooled estimate a settlement pin replaced, stance space (retro#1198). Null without a
+   *  pin or when nothing could be pooled under it, and absent from an older Oracul. */
+  unpinned_mean?: number | null
+  unpinned_std?: number | null
+  unpinned_ci_low?: number | null
+  unpinned_ci_high?: number | null
   /** True when a would-be settlement pin was suppressed and the pooled mean stands. */
   settlement_suppressed?: boolean | null
   /** Why: `settlement_conflict` (valid settled votes in both directions),
    *  `settlement_event_dates_disagree`, … Null when nothing was suppressed. */
   settlement_suppression_reason?: string | null
+  /** The source weight used for each row, by the `source` name sent (retro#1312). A name
+   *  missing here kept its stored weight; absent from an older Oracul. */
+  credibility_weights?: Record<string, number> | null
 }
 
 /**
@@ -1249,6 +1260,9 @@ export interface PoolRecompute {
   /** See `PoolAggregateApiResponse.settlement_suppression_reason`. Null when no pin was
    *  suppressed, and from an Oracul that does not send the field. */
   settlementSuppressionReason: string | null
+  /** Set when the Oracul pinned but the pool does not back the pin: `mean`/`ciLow`/`ciHigh`
+   *  are then the ordinary pool estimate and `settled` is false (retro#1198). */
+  weakPin?: WeakPin
 }
 
 const ALREADY_OCCURRED_MIN_ROWS = 5
@@ -1351,6 +1365,7 @@ export async function recomputeFromPool(
   auditAlreadyOccurredAtCreation(predictionId, usable, claimCreatedAt)
 
   const resolutionRules = shadowContext ? await resolutionRulesForShadow(predictionId) : null
+  const baseRate = await withBaseRate(claimArchetype)
 
   let res: Response
   try {
@@ -1362,6 +1377,10 @@ export async function recomputeFromPool(
           stance: a.stance,
           certainty: a.certainty,
           credibility_weight: a.credibilityWeight,
+          // With the source's name, retro weighs the row by the source's record as it stands
+          // now; the weight stored at reading time is its fallback (retro#1312). So a changed
+          // resolution reaches this forecast at its next recompute, with no article re-read.
+          source: a.source,
           relevance_score: a.relevanceScore,
           evidence_weight: a.evidenceWeight,
           published_date: a.publishedDate,
@@ -1421,6 +1440,8 @@ export async function recomputeFromPool(
         // `question`. Log-only on retro's side (confusion-flag rule 2); omitted when
         // there is no question or no parse.
         ...withQuestionQuantity(claimText && claimText.trim().length >= 5 ? claimText.trim() : null, claimArchetype, predictionId),
+        // Accepted and not used by retro (daatan#1644 item 2.6).
+        ...baseRate,
         // Read only by retro's digest shadow (retro#1201), which logs a model's reading
         // of the pool beside the pooled mean: the id joins its ledger to this forecast,
         // the rules complete the prompt it was backtested with. Neither reaches the
@@ -1458,25 +1479,70 @@ export async function recomputeFromPool(
     return { kind: 'unavailable' }
   }
   return {
-    mean: agg.mean,
-    std: agg.std,
-    ciLow: agg.ci_low,
-    ciHigh: agg.ci_high,
     articlesUsed: agg.articles_used,
-    settled: agg.settled,
+    ...(await publishableEstimate(predictionId, agg, usable)),
     insufficientData: agg.insufficient_data,
     reason: agg.reason,
     poolSize: pool.length,
     usableSize: usable.length,
     excludedCount,
     incompleteCount,
-    usableArticles: usable,
+    // The weights behind this number, not the ones stored at reading time: a snapshot
+    // records them, and the page shows them (retro#1312).
+    usableArticles: withUsedWeights(usable, agg.credibility_weights),
     evidenceMass: agg.evidence_mass ?? null,
     nEff: agg.n_eff ?? null,
     ageAdjustedMass: agg.age_adjusted_mass ?? null,
     meanEvidenceAgeDays: agg.mean_evidence_age_days ?? null,
     settlementSuppressionReason: agg.settlement_suppressed ? (agg.settlement_suppression_reason ?? null) : null,
   }
+}
+
+type PublishableEstimate = Pick<PoolRecompute, 'mean' | 'std' | 'ciLow' | 'ciHigh' | 'settled' | 'weakPin'>
+
+/**
+ * The estimate to publish from an aggregate: the Oracul's own, except that a settlement pin
+ * the pool does not back gives way to the pooled estimate it replaced (retro#1198, Mark
+ * 2026-12-28). Such a pin never latched, but it used to put 97 or 3 on the page all the same.
+ *
+ * Here rather than in each writer, so a push, an analyze run, a re-publish, the backfill and
+ * the daily requote agree, and the number then glides like any other pool number.
+ *
+ * Unchanged where it does not apply: a latched forecast is held at its pin whatever the pool
+ * says (daatan#2558), and without the `unpinned_*` fields (an older Oracul, or a pin over a
+ * pool that would abstain) there is no other number to publish.
+ */
+async function publishableEstimate(
+  predictionId: string,
+  agg: PoolAggregateApiResponse,
+  usable: PoolRecomputeArticle[],
+): Promise<PublishableEstimate> {
+  const asSent = { mean: agg.mean, std: agg.std, ciLow: agg.ci_low, ciHigh: agg.ci_high, settled: agg.settled }
+  const { unpinned_mean: mean, unpinned_std: std, unpinned_ci_low: ciLow, unpinned_ci_high: ciHigh } = agg
+  if (!agg.settled || mean == null || std == null || ciLow == null || ciHigh == null) return asSent
+
+  const { backed, ...counts } = settlementBacking({
+    sources: usable.map((a) => ({ settled: a.settled, outletName: a.outletName, sourceName: a.source })),
+  })
+  if (backed) return asSent
+  const forecast = await prisma.prediction.findUnique({ where: { id: predictionId }, select: { settled: true } })
+  if (forecast?.settled) return asSent
+
+  const weakPin: WeakPin = { probability: stanceToPercent(agg.mean), ...counts }
+  log.info({ predictionId, ...weakPin, unpinned: stanceToPercent(mean) }, 'event=weak_pin_not_published')
+  return { mean, std, ciLow, ciHigh, settled: false, weakPin }
+}
+
+function withUsedWeights(
+  articles: PoolRecomputeArticle[],
+  used: Record<string, number> | null | undefined,
+): PoolRecomputeArticle[] {
+  if (!used) return articles
+  const byName = new Map(Object.entries(used))
+  return articles.map((a) => ({
+    ...a,
+    credibilityWeight: (a.source !== null ? byName.get(a.source) : undefined) ?? a.credibilityWeight,
+  }))
 }
 
 export interface IngestResolutionApiResponse {
@@ -1662,36 +1728,36 @@ function consensusAt(
  *
  * Fire-and-forget: callers must `.catch()` the returned promise themselves,
  * matching `addArticlesToPool`'s own convention — this never blocks or alters
- * the resolution response.
+ * the resolution response. Resolves to false only when the send to retro failed.
  */
 export async function pushCredibilityFeedback(
   predictionId: string,
   outcome: boolean,
   resolvedAt: Date,
-): Promise<void> {
-  if (!retroLedgerWritesAllowed(predictionId, 'push')) return
+): Promise<boolean> {
+  if (!retroLedgerWritesAllowed(predictionId, 'push')) return true
   // daatan#2217: a retro simulation is all-YES by selection, so its readings feed only the
   // retro-only source board, never retro's main credibility ledger — including via the
   // resolved-forecast backfills that call this for every match.
   const retro = await prisma.retroSimulation.findUnique({ where: { predictionId }, select: { predictionId: true } })
-  if (retro) return
+  if (retro) return true
 
   const cfg = getOracleConfig()
-  if (!cfg) return
+  if (!cfg) return true
 
   const allRows = await getPoolArticles(predictionId)
-  // Outcome-time cutoff (daatan#2144): once a cutoff is on record, only readings published
-  // before the outcome was publicly known feed the source/author ledgers. Fix-forward only:
-  // retro's ledger keeps what earlier pushes stored. With no cutoff on record the push is
-  // unchanged, so record the cutoff before resolving where it matters.
+  // Outcome-time cutoff (daatan#2144): only readings published before the outcome was publicly
+  // known feed the source/author ledgers. With no approved cutoff none do (daatan#2739):
+  // recording one later sends them, see `refreshCredibilityFeedback`.
   const cutoff = (await approvedCutoffs([predictionId])).get(predictionId)
-  const pool = cutoff ? allRows.filter((a) => isScorableReading(a, cutoff)) : allRows
+  if (!cutoff) log.info({ predictionId }, 'event=credibility_feedback_without_cutoff')
+  const pool = allRows.filter((a) => isScorableReading(a, cutoff))
   const usable = pool.filter(
     (a) => !a.excluded && a.evidenceClass !== 'opinion' && a.source !== null && a.stance !== null,
   )
   const authorSignals = pool.filter((a) => !a.excluded && a.authorLean !== null)
   const settlementSnapshot = await getSettlementPinSnapshot(predictionId, resolvedAt)
-  if (usable.length === 0 && authorSignals.length === 0 && settlementSnapshot === null) return
+  if (usable.length === 0 && authorSignals.length === 0 && settlementSnapshot === null) return true
 
   // Fourth lane (retro#356): the claim's temporal archetype, so retro can
   // condition a resolved base rate on it — the target its shadow hazard prior
@@ -1756,11 +1822,11 @@ export async function pushCredibilityFeedback(
     })
   } catch (err) {
     log.warn({ predictionId, err }, 'event=credibility_feedback_ingest_failed')
-    return
+    return false
   }
   if (!res.ok) {
     log.warn({ predictionId, status: res.status }, 'event=credibility_feedback_ingest_failed')
-    return
+    return false
   }
 
   // Retro already recorded the push; a body it can't be read from only loses the counts below.
@@ -1779,6 +1845,29 @@ export async function pushCredibilityFeedback(
     },
     'event=credibility_feedback_ingest',
   )
+  return true
+}
+
+/** `failed` = retro may hold the old readings or none; recording the cutoff again retries. */
+export type RefreshResult = 'refreshed' | 'not_applicable' | 'skipped' | 'failed'
+
+/**
+ * Rebuild a resolved forecast's ledger entry after its outcome cutoff was recorded or corrected
+ * (daatan#2739). Retro ignores a second push for a known id, and one resolved without a cutoff
+ * may already be known through its settlement pin, so the old entry is withdrawn first.
+ */
+export async function refreshCredibilityFeedback(predictionId: string): Promise<RefreshResult> {
+  const prediction = await prisma.prediction.findUnique({
+    where: { id: predictionId },
+    select: { outcomeType: true, status: true, resolvedAt: true },
+  })
+  const resolved = prediction?.status === 'RESOLVED_CORRECT' || prediction?.status === 'RESOLVED_WRONG'
+  if (!resolved || prediction.outcomeType !== 'BINARY' || !prediction.resolvedAt) return 'not_applicable'
+
+  const retracted = await retractCredibilityFeedback(predictionId)
+  if (retracted.status !== 'ok') return retracted.status
+  const sent = await pushCredibilityFeedback(predictionId, prediction.status === 'RESOLVED_CORRECT', prediction.resolvedAt)
+  return sent ? 'refreshed' : 'failed'
 }
 
 /** Pool rows added in a window, split by whether they became usable evidence. */

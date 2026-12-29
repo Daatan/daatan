@@ -3,8 +3,10 @@ import type { OutcomeType, PredictionStatus } from '@prisma/client'
 import { Prisma } from '@prisma/client'
 import { prisma, type TransactionClient } from '@/lib/prisma'
 import { deadlineEndsAt } from '@/lib/utils/date'
+import { findTextDateConflict, ForecastDateConflictError } from '@/lib/utils/text-date-conflict'
 import { slugify, generateUniqueSlug } from '@/lib/utils/slugify'
 import { tagConnectOrCreate } from '@/lib/services/tag'
+import { stakeProbability } from '@/lib/forecast-math'
 import { normalizeForecastTags, withIsraeliElectionsTag } from '@/lib/forecast-tags'
 import { hashUrl } from '@/lib/utils/hash'
 import { embedText, embedAndStoreForecast } from '@/lib/services/embedding'
@@ -16,6 +18,7 @@ import { scheduleCreationEstimate } from '@/lib/services/creation-estimate'
 import { createLogger } from '@/lib/logger'
 import { auditResolveByDatetime, auditClaimDeadlineMismatch } from '@/lib/services/deadline-normalisation'
 import { notifySearchEngines } from '@/lib/services/indexnow'
+import { retroDraftSources } from '@/lib/services/draft-preview'
 import { recordEstimate } from '@/lib/services/context'
 import { draftFigures } from '@/lib/services/retro-generator/precision'
 import { findForecastView } from '@/lib/services/forecast-view'
@@ -32,14 +35,14 @@ import {
 
 const log = createLogger('forecast')
 
-/** True when `err` is a Prisma P2002 unique-constraint violation on the `slug` column. */
+/**
+ * True when `err` is a Prisma P2002 unique-constraint violation on `predictions.slug`. The
+ * message is the one place every Prisma version names the constraint: the pg adapter no
+ * longer fills `meta.target`. `unique-violation.integration.test.ts` checks the real error.
+ */
 function isSlugUniqueConstraintError(err: unknown): boolean {
-  if (typeof err !== 'object' || err === null) return false
-  if (!('code' in err) || err.code !== 'P2002') return false
-  if (!('meta' in err) || typeof err.meta !== 'object' || err.meta === null) return false
-  if (!('target' in err.meta)) return false
-  const target = err.meta.target
-  return Array.isArray(target) && target.includes('slug')
+  return err instanceof Error && 'code' in err && err.code === 'P2002'
+    && /Unique constraint failed on the (?:constraint: `predictions_slug_key`|fields: \(`slug`\))/.test(err.message)
 }
 
 // Structural check (not `instanceof`): Prisma throws P2025 ("record required but
@@ -236,7 +239,7 @@ export function enrichPredictions(
     // linear transform, so plugging the DB-computed avg into the same formula is
     // exactly equivalent without re-fetching every row.
     const communityProb = pred.outcomeType === 'BINARY' && avgCuCommitted !== null
-      ? Math.round(((avgCuCommitted + 100) / 200) * 100)
+      ? Math.round(stakeProbability(avgCuCommitted) * 100)
       : null
 
     const options = pred.options?.map((opt) => ({
@@ -883,6 +886,30 @@ function withoutContextFindings(norm: NormalizedForecast): NormalizedForecast {
   return { ...norm, verification: { ...v, status, problems } }
 }
 
+const UNRESOLVED_STATUSES = ['DRAFT', 'ACTIVE', 'PENDING', 'PENDING_APPROVAL']
+
+/** daatan#2734: refuse an edit of the claim, the rules or the date that leaves them naming
+ *  different deadlines. An edit of anything else passes, so an old conflict blocks nothing. */
+function assertDatesAgree(
+  existing: { status: string; resolveByDatetime: Date } | null,
+  before: StoredText,
+  after: Partial<StoredText>,
+  newResolveBy?: string | Date | null,
+) {
+  if (!existing || !UNRESOLVED_STATUSES.includes(existing.status)) return
+  const resolveByDatetime = newResolveBy ? new Date(newResolveBy) : existing.resolveByDatetime
+  // The form sends the date back without its seconds, so compare days.
+  const day = (d: Date) => d.toISOString().slice(0, 10)
+  const dateMoved = !!newResolveBy && day(resolveByDatetime) !== day(existing.resolveByDatetime)
+  if (!dateMoved && after.claimText === undefined && after.resolutionRules === undefined) return
+  const conflict = findTextDateConflict({
+    claimText: after.claimText !== undefined ? after.claimText : before.claimText,
+    resolutionRules: after.resolutionRules !== undefined ? after.resolutionRules : before.resolutionRules,
+    resolveByDatetime,
+  })
+  if (conflict) throw new ForecastDateConflictError(conflict, resolveByDatetime)
+}
+
 /** Direct write: the submitted text IS the canonical (an English-authored forecast, or an
  *  edit that changes no text). Only the changed fields' translations are dropped. */
 async function directUpdateForecast(id: string, data: UpdateForecastData, english: StoredText, reopen = false) {
@@ -930,6 +957,7 @@ async function saveOriginalLanguageEdit(
   data: UpdateForecastData,
   english: StoredText,
   reopen = false,
+  existing: Parameters<typeof assertDatesAgree>[0] = null,
 ) {
   const rows = await prisma.predictionTranslation.findMany({
     where: { predictionId: id, language: lang, fieldName: { in: [...TRANSLATABLE_FIELDS] } },
@@ -945,6 +973,7 @@ async function saveOriginalLanguageEdit(
 
   const changed = changedTextFields(data, english, original)
   if (changed.length === 0) {
+    assertDatesAgree(existing, english, {}, data.resolveByDatetime)
     return directUpdateForecast(
       id,
       { ...data, claimText: undefined, detailsText: undefined, resolutionRules: undefined },
@@ -987,6 +1016,8 @@ async function saveOriginalLanguageEdit(
       }
     }
   }
+
+  assertDatesAgree(existing, english, newEnglish, data.resolveByDatetime)
 
   const claimChanged = changed.includes('claimText')
   const result = await prisma.$transaction(async (tx) => {
@@ -1064,8 +1095,19 @@ export async function updateForecast(id: string, data: UpdateForecastData) {
     existing.originalLanguage !== 'en' &&
     TRANSLATABLE_FIELDS.some((f) => data[f] !== undefined)
   ) {
-    return saveOriginalLanguageEdit(id, existing.originalLanguage, data, english, reopen)
+    return saveOriginalLanguageEdit(id, existing.originalLanguage, data, english, reopen, existing)
   }
+
+  const changed = changedTextFields(data, english)
+  assertDatesAgree(
+    existing,
+    english,
+    {
+      claimText: changed.includes('claimText') ? data.claimText : undefined,
+      resolutionRules: changed.includes('resolutionRules') ? data.resolutionRules : undefined,
+    },
+    data.resolveByDatetime,
+  )
 
   return directUpdateForecast(id, data, english, reopen)
 }
@@ -1220,16 +1262,17 @@ export async function listPendingApprovals({ page, limit }: { page: number; limi
       },
       skip: (page - 1) * limit,
       take: limit,
-      orderBy: { createdAt: 'desc' },
+      // Drafts saved in the same batch can share createdAt; without the id a page boundary could skip one.
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
     }),
     prisma.prediction.count({ where }),
   ])
 
-  // The frozen evidence is large and only the figure check reads it, so it stays on the server.
+  // The frozen evidence is large, so it stays on the server: the page gets the figures and the article list.
   const listed = predictions.map(({ retroSimulation, ...p }) => {
     if (!retroSimulation) return { ...p, retroSimulation: null }
     const { evidence, ...retro } = retroSimulation
-    return { ...p, retroSimulation: { ...retro, figures: draftFigures(p.claimText, { eventDate: retro.eventDate, evidence }) } }
+    return { ...p, retroSimulation: { ...retro, figures: draftFigures(p.claimText, { eventDate: retro.eventDate, evidence }), sources: retroDraftSources(evidence) } }
   })
   return { predictions: listed, total, pages: Math.ceil(total / limit) }
 }

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 vi.mock('@/lib/prisma', () => {
   const prisma = {
+    $queryRaw: vi.fn().mockResolvedValue([]),
     evidencePoolArticle: {
       findMany: vi.fn(),
       findFirst: vi.fn(),
@@ -11,7 +12,9 @@ vi.mock('@/lib/prisma', () => {
       count: vi.fn(),
     },
     predictionOutcomeCutoff: {
-      findMany: vi.fn().mockResolvedValue([]),
+      findMany: vi.fn().mockResolvedValue([
+        { predictionId: 'pred-1', status: 'approved', cutoffAt: new Date('2026-07-15T12:00:00Z') },
+      ]),
     },
     retroSimulation: {
       findUnique: vi.fn().mockResolvedValue(null),
@@ -66,6 +69,7 @@ import {
   POOL_RECOMPUTE_TIMEOUT_MS,
   pushCredibilityFeedback,
   retractCredibilityFeedback,
+  refreshCredibilityFeedback,
   claimArticleForExtraction,
   claimArticlesForExtraction,
   failClaimedArticles,
@@ -755,6 +759,52 @@ describe('recomputeFromPool', () => {
     expect(out?.usableArticles.map((a) => a.id)).toEqual(['art-1'])
   })
 
+  // retro#1198: a pin the pool does not back gives way to the estimate it replaced.
+  describe('a settlement pin with weak backing', () => {
+    const PINNED = {
+      ...AGGREGATE, mean: 0.94, std: 0, ci_low: 0.82, ci_high: 0.98, settled: true,
+      unpinned_mean: 0.33, unpinned_std: 0.4, unpinned_ci_low: 0.18, unpinned_ci_high: 0.48,
+    }
+    const pool = (settling: number, total: number) =>
+      findMany.mockResolvedValue(
+        Array.from({ length: total }, (_, i) =>
+          poolArticle({ id: `art-${i}`, outletName: `Outlet ${i % 2}`, settled: i < settling })) as never,
+      )
+    const run = async (body: Record<string, unknown> = PINNED) => {
+      mockOraculFetch.mockResolvedValue({ ok: true, json: async () => body } as never)
+      return recomputeFromPool('pred-1', null, null)
+    }
+    beforeEach(() => predictionFindUnique.mockResolvedValue({ settled: false } as never))
+
+    it('returns the unpinned estimate and records the pin it set aside', async () => {
+      pool(2, 9)
+      expect(await run()).toMatchObject({
+        mean: 0.33, std: 0.4, ciLow: 0.18, ciHigh: 0.48, settled: false,
+        weakPin: { probability: 97, settling: 2, total: 9, outlets: 2 },
+      })
+    })
+
+    it('leaves a backed pin alone, at the same share bar the latch uses', async () => {
+      pool(2, 8)
+      const out = await run()
+      expect(out).toMatchObject({ mean: 0.94, ciLow: 0.82, ciHigh: 0.98, settled: true })
+      expect(out).not.toHaveProperty('weakPin')
+    })
+
+    it('leaves a latched forecast to its pin (daatan#2558)', async () => {
+      pool(2, 9)
+      predictionFindUnique.mockResolvedValue({ settled: true } as never)
+      expect(await run()).toMatchObject({ mean: 0.94, settled: true })
+    })
+
+    it('publishes the pin when the Oracul sends no other number', async () => {
+      pool(2, 9)
+      const nulls = { unpinned_mean: null, unpinned_std: null, unpinned_ci_low: null, unpinned_ci_high: null }
+      expect(await run({ ...PINNED, ...nulls })).toMatchObject({ mean: 0.94, settled: true })
+      expect(await run({ ...AGGREGATE, mean: 0.94, settled: true })).toMatchObject({ mean: 0.94, settled: true })
+    })
+  })
+
   it('sends each row\'s settlement anchor date and the claim window metadata', async () => {
     findMany.mockResolvedValue([
       poolArticle({ settled: true, settlementEventDate: '2026-07-14' }),
@@ -786,6 +836,19 @@ describe('recomputeFromPool', () => {
     expect(bodies[0].question_quantity).toEqual({ comparator: '>=', value: 130, unit: 'USD per barrel' })
     expect('question_quantity' in bodies[1]).toBe(false)
     expect('question_quantity' in bodies[2]).toBe(false)
+  })
+
+  it('sends base_rate for a classified claim and omits it otherwise (daatan#1644)', async () => {
+    findMany.mockResolvedValue([poolArticle()] as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => AGGREGATE } as never)
+    vi.mocked(prisma.$queryRaw).mockResolvedValueOnce([{ base_rate: 0.6 }])
+
+    await recomputeFromPool('pred-1', null, null, null, 'THRESHOLD' as never)
+    await recomputeFromPool('pred-1', null, null)
+
+    const bodies = mockOraculFetch.mock.calls.map((c) => JSON.parse((c[2] as { body: string }).body))
+    expect(bodies[0].base_rate).toBe(0.6)
+    expect('base_rate' in bodies[1]).toBe(false)
   })
 
   it('omits claim_created_at/claim_archetype entirely when unclassified — retro must fail open', async () => {
@@ -835,6 +898,30 @@ describe('recomputeFromPool', () => {
       { title: 'A headline', consensus_view: 'divided' },
       { title: null, consensus_view: null },
     ])
+  })
+
+  it("sends the source's name and reports the weights the Oracul used (retro#1312)", async () => {
+    const rows = [
+      poolArticle({ source: 'ynet.co.il', credibilityWeight: 1 }),
+      poolArticle({ id: 'art-2', source: 'constructor', credibilityWeight: 0.9 }),
+      poolArticle({ id: 'art-3', source: null, credibilityWeight: 0.8 }),
+    ]
+    findMany.mockResolvedValue(rows as never)
+    mockOraculFetch.mockResolvedValue({
+      ok: true,
+      json: async () => ({ ...AGGREGATE, credibility_weights: { 'ynet.co.il': 1.058 } }),
+    } as never)
+
+    const out = await recomputeOk('pred-1', null, null)
+
+    const body = JSON.parse((mockOraculFetch.mock.calls[0][2] as { body: string }).body)
+    // The stored weight still goes out: it is the fallback when the source has no current one.
+    expect(body.sources).toMatchObject([
+      { source: 'ynet.co.il', credibility_weight: 1 },
+      { source: 'constructor', credibility_weight: 0.9 },
+      { source: null, credibility_weight: 0.8 },
+    ])
+    expect(out?.usableArticles.map((a) => a.credibilityWeight)).toEqual([1.058, 0.9, 0.8])
   })
 
   it('sends added_at (ingest time) alongside published_date, not instead of it', async () => {
@@ -1424,15 +1511,109 @@ describe('pushCredibilityFeedback', () => {
   it('never throws when the Oracul returns a non-OK status', async () => {
     findMany.mockResolvedValue([poolArticle()] as never)
     mockOraculFetch.mockResolvedValue({ ok: false, status: 500 } as never)
-    await expect(pushCredibilityFeedback('pred-1', true, resolvedAt)).resolves.toBeUndefined()
+    await expect(pushCredibilityFeedback('pred-1', true, resolvedAt)).resolves.toBe(false)
     expect(mockLogger.warn).toHaveBeenCalled()
   })
 
   it('never throws when the fetch itself rejects', async () => {
     findMany.mockResolvedValue([poolArticle()] as never)
     mockOraculFetch.mockRejectedValue(new Error('network down'))
-    await expect(pushCredibilityFeedback('pred-1', true, resolvedAt)).resolves.toBeUndefined()
+    await expect(pushCredibilityFeedback('pred-1', true, resolvedAt)).resolves.toBe(false)
     expect(mockLogger.warn).toHaveBeenCalled()
+  })
+})
+
+describe('outcome cutoff in the ledger push (daatan#2739)', () => {
+  const resolvedAt = new Date('2026-07-17T00:00:00.000Z')
+  const cutoffs = vi.mocked(prisma.predictionOutcomeCutoff.findMany)
+  const cutoffAt = (iso: string) => [{ predictionId: 'pred-1', status: 'approved', cutoffAt: new Date(iso) }] as never
+  const calls = () =>
+    mockOraculFetch.mock.calls.map(([, path, init]) => ({
+      path,
+      method: init?.method,
+      body: init?.body ? JSON.parse(init.body as string) : undefined,
+    }))
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    vi.stubEnv('APP_ENV', 'production')
+    mockGetOracleConfig.mockReturnValue({ baseUrl: 'http://oracle', key: 'k' })
+    snapshotFindFirst.mockResolvedValue(null as never)
+    findMany.mockResolvedValue([
+      poolArticle({ id: 'before', source: 'before.com', publishedDate: '2026-07-01T10:00:00Z', authorLean: 0.5 }),
+      poolArticle({ id: 'after', source: 'after.com', publishedDate: '2026-07-12T10:00:00Z', authorLean: 0.9 }),
+      poolArticle({ id: 'settled', source: 'settled.com', publishedDate: '2026-07-01T10:00:00Z', settled: true }),
+    ] as never)
+    predictionFindUnique.mockResolvedValue({
+      outcomeType: 'BINARY', status: 'RESOLVED_WRONG', resolvedAt, claimArchetype: null, tags: [],
+    } as never)
+    mockOraculFetch.mockResolvedValue({ ok: true, json: async () => ({ already_ingested: false, sources_recorded: 1 }) } as never)
+  })
+  afterEach(() => {
+    vi.unstubAllEnvs()
+  })
+
+  it('sends only readings published before the cutoff', async () => {
+    cutoffs.mockResolvedValueOnce(cutoffAt('2026-07-10T00:00:00Z'))
+    await pushCredibilityFeedback('pred-1', true, resolvedAt)
+    const { body } = calls()[0]
+    expect(body.sources.map((x: { source: string }) => x.source)).toEqual(['before.com'])
+    expect(body.author_signals).toHaveLength(1)
+  })
+
+  it.each([
+    ['no cutoff', []],
+    ['an insufficient cutoff', [{ predictionId: 'pred-1', status: 'insufficient', cutoffAt: null }]],
+  ])('sends nothing with %s', async (_name, rows) => {
+    cutoffs.mockResolvedValueOnce(rows as never)
+    await expect(pushCredibilityFeedback('pred-1', true, resolvedAt)).resolves.toBe(true)
+    expect(mockOraculFetch).not.toHaveBeenCalled()
+  })
+
+  it('still sends the settlement pin without a cutoff, with no readings', async () => {
+    cutoffs.mockResolvedValueOnce([])
+    snapshotFindFirst.mockResolvedValue({ oracleSnapshot: { mean: 97, ciLow: 91, ciHigh: 99, settled: true } } as never)
+    await pushCredibilityFeedback('pred-1', true, resolvedAt)
+    expect(calls()[0].body).toMatchObject({ sources: [], author_signals: [], settlement_snapshot: { settled: true } })
+  })
+
+  it('refresh withdraws the old entry, then sends the recorded outcome under the new cutoff', async () => {
+    cutoffs.mockResolvedValueOnce(cutoffAt('2026-07-10T00:00:00Z'))
+    await expect(refreshCredibilityFeedback('pred-1')).resolves.toBe('refreshed')
+    expect(calls()).toMatchObject([
+      { path: '/leaderboard/ingest/pred-1', method: 'DELETE' },
+      { path: '/leaderboard/ingest', method: 'POST', body: { outcome: false, resolved_at: resolvedAt.toISOString() } },
+    ])
+    expect(calls()[1].body.sources).toHaveLength(1)
+  })
+
+  it('refresh does not send when the withdrawal failed: retro would ignore it as a duplicate', async () => {
+    mockOraculFetch.mockResolvedValue({ ok: false, status: 500 } as never)
+    await expect(refreshCredibilityFeedback('pred-1')).resolves.toBe('failed')
+    expect(mockOraculFetch).toHaveBeenCalledTimes(1)
+  })
+
+  it('refresh reports a failed send', async () => {
+    mockOraculFetch
+      .mockResolvedValueOnce({ ok: true, json: async () => ({}) } as never)
+      .mockResolvedValueOnce({ ok: false, status: 500 } as never)
+    await expect(refreshCredibilityFeedback('pred-1')).resolves.toBe('failed')
+  })
+
+  it.each([
+    ['an open forecast', { outcomeType: 'BINARY', status: 'ACTIVE', resolvedAt: null }],
+    ['a void one', { outcomeType: 'BINARY', status: 'VOID', resolvedAt }],
+    ['a multiple-choice one', { outcomeType: 'MULTIPLE_CHOICE', status: 'RESOLVED_CORRECT', resolvedAt }],
+  ])('refresh leaves %s alone', async (_name, row) => {
+    predictionFindUnique.mockResolvedValue(row as never)
+    await expect(refreshCredibilityFeedback('pred-1')).resolves.toBe('not_applicable')
+    expect(mockOraculFetch).not.toHaveBeenCalled()
+  })
+
+  it('refresh never writes outside production', async () => {
+    vi.stubEnv('APP_ENV', 'staging')
+    await expect(refreshCredibilityFeedback('pred-1')).resolves.toBe('skipped')
+    expect(mockOraculFetch).not.toHaveBeenCalled()
   })
 })
 
@@ -2212,7 +2393,7 @@ describe('response shape check (daatan#2386)', () => {
   it('still logs the ingest when retro answers it with an unreadable body', async () => {
     findMany.mockResolvedValue([poolArticle()] as never)
     mockOraculFetch.mockResolvedValue({ ok: true, json: async () => ({ accepted: true }) } as never)
-    await expect(pushCredibilityFeedback('pred-1', true, new Date('2026-07-17T00:00:00Z'))).resolves.toBeUndefined()
+    await expect(pushCredibilityFeedback('pred-1', true, new Date('2026-07-17T00:00:00Z'))).resolves.toBe(true)
     expect(mockLogger.warn.mock.calls.filter(isShapeWarning)).toHaveLength(1)
     expect(mockLogger.info).toHaveBeenCalledWith(
       expect.objectContaining({ predictionId: 'pred-1', alreadyIngested: undefined, sourcesRecorded: undefined }),

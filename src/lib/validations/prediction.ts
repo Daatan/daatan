@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { outcomeTimeSchema } from '@/lib/utils/outcome-time'
 import { MAX_FORECAST_TAGS, MAX_TAG_LENGTH, normalizeForecastTags } from '@/lib/forecast-tags'
 import { MIN_RESOLUTION_RULES_LENGTH } from '@/lib/resolution-rules'
 
@@ -173,6 +174,9 @@ export const resolvePredictionSchema = z.object({
   // outcome is being declared before the claim's deadline. Required (server-enforced)
   // in that case, ignored otherwise.
   earlyResolutionAcknowledged: z.boolean().optional(),
+  // daatan#2739: when the outcome became publicly known. Required (server-enforced) for a
+  // BINARY 'correct'/'wrong', ignored otherwise.
+  outcomeTime: outcomeTimeSchema.optional(),
 })
 
 export const rejectForecastSchema = z.object({

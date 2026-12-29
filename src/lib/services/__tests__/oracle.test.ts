@@ -18,6 +18,9 @@ vi.mock('@/lib/logger', () => ({
   createLogger: () => mockLog,
 }))
 
+const { queryRaw } = vi.hoisted(() => ({ queryRaw: vi.fn().mockResolvedValue([]) }))
+vi.mock('@/lib/prisma', () => ({ prisma: { $queryRaw: queryRaw } }))
+
 vi.mock('@/env', () => ({
   env: {
     ORACLE_URL: 'https://oracle.daatan.com',
@@ -482,6 +485,50 @@ describe('getOraculForecast', () => {
       const bodies = fetchMock.mock.calls.map(([, init]) => JSON.parse(init.body as string))
       expect(bodies[0].question_quantity).toEqual({ comparator: '>=', value: 100000, unit: 'USD' })
       expect('question_quantity' in bodies[1]).toBe(false)
+    })
+  })
+
+  describe('base_rate (daatan#1644)', () => {
+    beforeEach(() => {
+      fetchMock.mockResolvedValue({ ok: true, status: 200, json: async () => fullPayload })
+    })
+    afterEach(() => {
+      queryRaw.mockReset().mockResolvedValue([])
+    })
+    const sentBody = () => JSON.parse(fetchMock.mock.calls[0][1].body as string)
+
+    it('sends the rate of the question\'s archetype', async () => {
+      queryRaw.mockResolvedValue([{ base_rate: 0.6 }])
+      await getOraculForecast('Q?', { claimArchetype: ClaimArchetype.THRESHOLD })
+      expect(sentBody().base_rate).toBe(0.6)
+      expect(queryRaw.mock.calls[0]).toContain('THRESHOLD')
+    })
+
+    it('sends a rate of 0', async () => {
+      queryRaw.mockResolvedValue([{ base_rate: 0 }])
+      await getOraculForecast('Q?', { claimArchetype: ClaimArchetype.THRESHOLD })
+      expect(sentBody().base_rate).toBe(0)
+    })
+
+    it('omits it for an unclassified question and for a past-dated run', async () => {
+      queryRaw.mockResolvedValue([{ base_rate: 0.6 }])
+      await getOraculForecast('Q?')
+      await getOraculForecast('Q?', { claimArchetype: ClaimArchetype.THRESHOLD, asOf: new Date('2026-09-01') })
+      for (const [, init] of fetchMock.mock.calls) {
+        expect('base_rate' in JSON.parse(init.body as string)).toBe(false)
+      }
+      expect(queryRaw).not.toHaveBeenCalled()
+    })
+
+    it('still forecasts, without the field, when nothing has resolved or the lookup fails', async () => {
+      queryRaw.mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('db down'))
+      for (let i = 0; i < 2; i++) {
+        const result = await getOraculForecast('Q?', { claimArchetype: ClaimArchetype.THRESHOLD })
+        expect(result.forecast).not.toBeNull()
+      }
+      for (const [, init] of fetchMock.mock.calls) {
+        expect('base_rate' in JSON.parse(init.body as string)).toBe(false)
+      }
     })
   })
 

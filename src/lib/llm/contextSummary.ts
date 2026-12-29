@@ -14,7 +14,7 @@ export async function buildContextPrompt(
   claimText: string,
   currentText: string | null | undefined,
   articles: ContextArticle[],
-  currentYear = new Date().getFullYear(),
+  now = new Date(),
 ): Promise<string> {
   const articlesText = articles
     .map((a, i) => `[Article ${i + 1}]\nTitle: ${a.title}\nSource: ${a.source || 'Unknown'}\nPublished: ${a.publishedDate || 'Unknown'}\nSnippet: ${a.snippet}\n`)
@@ -22,7 +22,9 @@ export async function buildContextPrompt(
   const changeInstruction = currentText
     ? `\nText now on the page:\n"${currentText}"\n\nKeep what is still true in it and add the new developments.\n`
     : ''
-  return fillPrompt(await getPromptTemplate('update-context'), { claimText, articlesText, currentYear, changeInstruction })
+  return fillPrompt(await getPromptTemplate('update-context'), {
+    claimText, articlesText, currentDate: now.toISOString().slice(0, 10), changeInstruction,
+  })
 }
 
 /**

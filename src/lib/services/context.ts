@@ -1,5 +1,5 @@
 import { Prisma, type ContextSnapshot } from '@prisma/client'
-import { prisma } from '@/lib/prisma'
+import { prisma, type TransactionClient } from '@/lib/prisma'
 import { createLogger } from '@/lib/logger'
 import { notifyHighConfidence, notifySettled } from '@/lib/services/telegram'
 import {
@@ -10,8 +10,10 @@ import {
   type EvidenceGlideResult,
   type GlideMeta,
 } from '@/lib/services/evidence-glide'
-import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows, type SnapshotPoolRow } from '@/lib/services/oracle-snapshot'
+import { EVIDENCE_ANCHOR_PTS, snapshotPoolRows } from '@/lib/services/oracle-snapshot'
+import { poolRowOutlet, settlementBacking, type WeakPin } from '@/lib/services/settlement-backing'
 import { MAX_ARTICLE_DOTS, type ArticleDotRow } from '@/lib/article-dots'
+import { AWAITING_AI_RESOLUTION_HIGH, AWAITING_AI_RESOLUTION_LOW } from '@/lib/percent-bounds'
 
 const log = createLogger('context-service')
 
@@ -19,106 +21,13 @@ const log = createLogger('context-service')
  *  hand (2026-07-02) after a forecast sat at 82 for two weeks past its outcome; not measured. */
 const HIGH_CONFIDENCE_THRESHOLD = 80
 
-/** Symmetric band outside which a forecast is added to the "Awaiting Resolution"
- *  tab (alongside deadline-passed PENDING ones) without touching `status` — an
- *  ACTIVE forecast stays ACTIVE, so staking stays open and the news-indexer keeps
- *  re-evaluating it. Level-based, not sticky: recomputed on every confidence
- *  write, so it clears the moment a later read lands back inside the band.
- *  10 and 90 were chosen by hand (2026-07-09), not measured. */
-const AWAITING_AI_RESOLUTION_LOW = 10
-const AWAITING_AI_RESOLUTION_HIGH = 90
-
-/** Settling votes a settlement pin must carry in its snapshot pool before the
- *  band or the crossing alert treats it as real (daatan#1248). Mirrors the
- *  Oracul's own `settlement_min_sources`, re-checked on our side of the wire
- *  because a pin's confidence is a *constant* (~97), not a level: it clears any
- *  level band by construction, whether it stands on two syndicated echoes or on
- *  a certified outcome. Counted from the persisted pool rows, so a pin arriving
- *  without its snapshot fails closed for band/alert purposes (the sticky
- *  `Prediction.settled` latch is untouched — that lane is notification-only by
- *  design, see #1301). */
-const MIN_SETTLING_SOURCES = 2
-
-/** The other half of the bar (daatan#1525). A bare count is confounded with pool
- *  size: measured on prod, `settling = 2` covers both 2-of-2 (unanimous) and
- *  2-of-97 (2% agreement), and the count floor rises with the pool, so raising the
- *  integer mostly rejects SMALL pools — including the unanimous ones, which are the
- *  strongest evidence the pipeline produces. Requiring a share instead rejects
- *  2-of-97 and keeps 2-of-2; the count floor above is what stops a pure share test
- *  clearing on a 1-of-1 pool. Integer arithmetic on purpose — `settling * 4 >= total`
- *  is `settling / total >= 0.25` without the float. */
-const MIN_SETTLING_SHARE_DENOM = 4
-
-/** The large-pool branch of the bar (daatan#2121). The share above divides by the WHOLE
- *  pool, and on a long-running forecast that pool is mostly articles written before the
- *  event — so it became unreachable however many outlets reported the outcome (13 settling
- *  of 499 on the Netanyahu-first-tasked forecast, 9 outlets; bar = 125). Over the 30 days
- *  to 2026-11-08 it rejected pins on 6 forecasts and every one agreed with the outcome
- *  (4/4 later human-resolved the same way); all 6 reach this many distinct outlets at the
- *  first pin or within the hour. Distinct outlets, not rows, so syndicated echoes of one
- *  wire story — the concern #1248 raised — still count once. */
-const MIN_SETTLING_OUTLETS = 4
-
-/** Rows of the persisted Oracul pool that carried a settlement-grade vote. */
-function settlingSourceCount(oracleSnapshot: unknown): number {
-  return (snapshotPoolRows(oracleSnapshot) ?? []).filter((s) => s.settled === true).length
-}
-
-/** The outlet a persisted pool row came from: `outletName`, else `sourceName`. The one
- *  reading of a row's outlet for both the latch bar and the settled alert — they used to
- *  read different keys, and the alert's (`source`) is not a key the pool rows carry
- *  (`EnrichedOracleSource`), so it never fired on prod. */
-function poolRowOutlet(row: SnapshotPoolRow): string | null {
-  const name = row.outletName?.trim() ? row.outletName : row.sourceName
-  return name?.trim() ? name.trim() : null
-}
-
-/** Distinct outlets among the settling rows. A row with no outlet/source identity is not
- *  counted — fails closed rather than letting anonymous rows each pose as an outlet. */
-function settlingOutletCount(oracleSnapshot: unknown): number {
-  const outlets = new Set<string>()
-  for (const s of snapshotPoolRows(oracleSnapshot) ?? []) {
-    if (s.settled !== true) continue
-    const name = poolRowOutlet(s)
-    if (name) outlets.add(name.toLowerCase())
-  }
-  return outlets.size
-}
-
-/** Pool rows behind an estimate, settling or not — the denominator of the share. */
-function sourceCount(oracleSnapshot: unknown): number {
-  return snapshotPoolRows(oracleSnapshot)?.length ?? 0
-}
-
 /**
- * Does this snapshot's pool actually back the Oracul's settlement claim?
+ * Whether a forecast joins the "Awaiting Resolution" tab (alongside deadline-passed
+ * PENDING ones) without touching `status` — an ACTIVE forecast stays ACTIVE, so staking
+ * stays open and the news-indexer keeps re-evaluating it. Level-based, not sticky:
+ * recomputed on every confidence write, so it clears the moment a later read lands back
+ * inside the band.
  *
- * One predicate for all three consumers — latch, band and crossing alert — because
- * they used to disagree (daatan#1525). The latch, which excludes a forecast from the
- * temporal clock's glide candidates, shows a settled badge and can only be undone by
- * a human, had NO bar at all, while the two lighter consumers both applied
- * MIN_SETTLING_SOURCES. 195 assertions carrying fewer than two settling votes were
- * written on prod (107 with zero) — every one of them free to latch while the alert
- * that would have reported it was suppressed as too weak.
- *
- * Fails closed on a pin that arrives without its snapshot: no pool, no backing.
- * Exported for tests.
- */
-export function settlementBacking(oracleSnapshot: unknown): { settling: number; total: number; outlets: number; backed: boolean } {
-  const settling = settlingSourceCount(oracleSnapshot)
-  const total = sourceCount(oracleSnapshot)
-  const outlets = settlingOutletCount(oracleSnapshot)
-  return {
-    settling,
-    total,
-    outlets,
-    backed:
-      settling >= MIN_SETTLING_SOURCES &&
-      (settling * MIN_SETTLING_SHARE_DENOM >= total || outlets >= MIN_SETTLING_OUTLETS),
-  }
-}
-
-/**
  * A settlement pin and an organic estimate are different epistemic classes
  * sharing the `confidence` column (daatan#1248): 97 from thirty agreeing
  * weighted sources is a level; 97 from a pin is `settlement_stance`, a policy
@@ -235,9 +144,15 @@ interface PreviousConfidence extends AwaitingDismissal {
   settled: boolean
 }
 
+/** The client, or the transaction a read must be part of. */
+type Db = Pick<TransactionClient, 'prediction' | 'contextSnapshot'>
+
+/** The time includes waiting for another write of the same forecast and storing its pool JSON. */
+const ESTIMATE_TX = { maxWait: 10_000, timeout: 30_000 }
+
 /** The prediction's published state before a write: number, latch, dismissal, alert fields. */
-async function readPreviousConfidence(predictionId: string): Promise<PreviousConfidence | null> {
-  return prisma.prediction.findUnique({
+async function readPreviousConfidence(db: Db, predictionId: string): Promise<PreviousConfidence | null> {
+  return db.prediction.findUnique({
     where: { id: predictionId },
     select: {
       confidence: true, claimText: true, slug: true, settled: true,
@@ -352,6 +267,8 @@ export interface RecordEstimateInput {
    *  when `probability` is a pool aggregate: null means the pool has no dated row, and
    *  omitting it means the number did not come from a pool aggregate and is published as is. */
   meanEvidenceAgeDays?: number | null
+  /** See `PoolRecompute.weakPin`. */
+  weakPin?: WeakPin
   /** Which engine produced this estimate ('v1' | 'v2') and the wire schema
    *  version it arrived on — retro's `Provenance.engine`/`Provenance.schema_version`
    *  (daatan#1617). Plumbing only: no caller passes 'v2' today (gated on
@@ -432,8 +349,8 @@ function abstentionClearsEstimate(reason: string | null | undefined): boolean {
 }
 
 /** The fields that decide whether, and toward what, a forecast's published number glides. */
-async function readGlideTarget(predictionId: string) {
-  const row = await prisma.prediction.findUnique({
+async function readGlideTarget(db: Db, predictionId: string) {
+  const row = await db.prediction.findUnique({
     where: { id: predictionId },
     select: {
       status: true,
@@ -529,20 +446,21 @@ function settlementClaim(input: RecordEstimateInput) {
   return { pinned, backing, latchWrite: pinned && backing.backed && input.meanEvidenceAgeDays !== undefined }
 }
 
-async function loadEstimateState(input: RecordEstimateInput): Promise<EstimateState> {
+/** `db` is the transaction that holds the forecast's row lock (`recordEstimate`). */
+async function loadEstimateState(db: Db, input: RecordEstimateInput): Promise<EstimateState> {
   const { predictionId } = input
   const carriesNumber = carriedNumber(input) !== null
   const evidenceNumber = carriesNumber && ORIGIN_POLICY[input.origin].kind === 'evidence'
-  const prev = carriesNumber ? await readPreviousConfidence(predictionId) : null
-  const last = evidenceNumber ? await getLatestEvidenceEstimate(predictionId) : null
+  const prev = carriesNumber ? await readPreviousConfidence(db, predictionId) : null
+  const last = evidenceNumber ? await readLastEvidenceNumber(db, predictionId) : null
   // Not `!pinned`: an origin that may not latch (republish) can still carry a pool that
   // asserts settlement, and that number is a pin, not an estimate to decay.
   const mayGlide = evidenceNumber && input.meanEvidenceAgeDays !== undefined && input.settled !== true
   return {
     prev,
-    lastEvidence: last?.externalProbability ?? null,
-    glideTarget: mayGlide ? await readGlideTarget(predictionId) : null,
-    heldPin: prev?.settled === true && !settlementClaim(input).latchWrite ? await getHeldPinProbability(predictionId) : null,
+    lastEvidence: last,
+    glideTarget: mayGlide ? await readGlideTarget(db, predictionId) : null,
+    heldPin: prev?.settled === true && !settlementClaim(input).latchWrite ? await getHeldPinProbability(predictionId, db) : null,
   }
 }
 
@@ -710,9 +628,12 @@ export function decideEstimateWrite(input: RecordEstimateInput, state: EstimateS
   // What the pool said on a write the latch held, so the gap stays measurable.
   const latchHoldMeta = heldByLatch ? { latchHold: { pool: input.probability, pin: heldPin } } : undefined
 
+  // A pin the pool did not back: the number above is the ordinary estimate (retro#1198).
+  const weakPinMeta = input.weakPin ? { weakPin: input.weakPin } : undefined
+
   const computedMeta: Prisma.InputJsonValue | undefined =
-    abstainMeta || poolMeta || glideMeta || latchHoldMeta
-      ? ({ ...abstainMeta, ...poolMeta, ...glideMeta, ...latchHoldMeta } as Prisma.InputJsonValue)
+    abstainMeta || poolMeta || glideMeta || latchHoldMeta || weakPinMeta
+      ? ({ ...abstainMeta, ...poolMeta, ...glideMeta, ...latchHoldMeta, ...weakPinMeta } as Prisma.InputJsonValue)
       : undefined
 
   return {
@@ -771,7 +692,11 @@ export function decideEstimateWrite(input: RecordEstimateInput, state: EstimateS
  * Persist one AI-estimate write — any origin — as a ContextSnapshot plus a
  * consistent Prediction update, in a single transaction.
  *
- * Reads the forecast's state, lets `decideEstimateWrite` decide, then writes and notifies.
+ * Locks the forecast's row, reads its state, lets `decideEstimateWrite` decide, writes, and
+ * notifies after the commit. The lock comes before the read: without it a write that read the
+ * forecast just before a pin committed published its own number over the pin and left the latch
+ * set (daatan#2540). `FOR NO KEY UPDATE` is the lock the update takes anyway; it does not block
+ * inserts that only reference the forecast (commitments, comments).
  *
  * Invariants (uniform across origins, unlike the five pre-funnel writers):
  * - the snapshot always carries `origin`, `articlesUsed`, and its probability;
@@ -783,24 +708,24 @@ export function decideEstimateWrite(input: RecordEstimateInput, state: EstimateS
  */
 export async function recordEstimate(input: RecordEstimateInput) {
   const { predictionId, origin } = input
-  const state = await loadEstimateState(input)
-  const decision = decideEstimateWrite(input, state, input.now ?? new Date())
+  const { state, decision, snapshot, updated } = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT 1 FROM predictions WHERE id = ${predictionId} FOR NO KEY UPDATE`
+    const state = await loadEstimateState(tx, input)
+    const decision = decideEstimateWrite(input, state, input.now ?? new Date())
+    const snapshot: ContextSnapshot = await tx.contextSnapshot.create({ data: decision.snapshot })
+    const updated =
+      Object.keys(decision.prediction).length > 0
+        ? await tx.prediction.update({ where: { id: predictionId }, data: decision.prediction })
+        : null
+    if (decision.rewritesUserText) {
+      // This write overwrites the English summary — cached he/ru/eo translations
+      // are now stale; dropping them makes SSR fall back until re-translation.
+      await tx.predictionTranslation.deleteMany({ where: { predictionId, fieldName: 'detailsText' } })
+    }
+    return { state, decision, snapshot, updated }
+  }, ESTIMATE_TX)
   for (const { fields, message } of decision.notes) log.info({ predictionId, origin, ...fields }, message)
 
-  const ops: Prisma.PrismaPromise<unknown>[] = [prisma.contextSnapshot.create({ data: decision.snapshot })]
-  let predictionOpIndex = -1
-  if (Object.keys(decision.prediction).length > 0) {
-    predictionOpIndex = ops.length
-    ops.push(prisma.prediction.update({ where: { id: predictionId }, data: decision.prediction }))
-  }
-  if (decision.rewritesUserText) {
-    // This write overwrites the English summary — cached he/ru/eo translations
-    // are now stale; dropping them makes SSR fall back until re-translation.
-    ops.push(prisma.predictionTranslation.deleteMany({ where: { predictionId, fieldName: 'detailsText' } }))
-  }
-
-  const results = await prisma.$transaction(ops)
-  const snapshot = results[0] as ContextSnapshot
   // The latch and `confidence` ride the SAME update, in the same transaction as the
   // snapshot — so a settlement-asserting write that leaves `settled` false means the
   // two diverged inside one statement, which the source says cannot happen. It did:
@@ -808,7 +733,7 @@ export async function recordEstimate(input: RecordEstimateInput) {
   // and no log line from that era survived to say how (daatan#1498). The update
   // already returns the row it wrote, so checking it costs nothing and turns the next
   // occurrence into a dated, attributable record instead of archaeology.
-  if (decision.latchWrite && (results[predictionOpIndex] as { settled?: boolean } | undefined)?.settled !== true) {
+  if (decision.latchWrite && updated?.settled !== true) {
     log.error(
       { predictionId, origin, probability: input.probability, snapshotId: snapshot.id },
       'settlement latch did not stick: asked for settled=true and the row came back false (daatan#1498)',
@@ -1071,6 +996,8 @@ export interface SaveContextUpdateInput {
   ageAdjustedMass?: number | null
   /** See `RecordEstimateInput.meanEvidenceAgeDays`. */
   meanEvidenceAgeDays?: number | null
+  /** See `PoolRecompute.weakPin`. */
+  weakPin?: WeakPin
   /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
   engine?: string | null
   schemaVersion?: string | null
@@ -1095,6 +1022,7 @@ export async function saveContextUpdate(input: SaveContextUpdateInput) {
     nEff: input.nEff,
     ageAdjustedMass: input.ageAdjustedMass,
     meanEvidenceAgeDays: input.meanEvidenceAgeDays,
+    weakPin: input.weakPin,
     engine: input.engine,
     schemaVersion: input.schemaVersion,
     settled: input.settled,
@@ -1140,6 +1068,8 @@ export interface SaveNewsIndexerMatchInput {
   ageAdjustedMass?: number | null
   /** See `RecordEstimateInput.meanEvidenceAgeDays`. */
   meanEvidenceAgeDays?: number | null
+  /** See `PoolRecompute.weakPin`. */
+  weakPin?: WeakPin
   /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
   engine?: string | null
   schemaVersion?: string | null
@@ -1189,6 +1119,7 @@ export async function saveNewsIndexerMatch(
     nEff: input.nEff,
     ageAdjustedMass: input.ageAdjustedMass,
     meanEvidenceAgeDays: input.meanEvidenceAgeDays,
+    weakPin: input.weakPin,
     engine: input.engine,
     schemaVersion: input.schemaVersion,
     sources: input.sources,
@@ -1230,6 +1161,26 @@ export async function getLatestOracleSnapshot(predictionId: string) {
   })
 }
 
+const lastMaterialEvidence = (predictionId: string) => ({
+  where: {
+    predictionId,
+    externalProbability: { not: null },
+    insufficientData: false,
+    materialChange: true,
+    ...NOT_CLOCK,
+  } satisfies Prisma.ContextSnapshotWhereInput,
+  orderBy: { createdAt: 'desc' as const },
+})
+
+/** `getLatestEvidenceEstimate`'s number alone: it runs under the row lock, so it must not load the pool JSON. */
+async function readLastEvidenceNumber(db: Db, predictionId: string): Promise<number | null> {
+  const snap = await db.contextSnapshot.findFirst({
+    ...lastMaterialEvidence(predictionId),
+    select: { externalProbability: true },
+  })
+  return snap?.externalProbability ?? null
+}
+
 /**
  * The most recent evidence-driven (non-clock) snapshot that carries a probability, wasn't an
  * abstention, and was MATERIAL (F17, daatan#1236). `recordEstimate` compares a new write with
@@ -1250,14 +1201,7 @@ export interface EvidenceAnchor {
 
 export async function getLatestEvidenceEstimate(predictionId: string): Promise<EvidenceAnchor | null> {
   const snap = await prisma.contextSnapshot.findFirst({
-    where: {
-      predictionId,
-      externalProbability: { not: null },
-      insufficientData: false,
-      materialChange: true,
-      ...NOT_CLOCK,
-    },
-    orderBy: { createdAt: 'desc' },
+    ...lastMaterialEvidence(predictionId),
     select: { externalProbability: true, createdAt: true, evidenceAt: true, oracleSnapshot: true },
   })
   if (snap === null) return null
@@ -1277,13 +1221,13 @@ export async function getLatestEvidenceEstimate(predictionId: string): Promise<E
  * Rows from before `publishCause` existed (2026-12-10) fall back to the newest snapshot
  * asserting settlement, which is the only record those latches have.
  */
-export async function getHeldPinProbability(predictionId: string): Promise<number | null> {
-  const snap = await prisma.contextSnapshot.findFirst({
+export async function getHeldPinProbability(predictionId: string, db: Db = prisma): Promise<number | null> {
+  const snap = await db.contextSnapshot.findFirst({
     where: { predictionId, publishCause: 'pin', publishedProbability: { not: null } },
     orderBy: { createdAt: 'desc' },
     select: { publishedProbability: true },
   })
-  return snap?.publishedProbability ?? getSettlementPinProbability(predictionId)
+  return snap?.publishedProbability ?? getSettlementPinProbability(predictionId, db)
 }
 
 /** What the newest evidence write's pool said, whatever was published from it. */
@@ -1306,8 +1250,8 @@ export async function getLatestPoolNumber(predictionId: string): Promise<number 
  * write, so it marks the last one (daatan#1498). The pin's value is only ever
  * recorded inside the snapshot that carried it.
  */
-export async function getSettlementPinProbability(predictionId: string): Promise<number | null> {
-  const snap = await prisma.contextSnapshot.findFirst({
+export async function getSettlementPinProbability(predictionId: string, db: Db = prisma): Promise<number | null> {
+  const snap = await db.contextSnapshot.findFirst({
     where: {
       predictionId,
       externalProbability: { not: null },
@@ -1342,7 +1286,7 @@ export async function latestEvidenceAssertsSettlement(
     prisma.contextSnapshot.findFirst({
       where: { predictionId, insufficientData: false, ...NOT_CLOCK },
       orderBy: { createdAt: 'desc' },
-      select: { id: true, createdAt: true, externalProbability: true },
+      select: { id: true, createdAt: true, externalProbability: true, meta: true },
     }),
     prisma.contextSnapshot.findFirst({
       where: {
@@ -1355,6 +1299,10 @@ export async function latestEvidenceAssertsSettlement(
       select: { id: true },
     }),
   ])
+  // A weakly backed pin publishes the ordinary estimate and its row is not `oracleSettled`
+  // (retro#1198), but the evidence still says the outcome is known.
+  const weakPin = (latest?.meta as { weakPin?: WeakPin } | null | undefined)?.weakPin
+  if (latest && weakPin) return { assertedAt: latest.createdAt, probability: weakPin.probability }
   if (latest === null || pin === null || latest.id !== pin.id) return null
   return { assertedAt: latest.createdAt, probability: latest.externalProbability }
 }
@@ -1419,6 +1367,8 @@ export interface SaveOracleSnapshotInput {
   ageAdjustedMass?: number | null
   /** See `RecordEstimateInput.meanEvidenceAgeDays`. */
   meanEvidenceAgeDays?: number | null
+  /** See `PoolRecompute.weakPin`. */
+  weakPin?: WeakPin
   /** Provenance passthrough (daatan#1617); see `RecordEstimateInput.engine`/`.schemaVersion`. */
   engine?: string | null
   schemaVersion?: string | null
@@ -1447,6 +1397,7 @@ export async function saveOracleSnapshotOnly(input: SaveOracleSnapshotInput): Pr
     nEff: input.nEff,
     ageAdjustedMass: input.ageAdjustedMass,
     meanEvidenceAgeDays: input.meanEvidenceAgeDays,
+    weakPin: input.weakPin,
     engine: input.engine,
     schemaVersion: input.schemaVersion,
     externalReasoning: 'TruthMachine Oracle (active-forecast backfill)',

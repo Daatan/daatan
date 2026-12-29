@@ -14,6 +14,7 @@ vi.mock('@/lib/prisma', () => ({
       deleteMany: vi.fn(),
     },
     $transaction: vi.fn(),
+    $queryRaw: vi.fn(),
   },
 }))
 
@@ -47,6 +48,13 @@ const deleteTranslations = vi.mocked(prisma.predictionTranslation.deleteMany)
 const transaction = vi.mocked(prisma.$transaction)
 const notify = vi.mocked(notifyHighConfidence)
 
+/** The transaction runs on the mocked client; the snapshot and the row its writes return. */
+function writesReturn(snapshot: { id: string }, row: { settled?: boolean } = {}) {
+  transaction.mockImplementation((async (fn: (tx: typeof prisma) => unknown) => fn(prisma)) as never)
+  snapshotCreate.mockResolvedValue(snapshot as never)
+  update.mockResolvedValue(row as never)
+}
+
 /** A pool that backs a settlement claim under the daatan#1525 bar. `settling` votes
  *  out of `total` rows; defaults are unanimous, which always clears the bar. */
 function settledPool(settling = 2, total = settling) {
@@ -67,7 +75,7 @@ function updateData(): Record<string, unknown> {
 describe('recordEstimate — the single estimate writer', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }] as never)
+    writesReturn({ id: 'snap-1' })
     findUnique.mockResolvedValue({ confidence: 50, claimText: 'Claim', slug: 'claim' } as never)
     findFirst.mockResolvedValue(null as never)
   })
@@ -165,7 +173,7 @@ describe('recordEstimate — the single estimate writer', () => {
   // and `settled === true` on the returned row are the same fact. Production says
   // otherwise on 1,036 snapshots and nobody can say why, so the writer now says so itself.
   it('reports a settlement latch that was asked for and did not stick', async () => {
-    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: false }] as never)
+    writesReturn({ id: 'snap-1' }, { settled: false })
 
     await recordEstimate({
       predictionId: 'pred-1',
@@ -184,7 +192,7 @@ describe('recordEstimate — the single estimate writer', () => {
   })
 
   it('stays quiet when the latch sticks, and when no latch was asked for', async () => {
-    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: true }] as never)
+    writesReturn({ id: 'snap-1' }, { settled: true })
     await recordEstimate({
       predictionId: 'pred-1',
       origin: 'news-indexer',
@@ -195,7 +203,7 @@ describe('recordEstimate — the single estimate writer', () => {
     })
 
     // an origin that cannot settle never asked, so a false row is not a discrepancy
-    transaction.mockResolvedValue([{ id: 'snap-2' }, { settled: false }] as never)
+    writesReturn({ id: 'snap-2' }, { settled: false })
     await recordEstimate({ predictionId: 'pred-2', origin: 'clock', probability: 97, settled: true })
 
     expect(logError).not.toHaveBeenCalled()
@@ -259,7 +267,7 @@ describe('clearSettledLatch — the only way back from a settled=true latch', ()
 describe('Awaiting Resolution dismissal (daatan#1659)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }] as never)
+    writesReturn({ id: 'snap-1' })
     findFirst.mockResolvedValue(null as never)
   })
 
@@ -405,7 +413,7 @@ describe('Awaiting Resolution dismissal (daatan#1659)', () => {
 describe('backfill adapters through the funnel', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }] as never)
+    writesReturn({ id: 'snap-1' })
     findUnique.mockResolvedValue({ confidence: 50, claimText: 'Claim', slug: 'claim' } as never)
     findFirst.mockResolvedValue(null as never)
   })
@@ -448,7 +456,7 @@ describe('backfill adapters through the funnel', () => {
 describe('material-change anchor tagging (F17, daatan#1236)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }] as never)
+    writesReturn({ id: 'snap-1' })
     findUnique.mockResolvedValue({ confidence: 50, claimText: 'Claim', slug: 'claim' } as never)
   })
 
@@ -571,7 +579,7 @@ describe('evidence writes publish the glided pool (daatan#2525)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }] as never)
+    writesReturn({ id: 'snap-1' })
     findFirst.mockResolvedValue(null)
     mockPrediction(target())
   })
@@ -709,7 +717,7 @@ describe('latestEvidenceAssertsSettlement — is the pin the thing we are publis
 describe('the settlement bar — a pin must be backed by its pool (#1525)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: true }] as never)
+    writesReturn({ id: 'snap-1' }, { settled: true })
     findUnique.mockResolvedValue({ confidence: 50, claimText: 'Claim', slug: 'claim' } as never)
     findFirst.mockResolvedValue(null as never)
   })
@@ -843,7 +851,7 @@ describe('a latched forecast keeps its pin (daatan#2558)', () => {
 
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: true }] as never)
+    writesReturn({ id: 'snap-1' }, { settled: true })
     pinOnRecord(97)
   })
 
@@ -923,7 +931,7 @@ describe('a latched forecast keeps its pin (daatan#2558)', () => {
 describe('only a pool aggregate may set the latch (daatan#2558)', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    transaction.mockResolvedValue([{ id: 'snap-1' }, { settled: true }] as never)
+    writesReturn({ id: 'snap-1' }, { settled: true })
     findUnique.mockResolvedValue({ confidence: 64, claimText: 'Claim', slug: 'claim', settled: false } as never)
     findFirst.mockResolvedValue(null as never)
   })
