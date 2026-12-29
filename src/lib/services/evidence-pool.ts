@@ -2,6 +2,7 @@ import crypto from 'crypto'
 import { Prisma } from '@prisma/client'
 import { prisma } from '@/lib/prisma'
 import { hashUrl } from '@/lib/utils/hash'
+import { articleKey } from '@/lib/utils/canonical-url'
 import { approvedCutoffs, isScorableReading } from '@/lib/services/outcome-cutoff'
 import { percentToStance, stanceToPercent, toClaimsDetail, type EnrichedOracleSource } from '@/lib/services/oracle-snapshot'
 import { settlementBacking, type WeakPin } from '@/lib/services/settlement-backing'
@@ -193,6 +194,33 @@ export async function addArticlesToPool(
   )
 }
 
+interface StoredIdentity {
+  urlHash: string
+  /** Set when the forecast holds this article under another address: that row's address. */
+  storedUrl: string | null
+}
+
+/**
+ * The hash this forecast's row for the article is stored under. `hashUrl` tells `www.pbs.org/x`
+ * from `pbs.org/x`, and `/x?traffic_source=rss` from `/x`, so one article got two rows and two
+ * votes (daatan#2759). An exact match wins; otherwise a row with the same {@link articleKey}
+ * lends its hash, and the unique index then treats the new address as that row. `hashUrl`
+ * itself stays as it is, because stored rows, news anchors and disputes are keyed by it.
+ */
+async function storedIdentity(predictionId: string, url: string): Promise<StoredIdentity> {
+  const urlHash = hashUrl(url)
+  const key = articleKey(url)
+  const host = key.split(/[/?]/)[0]
+  const sameHost = await prisma.evidencePoolArticle.findMany({
+    where: { predictionId, url: { contains: host, mode: 'insensitive' }, ...CURRENT_VERSION_ONLY },
+    select: { url: true, urlHash: true },
+    orderBy: [{ addedAt: 'asc' }, { id: 'asc' }],
+  })
+  if (sameHost.some((r) => r.urlHash === urlHash)) return { urlHash, storedUrl: null }
+  const twin = sameHost.find((r) => articleKey(r.url) === key)
+  return twin ? { urlHash: twin.urlHash, storedUrl: twin.url } : { urlHash, storedUrl: null }
+}
+
 /**
  * Version-aware fallback for `addArticlesToPool` when a source has no
  * claimed row id — mirrors `claimArticleForExtraction`'s versioning
@@ -205,7 +233,7 @@ async function upsertCurrentVersion(
   origin: PoolOrigin,
   signal: Record<string, unknown>,
 ): Promise<void> {
-  const urlHash = hashUrl(s.url)
+  const { urlHash, storedUrl } = await storedIdentity(predictionId, s.url)
   const current = await prisma.evidencePoolArticle.findFirst({
     where: { predictionId, urlHash, ...CURRENT_VERSION_ONLY },
   })
@@ -231,7 +259,8 @@ async function upsertCurrentVersion(
     prisma.evidencePoolArticle.create({
       data: {
         predictionId,
-        url: s.url,
+        // The address its hash was made from, so the two never disagree.
+        url: storedUrl ?? s.url,
         urlHash,
         origin,
         status: 'COMPLETE',
@@ -469,7 +498,7 @@ export async function claimArticleForExtraction(
   origin: PoolOrigin,
   opts: ClaimOptions = {},
 ): Promise<ClaimOutcome> {
-  const urlHash = hashUrl(article.url)
+  const { urlHash, storedUrl } = await storedIdentity(predictionId, article.url)
   const contentHash = hashArticleContent(article.title, article.snippet)
 
   if (!hasUsablePublishedDate(article.publishedAt)) {
@@ -520,7 +549,10 @@ export async function claimArticleForExtraction(
     throw new Error(`evidence_pool: P2002 on (${predictionId}, ${urlHash}) but no current row found`)
   }
 
-  if (current.contentHash === null || current.contentHash !== contentHash) {
+  // A second address of a stored article is never new content. Feeds give the two addresses
+  // different headlines, so versioning on the headline would re-read the article on every
+  // push, each address replacing the other.
+  if (storedUrl === null && (current.contentHash === null || current.contentHash !== contentHash)) {
     // Genuinely new evidence (a live-blog update, or a legacy row from before
     // contentHash existed) — version it rather than overwriting. Old row first,
     // then the new head: the partial unique index rejects an insert while the old
@@ -594,13 +626,16 @@ export async function claimArticleForExtraction(
       ],
     },
     data: {
-      url: article.url,
-      title: article.title,
-      snippet: article.snippet || null,
-      source: article.source,
-      publishedDate: article.publishedAt,
-      publishedDateSource: article.publishedAtSource,
-      contentHash,
+      // Under a second address the row keeps its own: these fields match its hash.
+      ...(storedUrl === null && {
+        url: article.url,
+        title: article.title,
+        snippet: article.snippet || null,
+        source: article.source,
+        publishedDate: article.publishedAt,
+        publishedDateSource: article.publishedAtSource,
+        contentHash,
+      }),
       status: 'PENDING',
       statusReason: null,
       origin,
@@ -710,14 +745,25 @@ async function claimRefusedArticle(
   return { result, articleId: current?.id ?? null }
 }
 
-/** Claim a whole evidence set. Per-article outcomes, same order as `articles`. */
+/** Claim a whole evidence set. Per-article outcomes, same order as `articles`. Two addresses of
+ *  one article are claimed one after the other, so the second finds the first one's row. */
 export async function claimArticlesForExtraction(
   predictionId: string,
   articles: ClaimableArticle[],
   origin: PoolOrigin,
   opts: ClaimOptions = {},
 ): Promise<ClaimOutcome[]> {
-  return Promise.all(articles.map((a) => claimArticleForExtraction(predictionId, a, origin, opts)))
+  const lastByKey = new Map<string, Promise<ClaimOutcome>>()
+  return Promise.all(
+    articles.map((a) => {
+      const key = articleKey(a.url)
+      const claim = () => claimArticleForExtraction(predictionId, a, origin, opts)
+      const previous = lastByKey.get(key)
+      const outcome = previous ? previous.then(claim) : claim()
+      lastByKey.set(key, outcome)
+      return outcome
+    }),
+  )
 }
 
 /** Builds the `addArticlesToPool` id map from a claim step's outcomes — same
@@ -752,11 +798,12 @@ export async function failClaimedArticles(
   if (urls.length === 0) return
   const stamped = leftoverReason(reason, outcomeCounts)
   try {
+    const stored = await Promise.all(urls.map((url) => storedIdentity(predictionId, url)))
     const { count } = await prisma.evidencePoolArticle.updateMany({
       // CURRENT_VERSION_ONLY — a claim's row can be superseded by a concurrent
       // content-changed claim before this release runs (daatan#1381); a
       // no-longer-current row must never be touched by a later cleanup call.
-      where: { predictionId, urlHash: { in: urls.map(hashUrl) }, status: 'PENDING', ...CURRENT_VERSION_ONLY },
+      where: { predictionId, urlHash: { in: stored.map((s) => s.urlHash) }, status: 'PENDING', ...CURRENT_VERSION_ONLY },
       data: { status: 'FAILED', statusReason: stamped.slice(0, 64) },
     })
     if (stamped !== reason && count > 0) {
