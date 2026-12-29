@@ -4,7 +4,7 @@ vi.mock('@/lib/prisma', () => {
   const prisma = {
     $queryRaw: vi.fn().mockResolvedValue([]),
     evidencePoolArticle: {
-      findMany: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findFirst: vi.fn(),
       update: vi.fn(),
       create: vi.fn(),
@@ -1639,6 +1639,110 @@ const article = (over: Partial<{ url: string; title: string; snippet: string; so
   publishedAt: '2026-07-01',
   publishedAtSource: 'page',
   ...over,
+})
+
+describe('one article under two addresses (daatan#2759)', () => {
+  const STORED = 'https://www.pbs.org/a'
+  const OTHER = 'https://pbs.org/a?traffic_source=rss'
+  const stored = { url: STORED, urlHash: hashUrl(STORED) }
+  const row = (status: string) => ({ id: 'current-1', version: 1, contentHash: 'another-headline', status, ...stored })
+
+  beforeEach(() => {
+    vi.clearAllMocks()
+    findMany.mockResolvedValue([stored] as never)
+    create.mockImplementation(() => {
+      throw uniqueViolation()
+    })
+  })
+  afterEach(() => {
+    create.mockReset()
+    findMany.mockResolvedValue([] as never)
+  })
+
+  it('does not read a finished article again, even with a different headline', async () => {
+    findFirst.mockResolvedValue(row('COMPLETE') as never)
+    updateMany.mockResolvedValue({ count: 0 } as never)
+
+    const result = await claimArticleForExtraction('pred-1', { ...article(), url: OTHER }, 'news-indexer')
+
+    expect(result).toEqual({ result: 'skip_complete', articleId: 'current-1' })
+    expect(create.mock.calls[0][0].data.urlHash).toBe(stored.urlHash)
+    expect(update).not.toHaveBeenCalled()
+  })
+
+  it('may retry a failed article, but the row keeps its own address and headline', async () => {
+    findFirst.mockResolvedValue(row('FAILED') as never)
+    updateMany.mockResolvedValue({ count: 1 } as never)
+
+    const result = await claimArticleForExtraction('pred-1', { ...article(), url: OTHER }, 'news-indexer')
+
+    expect(result).toEqual({ result: 'claimed', articleId: 'current-1' })
+    expect(updateMany.mock.calls[0][0].data).toEqual({ status: 'PENDING', statusReason: null, origin: 'news-indexer' })
+  })
+
+  it('still versions a changed headline under the same address', async () => {
+    findFirst.mockResolvedValue(row('COMPLETE') as never)
+    create.mockImplementationOnce(() => {
+      throw uniqueViolation()
+    })
+    create.mockResolvedValueOnce({ id: 'new-2' } as never)
+
+    const result = await claimArticleForExtraction('pred-1', { ...article(), url: STORED }, 'news-indexer')
+
+    expect(result).toEqual({ result: 'claimed', articleId: 'new-2' })
+  })
+
+  it('prefers the exact address when the forecast already holds both', async () => {
+    findMany.mockResolvedValue([stored, { url: OTHER, urlHash: hashUrl(OTHER) }] as never)
+    findFirst.mockResolvedValue(row('COMPLETE') as never)
+    create.mockImplementationOnce(() => {
+      throw uniqueViolation()
+    })
+    create.mockResolvedValueOnce({ id: 'new-2' } as never)
+
+    await claimArticleForExtraction('pred-1', { ...article(), url: OTHER }, 'news-indexer')
+
+    expect(create.mock.calls[0][0].data.urlHash).toBe(hashUrl(OTHER))
+  })
+
+  it('stores a different page of the same site as its own article', async () => {
+    create.mockReset()
+    create.mockResolvedValue({ id: 'new-1' } as never)
+
+    await claimArticleForExtraction('pred-1', { ...article(), url: 'https://pbs.org/b' }, 'news-indexer')
+
+    expect(create.mock.calls[0][0].data.urlHash).toBe(hashUrl('https://pbs.org/b'))
+  })
+
+  it('claims two addresses in one batch one after the other', async () => {
+    const rows: { url: string; urlHash: string }[] = []
+    findMany.mockImplementation((async () => [...rows]) as never)
+    create.mockReset()
+    create.mockImplementation((async ({ data }: { data: { url: string; urlHash: string } }) => {
+      if (rows.some((r) => r.urlHash === data.urlHash)) throw uniqueViolation()
+      rows.push({ url: data.url, urlHash: data.urlHash })
+      return { id: 'new-1' }
+    }) as never)
+    findFirst.mockResolvedValue({ ...row('PENDING'), id: 'new-1' } as never)
+    updateMany.mockResolvedValue({ count: 0 } as never)
+
+    const outcomes = await claimArticlesForExtraction(
+      'pred-1',
+      [{ ...article(), url: STORED }, { ...article(), url: OTHER }],
+      'analyze',
+    )
+
+    expect(outcomes.map((o) => o.result)).toEqual(['claimed', 'skip_pending'])
+    expect(rows).toHaveLength(1)
+  })
+
+  it('releases a claim made under the second address', async () => {
+    updateMany.mockResolvedValue({ count: 1 } as never)
+
+    await failClaimedArticles('pred-1', [OTHER], 'timeout')
+
+    expect(updateMany.mock.calls[0][0].where?.urlHash).toEqual({ in: [stored.urlHash] })
+  })
 })
 
 describe('claimArticleForExtraction', () => {

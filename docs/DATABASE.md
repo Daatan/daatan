@@ -461,7 +461,10 @@ predate Oracul snapshot coverage, and a null record is the honest way to say
 
 Per-forecast, keyed by `(predictionId, urlHash)` — `urlHash` is `hashUrl()`
 (same normalization as `NewsAnchor`), so http/https and trailing-slash variants
-of the same URL collapse to one row. Started as a write-only foundation layer
+of the same URL collapse to one row. An address that differs only by `www.` or a
+tracking parameter is matched to the stored row when it is claimed
+(`storedIdentity`, daatan#2759) and takes that row's hash. A finished article is not
+read again under its second address. Started as a write-only foundation layer
 (2026-07-09, retro `docs/ORACLE_VARIABLES.md` §6 part 2); since v1.60.0 it is
 the source of truth the estimate is recomputed from (see below), and since
 2026-07-16 also what the elections consumers render (elections app #50/#51,
