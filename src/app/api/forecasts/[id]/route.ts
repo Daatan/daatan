@@ -15,6 +15,7 @@ import { loadForecastView } from '@/lib/services/forecast-view'
 import { getRetroSimulation } from '@/lib/services/retro-simulation'
 import { isForecastViewableByVisitor } from '@/lib/forecast-visibility'
 import { ForecastDateConflictError } from '@/lib/utils/text-date-conflict'
+import { dateConflictError } from '@/lib/date-conflict-response'
 
 
 const patchPredictionSchema = z.object({
@@ -128,7 +129,9 @@ export const PATCH = withAuth(async (request, user, { params }) => {
     const updated = await updateForecast(id, data)
     return NextResponse.json(updated)
   } catch (err) {
-    if (err instanceof ForecastDateConflictError) return apiError(err.message, 400)
+    if (err instanceof ForecastDateConflictError) {
+      return dateConflictError(err.conflict, err.resolveByDatetime, { route: 'edit', predictionId: id })
+    }
     if (err instanceof ForecastTranslationUnavailableError) {
       return apiError('Translation service is temporarily unavailable. Please try again.', 503)
     }

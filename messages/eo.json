@@ -187,6 +187,7 @@
     "aiUnevidencedNotice": "La provizo malantaŭ ĉi tiu nombro nun enhavas neniun uzeblan pruvon — ĉiu artikolo kolektita por ĉi tiu aserto malsukcesis en ekstraktado aŭ estis flankenmetita. La takso restas ĝis alvenos freŝa pruvo, sed nenio ĉi tie subtenas ĝin.",
     "settledPinSources": "Raportas la rezulton kiel jam deciditan: <names></names>",
     "rulesDeadlineWarning": "La reguloj diras {rulesDate}, sed la Solvo-Dato estas {resolveBy}. La prognozo solviĝas laŭ la reguloj, do la datoj devas kongrui.",
+    "claimDeadlineConflict": "La aserto diras {claimDate}, sed la Solvo-Dato estas {resolveBy}. Ŝanĝu unu el ili, por ke ili kongruu.",
     "deadlineDivergenceWarning": "La teksto de la aserto implicas templimon {claimDeadline}, kiu malkonsentas kun la Solvo-Dato supre. Konsideru akordigi ilin.",
     "aiInsufficientEvidence": "Nesufiĉaj pruvoj",
     "aiNoSourcesYet": "Ankoraŭ neniuj fontoj",

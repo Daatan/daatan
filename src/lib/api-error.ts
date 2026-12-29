@@ -18,9 +18,17 @@ interface ValidationDetail {
   message: string
 }
 
+/** The two dates behind a refused forecast, for the page to word (daatan#2762). ISO instants. */
+export interface DateConflictBody {
+  field: 'claim' | 'rules'
+  date: string
+  resolveByDatetime: string
+}
+
 interface ApiErrorBody {
   error: string
   details?: ValidationDetail[]
+  dateConflict?: DateConflictBody
 }
 
 /** Return a standardised JSON error response. */
@@ -28,7 +36,7 @@ export function apiError(
   message: string,
   status: number,
   details?: ValidationDetail[],
-  options?: { notify?: boolean; pathname?: string }
+  options?: { notify?: boolean; pathname?: string; dateConflict?: DateConflictBody }
 ): NextResponse<ApiErrorBody> {
   if (options?.notify && options.pathname) {
     if (status === 404) {
@@ -37,7 +45,7 @@ export function apiError(
       notifySecurityError(options.pathname, status, message)
     }
   }
-  return NextResponse.json({ error: message, details }, { status })
+  return NextResponse.json({ error: message, details, dateConflict: options?.dateConflict }, { status })
 }
 
 /**

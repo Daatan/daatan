@@ -107,10 +107,20 @@ describe('extractDatesFromClaimText', () => {
     expect(dates[0].getUTCDate()).toBe(31)
   })
 
-  it('a bare ISO date with no trigger word is still treated like "by" (unchanged)', () => {
-    const dates = extractDatesFromClaimText('Resolves on 2026-08-31.')
-    expect(dates[0].getUTCMonth()).toBe(7)
-    expect(dates[0].getUTCDate()).toBe(31)
+  // daatan#2762: the rules name the day counting starts, which is not a deadline.
+  it.each([
+    'a cut announced between 2026-12-28 and June 30, 2027',
+    'Resolves YES on a report published on or after 2026-12-29.',
+    'Counting from 2026-12-29, any report is enough.',
+    'Events before 2026-12-29 do not count.',
+    'Any deal signed before December 29, 2026 will not be counted.',
+    'Occurrences before 29 December 2026 are ignored.',
+  ])('does not read a start date as a deadline: %s', (text) => {
+    expect(extractDatesFromClaimText(text)).toEqual([])
+  })
+
+  it('still reads "before <date>" when only the next sentence says what does not count', () => {
+    expect(extractDatesFromClaimText('It happens before January 1, 2027. Rumours do not count.')).toHaveLength(1)
   })
 
   it('"before" rolls over a year boundary correctly', () => {

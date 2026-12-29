@@ -26,6 +26,19 @@ describe('findTextDateConflict (daatan#2734)', () => {
     'Resolves YES on an official report.',
   ])('accepts: %s', (rules) => expect(conflict(rules)).toBeNull())
 
+  // daatan#2762: the start date was the only one read, so a correct draft was refused.
+  it.each([
+    'Resolves YES if a cut is announced between 2026-12-28 and December 31, 2027.',
+    'ייקבע ככן אם יקרה בין 2026-12-29 ל-31 בדצמבר 2027.',
+    'ייקבע ככן אם יקרה החל מ-2026-12-29 ועד 31 בדצמבר 2027.',
+    'Resolves YES if it happens on or after 2026-12-29 and by December 31, 2027. Earlier events do not count.',
+  ])('accepts a start date in the rules: %s', (rules) => expect(conflict(rules)).toBeNull())
+
+  it('still finds a wrong deadline next to a start date', () => {
+    expect(conflict('Resolves YES if it happens on or after 2026-12-29 and by June 30, 2027.')?.date)
+      .toEqual(new Date('2027-06-30T23:59:59.999Z'))
+  })
+
   it('accepts missing rules', () => {
     expect(findTextDateConflict({ claimText: null, resolutionRules: null, resolveByDatetime: endOf2027 }, now)).toBeNull()
   })

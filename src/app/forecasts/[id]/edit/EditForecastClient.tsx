@@ -17,6 +17,7 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { useTranslations, useLocale } from 'next-intl'
+import { dateConflictText } from '@/lib/date-conflict-text'
 import { Button } from '@/components/ui/Button'
 import { DateTimeField } from '@/components/ui/DateTimeField'
 import { PrimaryLink } from '@/components/ui/PrimaryLink'
@@ -206,7 +207,7 @@ export default function EditForecastClient({ id }: EditForecastClientProps) {
 
       if (!response.ok) {
         const errData = await response.json().catch(() => ({}))
-        throw new Error(errData?.error || `${t('saveError')} (${response.status})`)
+        throw new Error(dateConflictText(errData, f, locale) || errData?.error || `${t('saveError')} (${response.status})`)
       }
 
       const updated = await response.json()
