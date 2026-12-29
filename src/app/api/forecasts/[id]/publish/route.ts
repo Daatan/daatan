@@ -43,7 +43,7 @@ export const POST = withAuth(async (_request, user, { params }) => {
 
     const conflict = findTextDateConflict(prediction)
     if (conflict) {
-      return dateConflictError(conflict, prediction.resolveByDatetime, { route: 'publish', userId: user.id, predictionId: prediction.id })
+      return dateConflictError(conflict, prediction.resolveByDatetime, prediction, { route: 'publish', userId: user.id, predictionId: prediction.id })
     }
 
     if (prediction.outcomeType === 'MULTIPLE_CHOICE' && prediction.options.length < 2) {

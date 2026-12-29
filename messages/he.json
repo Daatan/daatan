@@ -944,6 +944,7 @@
     "claimDeadlineMismatchWarningHint": "טקסט הטענה מציין תאריך שונה מתאריך הפקיעה שלמטה. ערכו אחד מהם כך שיתאימו — אחרת התחזית תידחה בעת הפרסום.",
     "rulesDeadlineMismatchWarningTitle": "אי-התאמת תאריך בכללים: {date}",
     "rulesDeadlineMismatchWarningHint": "בכללי ההכרעה מצוין תאריך שונה מתאריך הפקיעה שלמטה. ערכו אחד מהם כך שיתאימו — אחרת התחזית תידחה בעת הפרסום.",
+    "takeSuggestedDeadline": "קביעת תאריך ההכרעה ל-{date}",
     "rulesDirectionWarningTitle": "ייתכן שכללי ההכרעה סותרים את הטענה",
     "rulesDirectionWarningHint": "נראה שהכללים מכריעים \"כן\" כשהטענה מתבררת כשגויה. ערכו את הכללים כך ש\"כן\" יפורש כהתממשות הטענה שלכם.",
     "rulesStrengthTitle": "ייתכן שהכללים יכריעו \"כן\" על פחות ממה שהטענה אומרת",

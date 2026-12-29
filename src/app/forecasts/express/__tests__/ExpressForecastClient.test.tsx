@@ -658,6 +658,26 @@ describe('ExpressForecastClient', () => {
       expect(screen.getByText('Rules/date mismatch: Dec 31, 2026')).toBeInTheDocument()
     })
 
+    it('sets the resolution date from the rules in one click (daatan#2762)', async () => {
+      await renderInReviewState({
+        ...generatedData,
+        claimText: 'Bitcoin will reach $100k',
+        resolutionRules: 'Resolves YES if it happens by June 30, 2027.',
+        resolveByDatetime: '2027-12-31T23:59:59Z',
+        rulesDeadlineMismatch: '2027-06-30T23:59:59.999Z',
+        suggestedDeadline: '2027-06-30T23:59:59.999Z',
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Set the resolution date to Jun 30, 2027' }))
+      expect(screen.queryByText(/Rules\/date mismatch/)).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /Set the resolution date/ })).not.toBeInTheDocument()
+      expect(screen.getByText(/^(June 30|July 1), 2027/)).toBeInTheDocument()
+    })
+
+    it('offers no one-click date when none suits both texts', async () => {
+      await renderInReviewState({ ...generatedData, rulesDeadlineMismatch: '2026-12-31T23:59:59.999Z', suggestedDeadline: null })
+      expect(screen.queryByRole('button', { name: /Set the resolution date/ })).not.toBeInTheDocument()
+    })
+
     it('shows no mismatch warning when claimDeadlineMismatch is absent or null', async () => {
       await renderInReviewState({ ...generatedData, claimDeadlineMismatch: null })
 
@@ -1618,6 +1638,26 @@ describe('ExpressForecastClient flow transitions (#2388)', () => {
     expect(await screen.findByText(message)).toBeInTheDocument()
     expect(publishButton()).not.toBeDisabled()
     expect(mockRouter.push).not.toHaveBeenCalled()
+  })
+
+  it('a refusal over dates offers the date next to it, and the next publish sends it (#2762)', async () => {
+    fakeFetch({
+      [GENERATE]: [complete({ ...draft, resolveByDatetime: '2030-12-31T23:59:59Z' })],
+      '/api/forecasts': [
+        () => json({ error: 'raw', dateConflict: { field: 'rules', date: '2030-06-30T23:59:59.999Z', resolveByDatetime: '2030-12-31T23:59:59.000Z', suggestedDate: '2030-06-30T23:59:59.999Z' } }, 400),
+        () => json({ id: 'p1' }, 201),
+      ],
+      '/api/forecasts/p1/publish': [() => json({})],
+    })
+    renderWithIntl(<ExpressForecastClient userId="u" />)
+    await generate()
+    await act(async () => { fireEvent.click(await screen.findByText('Confirm & Publish')) })
+    fireEvent.click(await screen.findByRole('button', { name: 'Set the resolution date to Jun 30, 2030' }))
+    expect(screen.queryByText(/^The rules say/)).not.toBeInTheDocument()
+    await act(async () => { fireEvent.click(publishButton()) })
+    const bodies = vi.mocked(global.fetch).mock.calls.filter(([u]) => u === '/api/forecasts').map(([, i]) => JSON.parse(String(i!.body)))
+    expect(bodies.map(b => b.resolveByDatetime)).toEqual(['2030-12-31T23:59:59Z', '2030-06-30T23:59:59.999Z'])
+    expect(mockRouter.push).toHaveBeenCalled()
   })
 
   it('a stream line split across chunks still lands (#2427)', async () => {

@@ -6,7 +6,7 @@ import type { MarketMatch } from '@/components/forecasts/MarketSuggestionCard'
 import type { DateBasis, GroundedDateOutcome } from '@/lib/llm/expressPrediction'
 import type { AssumedYear } from '@/lib/utils/assumedYear'
 import { findClaimTextDeadlineMismatch } from '@/lib/utils/extractDatesFromText'
-import { findTextDateConflict } from '@/lib/utils/text-date-conflict'
+import { deadlineThatAgrees, findTextDateConflict } from '@/lib/utils/text-date-conflict'
 
 export interface GeneratedPrediction {
   claimText: string
@@ -52,6 +52,8 @@ export interface GeneratedPrediction {
   // the claim has no explicit date phrase or it agrees with resolveByDatetime.
   claimDeadlineMismatch?: string | null
   rulesDeadlineMismatch?: string | null
+  // daatan#2762: the resolution date that would settle either mismatch, taken in one click.
+  suggestedDeadline?: string | null
   // #2586: the author named a month and no year; `otherYear` is the one the draft did not take.
   assumedYear?: AssumedYear | null
   // #1813: 'inverted' when the server could not make the rules resolve YES on the
@@ -178,7 +180,8 @@ export type ExpressFlowAction =
   | { type: 'guessSucceeded'; claimText: string; probability: number | null; reasoning: string }
   | { type: 'guessSettled' }
   | { type: 'publishStarted' }
-  | { type: 'publishFailed'; message: string }
+  | { type: 'publishFailed'; message: string; suggestedDeadline?: string | null }
+  | { type: 'suggestedDeadlineTaken' }
   | { type: 'marketSuggested'; match: MarketMatch }
   | { type: 'marketLinked' }
   | { type: 'marketDismissed' }
@@ -288,6 +291,9 @@ export function applyEdit(generated: GeneratedPrediction, editForm: EditableFiel
         resolveByDatetime: new Date(editForm.resolveByDatetime),
       })?.date.toISOString() ?? null
     : null
+  const suggestedDeadline = editForm.resolveByDatetime
+    ? deadlineThatAgrees({ ...editForm, resolveByDatetime: new Date(editForm.resolveByDatetime) })?.toISOString() ?? null
+    : null
   // Once the author moves the date it is no longer the looked-up one, nor our choice of year.
   const dateMoved = editForm.resolveByDatetime !== generated.resolveByDatetime
   const groundedDate = dateMoved ? undefined : generated.groundedDate
@@ -306,7 +312,7 @@ export function applyEdit(generated: GeneratedPrediction, editForm: EditableFiel
   const { claimText, resolveByDatetime, detailsText, resolutionRules, tags, options } = editForm
   return {
     ...generated, claimText, resolveByDatetime, detailsText, resolutionRules, tags, options,
-    ungroundedYears, dateBasis, claimDeadlineMismatch, rulesDeadlineMismatch, groundedDate, assumedYear, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength,
+    ungroundedYears, dateBasis, claimDeadlineMismatch, rulesDeadlineMismatch, suggestedDeadline, groundedDate, assumedYear, probabilitySuggestion, probabilityReasoning, rulesDirection, rulesStrength,
   }
 }
 
@@ -465,7 +471,21 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
     case 'publishStarted':
       return { ...state, isPublishing: true, error: '' }
     case 'publishFailed':
-      return { ...state, isPublishing: false, error: action.message }
+      return {
+        ...onReviewDraft(state, review => action.suggestedDeadline
+          ? { generated: { ...review.generated, suggestedDeadline: action.suggestedDeadline } }
+          : {}),
+        isPublishing: false,
+        error: action.message,
+      }
+    // The same as moving the date by hand.
+    case 'suggestedDeadlineTaken':
+      return {
+        ...onReviewDraft(state, ({ generated }) => generated.suggestedDeadline
+          ? { generated: applyEdit(generated, { ...generated, resolveByDatetime: generated.suggestedDeadline }) }
+          : {}),
+        error: '',
+      }
 
     case 'marketSuggested':
       return { ...state, marketSuggestion: action.match }

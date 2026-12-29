@@ -1,7 +1,7 @@
 import type { NextResponse } from 'next/server'
 import { apiError } from '@/lib/api-error'
 import { createLogger } from '@/lib/logger'
-import { textDateConflictMessage, type TextDateConflict } from '@/lib/utils/text-date-conflict'
+import { deadlineThatAgrees, textDateConflictMessage, type TextDateConflict } from '@/lib/utils/text-date-conflict'
 
 const log = createLogger('date-conflict')
 
@@ -11,6 +11,7 @@ const log = createLogger('date-conflict')
 export function dateConflictError(
   conflict: TextDateConflict,
   resolveByDatetime: Date,
+  texts: { claimText?: string | null; resolutionRules?: string | null },
   ctx: { route: string; userId?: string; predictionId?: string },
   status = 400,
 ): NextResponse {
@@ -18,6 +19,7 @@ export function dateConflictError(
     field: conflict.field,
     date: conflict.date.toISOString(),
     resolveByDatetime: resolveByDatetime.toISOString(),
+    suggestedDate: deadlineThatAgrees({ ...texts, resolveByDatetime })?.toISOString() ?? null,
   }
   log.warn({ ...ctx, ...dateConflict }, 'Forecast refused: its text and resolution date disagree')
   return apiError(textDateConflictMessage(conflict, resolveByDatetime), status, undefined, { dateConflict })

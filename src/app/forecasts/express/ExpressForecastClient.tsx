@@ -64,6 +64,12 @@ const PUBLISH_BLOCK_LABEL_KEYS: Record<PublishBlock, string> = {
   guessing: 'waitForGuess',
 }
 
+class PublishRefused extends Error {
+  constructor(message: string, readonly suggestedDeadline?: string | null) {
+    super(message)
+  }
+}
+
 export default function ExpressForecastClient({
   userId,
   isAdmin = false,
@@ -273,6 +279,19 @@ export default function ExpressForecastClient({
     void handleGenerate({ input, skipSources })
   }
 
+  // daatan#2762: one click instead of editing the date by hand. Shown once: in the mismatch
+  // notice, or next to a refusal that only the server could see (text in another language).
+  const takeDeadlineButton = generated?.suggestedDeadline ? (
+    <button
+      type="button"
+      onClick={() => dispatch({ type: 'suggestedDeadlineTaken' })}
+      disabled={isPublishing}
+      className="text-start text-sm px-3 py-2 rounded-lg border border-cobalt/40 text-text-primary hover:bg-cobalt/10 transition-colors disabled:opacity-50"
+    >
+      {t('takeSuggestedDeadline', { date: formatDisplayDate(generated.suggestedDeadline, locale) })}
+    </button>
+  ) : null
+
   const recheckDefinedness = async (draft: GeneratedPrediction) => {
     dispatch({ type: 'recheckStarted' })
     const result = await recheckClaimDefinedness({ userInput, claimText: draft.claimText, resolutionRules: draft.resolutionRules })
@@ -340,7 +359,10 @@ export default function ExpressForecastClient({
   const publishFailure = (error: PublishError, fallbackKey: 'createFailed' | 'publishFailed') =>
     error.kind === 'request'
       ? error.cause
-      : new Error(dateConflictText(error.body, f, locale) ?? localizedValidationError(error.body, t) ?? (error.body.error || t(fallbackKey)))
+      : new PublishRefused(
+        dateConflictText(error.body, f, locale) ?? localizedValidationError(error.body, t) ?? (error.body.error || t(fallbackKey)),
+        error.body.dateConflict?.suggestedDate,
+      )
 
   const handleCreatePrediction = async () => {
     const finalData = isEditing ? editForm : generated
@@ -375,7 +397,11 @@ export default function ExpressForecastClient({
       published.current = true
       router.push(`/forecasts/${prediction.id}?newly_created=true`)
     } catch (err) {
-      dispatch({ type: 'publishFailed', message: err instanceof Error ? err.message : t('publishError') })
+      dispatch({
+        type: 'publishFailed',
+        message: err instanceof Error ? err.message : t('publishError'),
+        suggestedDeadline: err instanceof PublishRefused ? err.suggestedDeadline : null,
+      })
     }
   }
 
@@ -804,6 +830,7 @@ export default function ExpressForecastClient({
                 title={t('claimDeadlineMismatchWarningTitle', { date: formatDisplayDate(generated.claimDeadlineMismatch) })}
               >
                 <p className="text-xs text-gray-500">{t('claimDeadlineMismatchWarningHint')}</p>
+                {!generated.rulesDeadlineMismatch && takeDeadlineButton}
               </WarningBanner>
             )}
 
@@ -813,6 +840,7 @@ export default function ExpressForecastClient({
                 title={t('rulesDeadlineMismatchWarningTitle', { date: formatDisplayDate(generated.rulesDeadlineMismatch) })}
               >
                 <p className="text-xs text-gray-500">{t('rulesDeadlineMismatchWarningHint')}</p>
+                {takeDeadlineButton}
               </WarningBanner>
             )}
 
@@ -1157,7 +1185,10 @@ export default function ExpressForecastClient({
             {error && !isEditing && (
               <div role="alert" className="bg-red-900/20 border border-red-800/50 text-red-400 px-4 py-3 rounded-xl text-sm flex items-start gap-2">
                 <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" />
-                <span>{error}</span>
+                <div className="space-y-2">
+                  <p>{error}</p>
+                  {!generated?.claimDeadlineMismatch && !generated?.rulesDeadlineMismatch && takeDeadlineButton}
+                </div>
               </div>
             )}
 
