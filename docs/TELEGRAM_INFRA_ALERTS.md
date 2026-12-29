@@ -20,7 +20,16 @@ CloudWatch alarm → SNS (daatan-infra-alerts, eu-central-1) → email (unchange
 ```
 
 **Terraform**: `terraform/telegram_alerts.tf`
-**Lambda source**: `infra/telegram-alerts/index.mjs`
+**Lambda source**: `infra/telegram-alerts/index.mjs` (runtime `nodejs24.x`)
+
+To send a test alert, force the forwarder's own error alarm; it goes back to OK at its next
+evaluation, so expect both messages (and the matching emails):
+
+```bash
+aws cloudwatch set-alarm-state --region eu-central-1 \
+  --alarm-name daatan-infra-alerts-telegram-errors \
+  --state-value ALARM --state-reason "test"
+```
 
 Both infra topics feed the same function: `daatan-infra-alerts` (eu-central-1; it carried the EC2
 host alarms, which went with the boxes in the AWS exit, Daatan/platform#76) and `daatan-infra-alerts-us-east-1` (region-locked metrics — retro's `retro-extractor-*` Bedrock

@@ -22,6 +22,12 @@ resource "aws_iam_user_policy" "smtp_mark" {
         Effect   = "Allow"
         Action   = "ses:SendRawEmail"
         Resource = "*"
+        # "Send mail as" from Gmail: a team member's own @daatan.com address (docs/EMAIL.md).
+        Condition = {
+          StringLike = {
+            "ses:FromAddress" = "*@${var.domain_name}"
+          }
+        }
       }
     ]
   })
@@ -47,6 +53,12 @@ resource "aws_iam_user_policy" "smtp_andrey" {
         Effect   = "Allow"
         Action   = "ses:SendRawEmail"
         Resource = "*"
+        # "Send mail as" from Gmail: a team member's own @daatan.com address (docs/EMAIL.md).
+        Condition = {
+          StringLike = {
+            "ses:FromAddress" = "*@${var.domain_name}"
+          }
+        }
       }
     ]
   })

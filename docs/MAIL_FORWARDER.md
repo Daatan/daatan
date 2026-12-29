@@ -78,7 +78,8 @@ npx vitest run infra/mail-forwarder/index.test.mjs   # also part of `npm test`
 
 ## Deploying changes
 
-The Lambda is managed by Terraform. After editing `infra/mail-forwarder/index.mjs`:
+The Lambda is managed by Terraform and runs on `nodejs24.x` (daatan#2500; the AWS provider must be
+6.x). After editing `infra/mail-forwarder/index.mjs`:
 
 ```bash
 cd terraform

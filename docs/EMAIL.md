@@ -33,7 +33,7 @@ Controlled by env: `RESEND_API_KEY`, `EMAIL_FROM`. **`EMAIL_FROM` must be on `da
 > **Migration note / tech debt:** the *infrastructure* is fully on SES, but the *app code* still uses Resend (SPF authorizes both during transition). Pick one source of truth: either migrate `email.ts` / `auth-email.ts` to `@aws-sdk/client-sesv2` and drop the `resend` dependency, or keep Resend deliberately and document why. Until then, both must stay in SPF.
 
 ### 2. Human "Send mail as" (Gmail) — **SES SMTP**
-Team members send as their `@daatan.com` address from Gmail via SES SMTP. Each person has a **dedicated IAM user** `ses-smtp-<name>-prod` with the `ses-send-policy` (SES send-only) attached.
+Team members send as their `@daatan.com` address from Gmail via SES SMTP. Each person has a **dedicated IAM user** `ses-smtp-<name>-prod` with the `ses-send-policy` attached: send-only, and only with a From address `@daatan.com` (the forwarder's role may only send as `forwarder@daatan.com`).
 
 Gmail → Settings → Accounts and Import → **Send mail as** settings:
 

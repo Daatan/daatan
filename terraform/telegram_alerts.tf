@@ -78,7 +78,7 @@ resource "aws_lambda_function" "telegram_alerts" {
   role             = aws_iam_role.lambda_telegram_alerts.arn
   handler          = "index.handler"
   source_code_hash = data.archive_file.telegram_alerts.output_base64sha256
-  runtime          = "nodejs22.x"
+  runtime          = "nodejs24.x"
   timeout          = 10
 
   environment {

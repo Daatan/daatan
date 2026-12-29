@@ -11,8 +11,9 @@ terraform {
 
   required_providers {
     aws = {
-      source  = "hashicorp/aws"
-      version = "~> 5.0"
+      source = "hashicorp/aws"
+      # nodejs24.x (ses.tf, telegram_alerts.tf) is unknown to 5.x providers (daatan#2500).
+      version = "~> 6.22"
     }
     archive = {
       source  = "hashicorp/archive"
