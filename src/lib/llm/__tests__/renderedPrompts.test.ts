@@ -44,7 +44,6 @@ import {
   checkTranslation,
   groundedTranslateToEnglish,
 } from '@/lib/services/translation'
-import { triggerAiProbabilityEstimate } from '@/lib/services/ai-estimate'
 
 const HOSTILE = '{{target}} {{claim}} {{text}} {claim} $& $1 `tick`'
 const NOW = new Date('2026-12-18T10:00:00Z')
@@ -268,15 +267,6 @@ describe('search query (buildSearchQuery)', () => {
     replies('fed rate cut')
     await buildSearchQuery(`🤖 The Fed will cut rates in March ${HOSTILE} | analysis`)
     await pin('search-query', prompts()[0])
-  })
-})
-
-describe('AI estimate (triggerAiProbabilityEstimate)', () => {
-  it('renders the estimate prompt', async () => {
-    replies('42')
-    vi.mocked(prisma.commitment.update).mockResolvedValue({} as never)
-    await triggerAiProbabilityEstimate('c1', `Bitcoin will top $200k in 2027 ${HOSTILE}`)
-    await pin('ai-estimate', prompts()[0])
   })
 })
 

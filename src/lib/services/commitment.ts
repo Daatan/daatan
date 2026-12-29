@@ -2,7 +2,6 @@ import { prisma, type TransactionClient } from '@/lib/prisma'
 import type { Prisma, PredictionOption, PredictionStatus } from '@prisma/client'
 import { notifyNewCommitment } from '@/lib/services/telegram'
 import { notifyForecastOwner } from '@/lib/services/daatan-author'
-import { triggerAiProbabilityEstimate } from '@/lib/services/ai-estimate'
 import { aiSourceFromSnapshot, type AiSource } from '@/lib/services/ai-source'
 import { createLogger } from '@/lib/logger'
 import type { ServiceResult } from '@/lib/types/service'
@@ -313,22 +312,10 @@ export async function createCommitment(
 ): Promise<ServiceResult<CommitmentRow>> {
   const db = options?.tx ?? prisma
 
-  const [prediction, latestSnapshot, user] = await Promise.all([
+  const [prediction, user] = await Promise.all([
     db.prediction.findUnique({
       where: { id: predictionId },
       include: { options: true },
-    }),
-    // confidence needed for aiProbabilityAtCommit snapshot; the latest
-    // snapshot's insufficientData tells us whether the Oracul abstained, so we
-    // don't manufacture an LLM estimate to grade an abstained forecast against.
-    // Excludes kind='clock' rows — a clock tick carries no insufficientData
-    // signal of its own and would mask the real latest abstention state.
-    // A top-level findFirst so the LIMIT reaches Postgres: nested inside the
-    // prediction include, Prisma 7 emits none and reads every snapshot row.
-    db.contextSnapshot.findFirst({
-      where: { predictionId, kind: { not: 'clock' } },
-      orderBy: { createdAt: 'desc' },
-      select: { insufficientData: true },
     }),
     db.user.findUnique({
       where: { id: userId },
@@ -360,18 +347,6 @@ export async function createCommitment(
       writeCommitmentInTx(tx, predictionId, prediction, user, userId, data),
     )
     emitCreateCommitmentSideEffects(prediction, commitment, data)
-
-    const abstained = latestSnapshot?.insufficientData ?? false
-    if (commitment.aiProbabilityAtCommit == null && !abstained) {
-      // confidence was null at commit. That's either "not analysed yet" (ask the
-      // LLM for a base-rate estimate to grade against) or "the Oracul abstained —
-      // insufficient evidence". For the latter (abstained) we must NOT manufacture
-      // a number: the UI honestly shows no AI estimate, so grading the user's
-      // aiScore against an LLM guess would defeat the abstention. Leaving
-      // aiProbabilityAtCommit null makes aiScore simply skipped at resolution.
-      // The guess is tagged 'claim_llm', so nothing labelled Oracul counts it (daatan#2271).
-      void triggerAiProbabilityEstimate(commitment.id, prediction.claimText)
-    }
   }
 
   return { ok: true, data: commitment, status: 201 }
