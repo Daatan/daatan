@@ -148,6 +148,8 @@ export interface ExpressFlowState {
   isGuessing: boolean
   isRechecking: boolean
   isPublishing: boolean
+  // daatan#2768: the article the author linked is being read; publishing now would save the old one.
+  isReplacingArticle: boolean
 }
 
 export type StreamProgress =
@@ -182,6 +184,10 @@ export type ExpressFlowAction =
   | { type: 'publishStarted' }
   | { type: 'publishFailed'; message: string; suggestedDeadline?: string | null }
   | { type: 'suggestedDeadlineTaken' }
+  | { type: 'articleLookupStarted' }
+  | { type: 'articleLookupFailed' }
+  | { type: 'articleReplaced'; article: NonNullable<GeneratedPrediction['newsAnchor']> }
+  | { type: 'articleRemoved' }
   | { type: 'marketSuggested'; match: MarketMatch }
   | { type: 'marketLinked' }
   | { type: 'marketDismissed' }
@@ -197,6 +203,7 @@ export function initExpressFlow(userInput: string): ExpressFlowState {
     isGuessing: false,
     isRechecking: false,
     isPublishing: false,
+    isReplacingArticle: false,
   }
 }
 
@@ -249,14 +256,15 @@ export function reviewDisplay(draft: GeneratedPrediction): GeneratedPrediction {
   }
 }
 
-export type PublishBlock = 'rechecking' | 'choose' | 'guessing'
+export type PublishBlock = 'rechecking' | 'choose' | 'guessing' | 'article'
 
 /** What stands between the author and publishing this draft; null when Publish publishes. */
 export function publishBlock(state: ExpressFlowState): PublishBlock | null {
   if (state.isRechecking) return 'rechecking'
   if (unclearDefinedness(reviewDraft(state))?.enforced && !state.definednessRechecked) return 'choose'
   // daatan#2195: publishing mid-guess left the phone stuck on this screen.
-  return state.isGuessing ? 'guessing' : null
+  if (state.isGuessing) return 'guessing'
+  return state.isReplacingArticle ? 'article' : null
 }
 
 // The fields the edit form changes.
@@ -347,7 +355,7 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
       return { ...state, error: action.message }
 
     case 'generateStarted':
-      return { ...state, error: '', marketSuggestion: null, isGuessing: false, phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
+      return { ...state, error: '', marketSuggestion: null, isGuessing: false, isReplacingArticle: false, phase: { ...NO_PROGRESS, progress: 1, message: action.message } }
     case 'streamProgress': {
       const current = state.phase.kind === 'generating' ? state.phase : null
       // finalizing only moves the stepper row; outside a run there's nothing to move.
@@ -397,6 +405,7 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
         marketSuggestion: null,
         definednessRechecked: false,
         isGuessing: false,
+        isReplacingArticle: false,
       }
     // daatan#2195: back on /create after a publish (the hidden <Activity> page is
     // shown again) — start over from an empty input.
@@ -486,6 +495,18 @@ export function expressFlowReducer(state: ExpressFlowState, action: ExpressFlowA
           : {}),
         error: '',
       }
+
+    case 'articleLookupStarted':
+      return { ...state, isReplacingArticle: true }
+    case 'articleLookupFailed':
+      return { ...state, isReplacingArticle: false }
+    case 'articleReplaced':
+      return {
+        ...onReviewDraft(state, review => ({ generated: { ...review.generated, newsAnchor: action.article } })),
+        isReplacingArticle: false,
+      }
+    case 'articleRemoved':
+      return onReviewDraft(state, review => ({ generated: { ...review.generated, newsAnchor: null } }))
 
     case 'marketSuggested':
       return { ...state, marketSuggestion: action.match }

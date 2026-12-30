@@ -21,8 +21,9 @@ import {
 } from './expressFlow'
 import {
   streamExpressDraft, suggestMarket, recheckClaimDefinedness, logDefinednessOverride, guessChances,
-  createDraftForecast, publishForecast, type DraftStreamEvent, type PublishError,
+  lookUpArticle, createDraftForecast, publishForecast, type DraftStreamEvent, type PublishError,
 } from './expressApi'
+import { NewsAnchorField } from './NewsAnchorField'
 
 const log = createClientLogger('ExpressForecast')
 
@@ -62,6 +63,7 @@ const PUBLISH_BLOCK_LABEL_KEYS: Record<PublishBlock, string> = {
   rechecking: 'definednessRechecking',
   choose: 'definednessChooseFirst',
   guessing: 'waitForGuess',
+  article: 'waitForArticle',
 }
 
 class PublishRefused extends Error {
@@ -90,7 +92,7 @@ export default function ExpressForecastClient({
     t('analyzingAlmostThere'),
   ], [t])
   const [state, dispatch] = useReducer(expressFlowReducer, initialInput, initExpressFlow)
-  const { userInput, skipSources, error, marketSuggestion, definednessRechecked, isGuessing, isRechecking, isPublishing } = state
+  const { userInput, skipSources, error, marketSuggestion, definednessRechecked, isGuessing, isRechecking, isPublishing, isReplacingArticle } = state
   const step: Step = stepOf(state.phase)
   const progress = state.phase.kind === 'generating' ? state.phase : null
   const review = state.phase.kind === 'review' ? state.phase : null
@@ -120,6 +122,7 @@ export default function ExpressForecastClient({
   // daatan#2195: the guess call takes ~25 s; keep a handle so "Start over" and
   // leaving the page cancel it instead of leaving a request dangling.
   const guessAbort = useRef<AbortController | null>(null)
+  const articleAbort = useRef<AbortController | null>(null)
   useEffect(() => () => guessAbort.current?.abort(), [])
   // Set once a publish succeeds. With `cacheComponents` on, Next keeps a page the
   // user navigated away from alive in a hidden React <Activity>, state and all —
@@ -214,6 +217,8 @@ export default function ExpressForecastClient({
     suggestionRequest.current++
     guessAbort.current?.abort()
     guessAbort.current = null
+    articleAbort.current?.abort()
+    articleAbort.current = null
   }
 
   // A handler sees the state of the render it was created in, not what it dispatched just
@@ -329,6 +334,22 @@ export default function ExpressForecastClient({
       dispatch({ type: 'rewriteRequested', claimText: editForm.claimText })
       void handleGenerate({ input: editForm.claimText, skipSources })
     }
+  }
+
+  const handleReplaceArticle = async (url: string) => {
+    const controller = new AbortController()
+    articleAbort.current = controller
+    dispatch({ type: 'articleLookupStarted' })
+    const result = await lookUpArticle(url, controller.signal)
+    // Cancelled by a new draft, which has its own article.
+    if (controller.signal.aborted) return false
+    if (!result.ok) {
+      log.error({ err: result.error }, 'Article lookup error')
+      dispatch({ type: 'articleLookupFailed' })
+      return false
+    }
+    dispatch({ type: 'articleReplaced', article: result.data })
+    return true
   }
 
   const handleGuessChances = async () => {
@@ -1132,29 +1153,14 @@ export default function ExpressForecastClient({
             )}
 
             {/* News Anchor */}
-            {generated.newsAnchor ? (
-              <div>
-                <h3 className="text-sm font-bold text-text-secondary mb-2">{t('newsAnchor')}</h3>
-                <a
-                  href={generated.newsAnchor.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="block p-4 border border-navy-600 rounded-xl hover:border-blue-300 hover:bg-cobalt/10 transition-colors"
-                >
-                  <p className="font-medium text-white mb-1">{generated.newsAnchor.title}</p>
-                  {generated.newsAnchor.source && (
-                    <p className="text-sm text-gray-500">{generated.newsAnchor.source}</p>
-                  )}
-                </a>
-              </div>
-            ) : generated.market ? null : (
-              <div>
-                <h3 className="text-sm font-bold text-text-secondary mb-2">{t('sourceLabel')}</h3>
-                <div className="p-4 border border-purple-500/30 bg-purple-500/10 rounded-xl">
-                  <span className="inline-flex items-center gap-1 text-xs font-medium text-purple-400 px-2 py-0.5 bg-purple-500/20 rounded-full mb-1">{t('personal')}</span>
-                  <p className="text-sm text-gray-400">{t('personalHint')}</p>
-                </div>
-              </div>
+            {(generated.newsAnchor || !generated.market) && (
+              <NewsAnchorField
+                anchor={generated.newsAnchor}
+                canChange={!isEditing && !isPublishing}
+                isLoading={isReplacingArticle}
+                onReplace={handleReplaceArticle}
+                onRemove={() => dispatch({ type: 'articleRemoved' })}
+              />
             )}
           </div>
 
@@ -1216,7 +1222,7 @@ export default function ExpressForecastClient({
                   <Button
                     onClick={blockedBy === 'choose' ? showChoice : handleCreatePrediction}
                     loading={isPublishing}
-                    disabled={blockedBy === 'rechecking' || blockedBy === 'guessing'}
+                    disabled={blockedBy !== null && blockedBy !== 'choose'}
                     fullWidth
                     size="xl"
                     leftIcon={blockedBy === 'choose' ? <AlertCircle className="w-5 h-5" /> : <Sparkles className="w-5 h-5" />}

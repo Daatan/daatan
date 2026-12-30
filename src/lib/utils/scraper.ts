@@ -128,50 +128,53 @@ async function assertSafeUrl(rawUrl: string): Promise<void> {
   }
 }
 
+/** Text of a page's HTML: no scripts, styles or tags, whitespace collapsed. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '')
+    .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gmi, '')
+    .replace(/<[^>]+>/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+}
+
+/** A public HTTPS page's HTML. Throws on a refused address, a non-2xx status or an abort. */
+export async function fetchHtml(url: string, signal?: AbortSignal): Promise<string> {
+  // Re-validate the initial URL and every redirect hop: default fetch follows
+  // redirects, so a validated public host could 30x-redirect to an internal
+  // one (e.g. 169.254.169.254). redirect:'manual' + per-hop assertSafeUrl
+  // closes that bypass.
+  let currentUrl = url
+  let response: Response | undefined
+  for (let hop = 0; hop < 5; hop++) {
+    await assertSafeUrl(currentUrl)
+    response = await fetch(currentUrl, {
+      redirect: 'manual',
+      signal,
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
+      },
+    })
+    if (response.status >= 300 && response.status < 400) {
+      const location = response.headers.get('location')
+      if (!location) break
+      currentUrl = new URL(location, currentUrl).toString()
+      continue
+    }
+    break
+  }
+
+  if (!response || !response.ok) {
+    throw new Error(`Failed to fetch URL: ${response?.statusText ?? 'too many redirects'}`)
+  }
+
+  return response.text()
+}
+
 export async function fetchUrlContent(url: string): Promise<string> {
   try {
-    // Re-validate the initial URL and every redirect hop: default fetch follows
-    // redirects, so a validated public host could 30x-redirect to an internal
-    // one (e.g. 169.254.169.254). redirect:'manual' + per-hop assertSafeUrl
-    // closes that bypass.
-    let currentUrl = url
-    let response: Response | undefined
-    for (let hop = 0; hop < 5; hop++) {
-      await assertSafeUrl(currentUrl)
-      response = await fetch(currentUrl, {
-        redirect: 'manual',
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/91.0.4472.124 Safari/537.36',
-        },
-      })
-      if (response.status >= 300 && response.status < 400) {
-        const location = response.headers.get('location')
-        if (!location) break
-        currentUrl = new URL(location, currentUrl).toString()
-        continue
-      }
-      break
-    }
-
-    if (!response || !response.ok) {
-      throw new Error(`Failed to fetch URL: ${response?.statusText ?? 'too many redirects'}`)
-    }
-
-    const html = await response.text()
-
-    // Simple HTML to text extraction
-    // Remove scripts and styles
-    let text = html.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '')
-    text = text.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gmi, '')
-
-    // Remove HTML tags
-    text = text.replace(/<[^>]+>/g, ' ')
-
-    // Normalize whitespace
-    text = text.replace(/\s+/g, ' ').trim()
-
     // Limit text length to avoid token limits (e.g., first 10k characters)
-    return text.substring(0, 10000)
+    return htmlToText(await fetchHtml(url)).substring(0, 10000)
   } catch (error) {
     log.error({ err: error, url }, 'Scraper error')
     throw error

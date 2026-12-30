@@ -180,6 +180,20 @@ export async function guessChances(
   }
 }
 
+/** daatan#2768: headline and source of an article the author linked. */
+export async function lookUpArticle(
+  url: string,
+  signal?: AbortSignal,
+): Promise<ApiResult<NonNullable<GeneratedPrediction['newsAnchor']>>> {
+  try {
+    const res = await postJson('/api/forecasts/express/article', { url }, signal)
+    if (!res.ok) return httpError(res)
+    return { ok: true, data: (await res.json()).article }
+  } catch (cause) {
+    return requestError(cause)
+  }
+}
+
 /** Creates the forecast as a DRAFT. */
 export async function createDraftForecast(
   draft: GeneratedPrediction,

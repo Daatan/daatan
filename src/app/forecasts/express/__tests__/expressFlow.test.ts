@@ -41,6 +41,37 @@ const inReview = (generated: GeneratedPrediction = draft, input = 'Bitcoin 100k'
 const editing = (generated: GeneratedPrediction = draft) => run(inReview(generated), { type: 'editStarted' })
 const editFormOf = (s: ExpressFlowState) => (s.phase.kind === 'review' ? s.phase.editForm : undefined)
 
+describe('news article (daatan#2768)', () => {
+  const found = { url: 'https://a.com/1', title: 'Found', snippet: '' }
+  const article = { url: 'https://b.com/2', title: 'Chosen', snippet: 's', source: 'b.com' }
+
+  it('blocks Publish while the new article is read, then attaches it and nothing else changes', () => {
+    const loading = run(inReview({ ...draft, newsAnchor: found }), { type: 'articleLookupStarted' })
+    expect(publishBlock(loading)).toBe('article')
+    expect(reviewDraft(loading)?.newsAnchor).toEqual(found)
+    const done = run(loading, { type: 'articleReplaced', article })
+    expect(publishBlock(done)).toBeNull()
+    expect(reviewDraft(done)).toEqual({ ...draft, newsAnchor: article })
+  })
+
+  it('keeps the old article when the lookup fails, and drops it on remove', () => {
+    const failed = run(inReview({ ...draft, newsAnchor: found }), { type: 'articleLookupStarted' }, { type: 'articleLookupFailed' })
+    expect(publishBlock(failed)).toBeNull()
+    expect(reviewDraft(failed)?.newsAnchor).toEqual(found)
+    expect(reviewDraft(run(failed, { type: 'articleRemoved' }))?.newsAnchor).toBeNull()
+  })
+
+  it('a saved edit keeps an article that arrived while editing', () => {
+    const s = run(inReview({ ...draft, newsAnchor: found }), { type: 'articleLookupStarted' }, { type: 'editStarted' },
+      { type: 'articleReplaced', article }, { type: 'editSaved' })
+    expect(reviewDraft(s)?.newsAnchor).toEqual(article)
+  })
+
+  it.each<ExpressFlowAction>([{ type: 'startedOver' }, { type: 'generateStarted', message: 'm' }])('$type forgets a running lookup', action => {
+    expect(run(inReview(), { type: 'articleLookupStarted' }, action).isReplacingArticle).toBe(false)
+  })
+})
+
 describe('expressFlowReducer', () => {
   it('starts on the input step with the initial input and nothing in flight', () => {
     const s = start('hello world')
