@@ -1,6 +1,7 @@
 import { vi, describe, it, expect, beforeEach } from 'vitest'
 
-const { mockAuth, mockGenerateExpress, mockCreateAttempt } = vi.hoisted(() => ({
+const { mockAuth, mockGenerateExpress, mockCreateAttempt, mockCreationFailed } = vi.hoisted(() => ({
+  mockCreationFailed: vi.fn(),
   mockAuth: vi.fn(),
   mockGenerateExpress: vi.fn(),
   mockCreateAttempt: vi.fn().mockResolvedValue({ id: 'attempt-1' }),
@@ -15,6 +16,11 @@ vi.mock('@/lib/llm/expressPrediction', async () => {
     generateExpressPrediction: mockGenerateExpress,
   }
 })
+
+vi.mock('@/lib/services/telegram', async () => ({
+  ...(await vi.importActual<typeof import('@/lib/services/telegram')>('@/lib/services/telegram')),
+  notifyForecastCreationFailed: mockCreationFailed,
+}))
 
 vi.mock('@/lib/prisma', () => ({
   prisma: {
@@ -165,6 +171,32 @@ describe('POST /api/forecasts/express/generate — attempt persistence', () => {
         }),
       }),
     )
+  })
+
+  // daatan#2772: these failures travel inside a 200 stream, so the route alerts itself.
+  it.each([
+    [new NoArticlesFoundError({ searchedFor: 'x', isUrl: false, isNonLatin: false }), 'No articles found'],
+    [new Error('something else broke'), 'something else broke'],
+  ])('alerts once when the draft fails: %s', async (error, message) => {
+    mockGenerateExpress.mockRejectedValue(error)
+    await consumeStream(await callPOST(makeRequest({ userInput: 'something normal' })))
+    expect(mockCreationFailed).toHaveBeenCalledTimes(1)
+    expect(mockCreationFailed).toHaveBeenCalledWith(
+      expect.objectContaining({ user: expect.objectContaining({ id: 'user-1' }), step: 'Draft', error: message, text: 'something normal' }),
+    )
+  })
+
+  it('does not alert on success or when the user closed the page', async () => {
+    mockGenerateExpress.mockResolvedValue({ claimText: 'X' })
+    await consumeStream(await callPOST(makeRequest({ userInput: 'something normal' })))
+
+    let fail: (e: Error) => void = () => {}
+    mockGenerateExpress.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+    const res = await callPOST(makeRequest({ userInput: 'something normal' }))
+    await res.body!.cancel()
+    fail(new Error('aborted'))
+    await vi.waitFor(() => expect(mockCreateAttempt).toHaveBeenCalledTimes(2))
+    expect(mockCreationFailed).not.toHaveBeenCalled()
   })
 
   it('marks isUrl=true for URL inputs', async () => {

@@ -5,6 +5,7 @@ import { apiError, handleRouteError } from '@/lib/api-error'
 import { createLogger } from '@/lib/logger'
 import { notifyServerError, notifySecurityError } from '@/lib/services/telegram'
 import { recordValidationFailure, stuckUserRouteLabel } from '@/lib/services/stuck-user-alert'
+import { alertCreateFailure, createStep } from '@/lib/services/create-failure-alert'
 import { clientIp } from '@/lib/client-ip'
 import { z } from 'zod'
 import type { UserRole } from '@prisma/client'
@@ -46,6 +47,9 @@ export function withAuth(
 ) {
   return async (request: NextRequest, rawContext: RawRouteContext) => {
     let session: Session | null = null
+    // Taken before the handler reads the body, for the creation-failure alert (daatan#2772).
+    const step = createStep(request.method, request.nextUrl.pathname)
+    let requestCopy: Request | null = null
     try {
       session = await auth()
 
@@ -93,8 +97,12 @@ export function withAuth(
       }
 
       const context: RouteContext = { params: await rawContext.params }
+      if (step) requestCopy = request.clone()
       const response = await handler(request, user, context)
       if (response.status === 400) await trackValidationFailure(request, user, response)
+      if (step && requestCopy && response.status >= 400) {
+        await alertCreateFailure({ user, step, status: response.status, error: await failureIssue(response), requestCopy })
+      }
       return response
     } catch (error) {
       const pathname = request.nextUrl.pathname
@@ -111,6 +119,11 @@ export function withAuth(
       if (session?.user?.id && response.status === 400) {
         await trackValidationFailure(request, session.user as AuthUser, response)
       }
+      if (step && requestCopy && session?.user?.id) {
+        // An unexpected error answers with a generic text; the alert carries the real one.
+        const issue = response.status < 500 ? await failureIssue(response) : error instanceof Error ? error.message : String(error)
+        await alertCreateFailure({ user: session.user as AuthUser, step, status: response.status, error: issue, requestCopy })
+      }
       return response
     }
   }
@@ -122,15 +135,19 @@ export function withAuth(
 async function trackValidationFailure(request: NextRequest, user: AuthUser, response: Response): Promise<void> {
   const route = stuckUserRouteLabel(request.method, request.nextUrl.pathname)
   if (!route) return
-  let issue = 'HTTP 400'
+  recordValidationFailure({ user, route, issue: await failureIssue(response) })
+}
+
+/** The first field error of a failed response, else its error text. */
+async function failureIssue(response: Response): Promise<string> {
+  const fallback = `HTTP ${response.status}`
   try {
     const body = await response.clone().json() as { error?: unknown; details?: Array<{ path?: unknown[]; message?: unknown }> }
     const first = body.details?.[0]
-    issue = first
+    return first
       ? `${(first.path ?? []).join('.') || '(root)'}: ${String(first.message)}`
-      : typeof body.error === 'string' ? body.error : issue
+      : typeof body.error === 'string' ? body.error : fallback
   } catch {
-    // Non-JSON 400 body — keep the generic label.
+    return fallback // Non-JSON body.
   }
-  recordValidationFailure({ user, route, issue })
 }

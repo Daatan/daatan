@@ -714,6 +714,30 @@ export function notifyStuckUser(info: {
   sendChannelNotification(msg, 'noisy')
 }
 
+/** One user's failed attempt to create a forecast (daatan#2772). The same failure by the same
+ *  user is sent once per 5 minutes; a different error or step is sent at once. */
+export function notifyForecastCreationFailed(info: {
+  user: { id: string; name?: string | null }
+  step: string
+  error: string
+  text?: string
+}): void {
+  if (isDevEnv()) return
+  if (!canNotify(`create-failed:${info.user.id}:${info.step}:${info.error}`)) return
+
+  const time = new Date().toLocaleString('en-GB', { timeZone: 'Asia/Jerusalem', dateStyle: 'short', timeStyle: 'short' })
+  const msg = [
+    `🛑 <b>Forecast creation failed</b>`,
+    `User: <b>${escapeHtml(info.user.name || '—')}</b> <code>${escapeHtml(info.user.id)}</code>`,
+    `Time: ${time} (Israel)`,
+    `Step: ${escapeHtml(info.step)}`,
+    `Error: <code>${truncate(info.error, 300)}</code>`,
+    info.text ? `Text: "${truncate(info.text, 200)}"` : '',
+  ].filter(Boolean).join('\n')
+
+  sendChannelNotification(msg, 'clean')
+}
+
 export function notifyResourceNotFound(pathname: string, details?: string): void {
   if (isDevEnv()) return
   const key = `404:${alertRouteKey(pathname)}`
