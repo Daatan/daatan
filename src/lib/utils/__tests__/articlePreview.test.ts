@@ -27,9 +27,9 @@ describe('previewArticle', () => {
     expect(await previewArticle(url)).toEqual({ url, title: 'T', snippet: 'Rules for driverless taxis', source: 'globes.co.il' })
   })
 
-  it('takes the page text when the description is a placeholder', async () => {
+  it('leaves the snippet empty when the description is a placeholder', async () => {
     fetchHtml.mockResolvedValue('<title>T</title><meta property="og:description" content="&amp;nbsp;"><script>x()</script><p>Body text</p>')
-    expect((await previewArticle(url)).snippet).toBe('T Body text')
+    expect((await previewArticle(url)).snippet).toBe('')
   })
 
   it('keeps the link under the site name when the page cannot be read', async () => {

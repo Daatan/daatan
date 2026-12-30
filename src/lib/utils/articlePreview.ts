@@ -1,5 +1,5 @@
 import { createLogger } from '@/lib/logger'
-import { fetchHtml, htmlToText } from './scraper'
+import { fetchHtml } from './scraper'
 
 const log = createLogger('article-preview')
 
@@ -61,7 +61,7 @@ export async function previewArticle(url: string): Promise<ArticlePreview> {
     const html = await fetchHtml(url, AbortSignal.timeout(FETCH_TIMEOUT_MS))
     const title = extractTitle(html)
     const description = metaContent(html, 'og:description')
-    const snippet = description.length >= MIN_DESCRIPTION_LENGTH ? description : htmlToText(html)
+    const snippet = description.length >= MIN_DESCRIPTION_LENGTH ? description : ''
     return title
       ? { url, title, snippet: snippet.slice(0, SNIPPET_LENGTH), source }
       : { url, title: source, snippet: '', source }

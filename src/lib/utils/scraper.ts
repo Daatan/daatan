@@ -128,16 +128,6 @@ async function assertSafeUrl(rawUrl: string): Promise<void> {
   }
 }
 
-/** Text of a page's HTML: no scripts, styles or tags, whitespace collapsed. */
-export function htmlToText(html: string): string {
-  return html
-    .replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '')
-    .replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gmi, '')
-    .replace(/<[^>]+>/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-}
-
 /** A public HTTPS page's HTML. Throws on a refused address, a non-2xx status or an abort. */
 export async function fetchHtml(url: string, signal?: AbortSignal): Promise<string> {
   // Re-validate the initial URL and every redirect hop: default fetch follows
@@ -173,8 +163,21 @@ export async function fetchHtml(url: string, signal?: AbortSignal): Promise<stri
 
 export async function fetchUrlContent(url: string): Promise<string> {
   try {
+    const html = await fetchHtml(url)
+
+    // Simple HTML to text extraction
+    // Remove scripts and styles
+    let text = html.replace(/<script\b[^>]*>([\s\S]*?)<\/script>/gmi, '')
+    text = text.replace(/<style\b[^>]*>([\s\S]*?)<\/style>/gmi, '')
+
+    // Remove HTML tags
+    text = text.replace(/<[^>]+>/g, ' ')
+
+    // Normalize whitespace
+    text = text.replace(/\s+/g, ' ').trim()
+
     // Limit text length to avoid token limits (e.g., first 10k characters)
-    return htmlToText(await fetchHtml(url)).substring(0, 10000)
+    return text.substring(0, 10000)
   } catch (error) {
     log.error({ err: error, url }, 'Scraper error')
     throw error
