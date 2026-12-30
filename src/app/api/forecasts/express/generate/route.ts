@@ -7,6 +7,7 @@ import { createLogger } from '@/lib/logger'
 import { checkRateLimit, rateLimitResponse } from '@/lib/rate-limit'
 import { prisma } from '@/lib/prisma'
 import { ForecastAttemptOutcome, Prisma } from '@prisma/client'
+import { notifyForecastCreationFailed } from '@/lib/services/telegram'
 import { takeLlmBudget, budgetCallerForUser } from '@/lib/llm-budget'
 
 const log = createLogger('express-generate')
@@ -106,6 +107,16 @@ export const POST = withAuth(async (request, user) => {
         })
         controller.close()
       } catch (error) {
+        // daatan#2772: the response is already a 200 stream, so withAuth cannot see this failure.
+        // A closed page also lands here and is not one.
+        if (!disconnected.signal.aborted) {
+          notifyForecastCreationFailed({
+            user,
+            step: 'Draft',
+            error: error instanceof NoArticlesFoundError ? 'No articles found' : error instanceof Error ? error.message : String(error),
+            text: userInput,
+          })
+        }
         if (error instanceof NoArticlesFoundError) {
           log.warn(
             {

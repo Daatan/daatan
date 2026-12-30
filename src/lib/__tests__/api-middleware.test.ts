@@ -16,10 +16,12 @@ vi.mock('@/lib/logger', () => ({
 const mockNotifySecurityError = vi.fn()
 const mockNotifyServerError = vi.fn()
 const mockNotifyStuckUser = vi.fn()
+const mockNotifyCreationFailed = vi.fn()
 vi.mock('@/lib/services/telegram', () => ({
   notifyServerError: (...args: unknown[]) => mockNotifyServerError(...args),
   notifySecurityError: (...args: unknown[]) => mockNotifySecurityError(...args),
   notifyStuckUser: (...args: unknown[]) => mockNotifyStuckUser(...args),
+  notifyForecastCreationFailed: (...args: unknown[]) => mockNotifyCreationFailed(...args),
 }))
 
 import { withAuth } from '@/lib/api-middleware'
@@ -263,6 +265,61 @@ describe('withAuth', () => {
       for (let i = 0; i < 5; i++) await wrapped(post('/api/comments'), { params: Promise.resolve({}) })
 
       expect(mockNotifyStuckUser).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('creation-failure alert (daatan#2772)', () => {
+    const user = { id: 'u-new', email: 'n@daatan.test', name: 'New User', role: 'USER' }
+    const post = (pathname: string, body?: object) =>
+      new NextRequest(new URL(`https://daatan.com${pathname}`), { method: 'POST', body: body && JSON.stringify(body) })
+    const ctx = () => ({ params: Promise.resolve({}) })
+    beforeEach(() => mockAuth.mockResolvedValue({ user }))
+
+    it('alerts on the first refusal, with the text the handler already read', async () => {
+      const wrapped = withAuth(async (req) => {
+        await req.json()
+        return apiError('Resolution date must be in the future', 400)
+      })
+      const res = await wrapped(post('/api/forecasts', { claimText: 'It will rain' }), ctx())
+
+      expect(res.status).toBe(400)
+      expect((await res.json()).error).toBe('Resolution date must be in the future')
+      expect(mockNotifyCreationFailed).toHaveBeenCalledTimes(1)
+      expect(mockNotifyCreationFailed).toHaveBeenCalledWith({
+        user: expect.objectContaining({ id: 'u-new', name: 'New User' }),
+        step: 'Create',
+        error: '400: Resolution date must be in the future',
+        text: 'It will rain',
+      })
+    })
+
+    it.each([
+      ['/api/forecasts/express/generate', 429, 'Draft'],
+      ['/api/forecasts/import-market', 422, 'Import from a market'],
+      ['/api/forecasts/abc/publish', 404, 'Publish'],
+    ])('covers %s answering %i', async (path, status, step) => {
+      await withAuth(async () => apiError('no', status))(post(path), ctx())
+      expect(mockNotifyCreationFailed).toHaveBeenCalledWith(expect.objectContaining({ step, error: `${status}: no`, text: undefined }))
+    })
+
+    it('carries the real message of an unexpected error', async () => {
+      const res = await withAuth(vi.fn().mockRejectedValue(new Error('db is down')))(post('/api/forecasts'), ctx())
+      expect(res.status).toBe(500)
+      expect(mockNotifyCreationFailed).toHaveBeenCalledWith(expect.objectContaining({ error: '500: db is down' }))
+    })
+
+    it('stays silent on success, on other routes and for signed-out visitors', async () => {
+      await withAuth(async () => new Response(null, { status: 201 }))(post('/api/forecasts'), ctx())
+      await withAuth(async () => apiError('no', 400))(post('/api/comments'), ctx())
+      mockAuth.mockResolvedValue(null)
+      await withAuth(async () => apiError('no', 400))(post('/api/forecasts'), ctx())
+      expect(mockNotifyCreationFailed).not.toHaveBeenCalled()
+    })
+
+    it('a failing alert does not change the answer', async () => {
+      mockNotifyCreationFailed.mockImplementationOnce(() => { throw new Error('boom') })
+      const res = await withAuth(async () => apiError('no', 400))(post('/api/forecasts'), ctx())
+      expect(res.status).toBe(400)
     })
   })
 })
