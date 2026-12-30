@@ -673,6 +673,56 @@ describe('ExpressForecastClient', () => {
       expect(screen.getByText(/^(June 30|July 1), 2027/)).toBeInTheDocument()
     })
 
+    describe('news article (daatan#2768)', () => {
+      const withArticle = { ...generatedData, newsAnchor: { url: 'https://ynet.co.il/flying', title: 'Flying taxis', snippet: '' } }
+      const chosen = { url: 'https://globes.co.il/robotaxi', title: 'Robotaxi rules', snippet: 's', source: 'globes.co.il' }
+      const enterLink = async (url: string) => {
+        fireEvent.change(screen.getByLabelText('Link to the article'), { target: { value: url } })
+        await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Use this article' })) })
+      }
+
+      it('publishes with the article the author linked', async () => {
+        await renderInReviewState(withArticle)
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async url =>
+          new Response(JSON.stringify(String(url).endsWith('/express/article') ? { article: chosen } : { id: 'p1' }), { status: 200 }))
+
+        fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+        await enterLink(chosen.url)
+        expect(screen.getByText('Robotaxi rules').closest('a')).toHaveAttribute('href', chosen.url)
+        expect(screen.queryByText('Flying taxis')).not.toBeInTheDocument()
+        expect(screen.queryByLabelText('Link to the article')).not.toBeInTheDocument()
+
+        await act(async () => { fireEvent.click(screen.getByText('Confirm & Publish')) })
+        const create = fetchSpy.mock.calls.find(([url]) => url === '/api/forecasts')
+        expect(JSON.parse(create![1]!.body as string)).toMatchObject({ newsAnchorUrl: chosen.url, newsAnchorTitle: 'Robotaxi rules' })
+      })
+
+      it('removes the article, after which another can be added', async () => {
+        await renderInReviewState(withArticle)
+        fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+        expect(screen.queryByText('Flying taxis')).not.toBeInTheDocument()
+        expect(screen.getByRole('button', { name: 'Add an article by link' })).toBeInTheDocument()
+      })
+
+      it('refuses what is not a web link without asking the server', async () => {
+        await renderInReviewState(withArticle)
+        const fetchSpy = vi.spyOn(globalThis, 'fetch').mockClear()
+        fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+        await enterLink('javascript:alert(1)')
+        expect(screen.getByRole('alert')).toHaveTextContent('https://')
+        expect(fetchSpy).not.toHaveBeenCalled()
+      })
+
+      it('keeps the old article and says so when the lookup fails', async () => {
+        await renderInReviewState(withArticle)
+        vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('{}', { status: 500 }))
+        fireEvent.click(screen.getByRole('button', { name: 'Replace' }))
+        await enterLink(chosen.url)
+        expect(screen.getByRole('alert')).toHaveTextContent("Couldn't attach")
+        expect(screen.getByText('Flying taxis')).toBeInTheDocument()
+      })
+    })
+
     it('offers no one-click date when none suits both texts', async () => {
       await renderInReviewState({ ...generatedData, rulesDeadlineMismatch: '2026-12-31T23:59:59.999Z', suggestedDeadline: null })
       expect(screen.queryByRole('button', { name: /Set the resolution date/ })).not.toBeInTheDocument()

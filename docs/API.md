@@ -418,6 +418,11 @@ Each call writes a `forecast_creation_attempts` row with outcome `DEFINEDNESS_CH
 
 ---
 
+### `POST /api/forecasts/express/article` — Auth
+Headline and source of an article the author links on the review screen in place of the one the draft came with (daatan#2768). **Body** `{ url }`, http(s) only. Returns `{ article: { url, title, snippet, source } }`. No LLM call. A page that can't be read (paywall, bot protection, plain http) still answers `200`, with the site's name as the title. `snippet` is the page's own description, or empty. Rate-limited to 30/hour per user.
+
+---
+
 ### `POST /api/forecasts/express/guess` — Auth
 Estimate the probability that a given claim will resolve YES, based on supplied article search results.
 
