@@ -249,14 +249,14 @@ export default function ApprovalsPage() {
     return (
         <div>
             {/* Header */}
-            <div className="flex items-center justify-between mb-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
                 <div>
                     <h2 className="text-xl font-bold text-white">Pending Approvals</h2>
                     <p className="text-sm text-gray-500 mt-1">
                         Forecasts awaiting human review before going live.
                     </p>
                 </div>
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                     {selected.length > 0 && (
                         <>
                             <button
@@ -357,7 +357,8 @@ export default function ApprovalsPage() {
                                 </div>
                             )}
 
-                            <div className="flex items-start gap-3">
+                            {/* On a phone the buttons go under the text, or they leave it no width. */}
+                            <div className="flex flex-wrap sm:flex-nowrap items-start gap-3">
                                 {/* Checkbox */}
                                 {!resolved && (
                                     <input
@@ -371,7 +372,7 @@ export default function ApprovalsPage() {
 
                                 {/* Content */}
                                 <div className="flex-1 min-w-0">
-                                    <div className="flex items-center gap-2 mb-1.5">
+                                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 mb-1.5">
                                         <UserLink
                                             userId={p.author.id}
                                             username={p.author.username}
@@ -385,13 +386,13 @@ export default function ApprovalsPage() {
                                             </span>
                                         </UserLink>
                                         {p.author.isBot && (
-                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-indigo-100 text-indigo-700">
+                                            <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs sm:text-[10px] font-medium bg-indigo-100 text-indigo-700">
                                                 <Bot className="w-3 h-3" /> Bot
                                             </span>
                                         )}
                                         {p.retroSimulation && (
                                             <span
-                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-purple-100 text-purple-700"
+                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs sm:text-[10px] font-medium bg-purple-100 text-purple-700"
                                                 title={`Retro simulation as of ${p.retroSimulation.asOf.slice(0, 10)}. Approving resolves it as ${p.retroSimulation.outcome === 'correct' ? 'YES' : 'NO'} and shows the event on the public /who-foresaw pages; the forecast itself stays private.`}
                                             >
                                                 <History className="w-3 h-3" /> Retro · resolves {p.retroSimulation.outcome === 'correct' ? 'YES' : 'NO'}
@@ -399,7 +400,7 @@ export default function ApprovalsPage() {
                                         )}
                                         {p.retroSimulation && p.retroSimulation.figures.length > 0 && (
                                             <span
-                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-amber-100 text-amber-700"
+                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs sm:text-[10px] font-medium bg-amber-100 text-amber-700"
                                                 title="No report from before the event carries this figure, so it may have become known only from the outcome. Such a question is a lottery: edit the figure out, or approve it if people argued about that very threshold."
                                             >
                                                 <Hash className="w-3 h-3" /> Check the figure: {p.retroSimulation.figures.join(', ')}
@@ -407,7 +408,7 @@ export default function ApprovalsPage() {
                                         )}
                                         {p.source === 'topic_suggestion' && (
                                             <span
-                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-medium bg-teal-100 text-teal-700"
+                                                className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-xs sm:text-[10px] font-medium bg-teal-100 text-teal-700"
                                                 title="Drafted by the daily topic run from this week's news. Edit it first if needed: approving publishes it as Daatan's forecast and runs the Oracul estimate; rejecting keeps it private."
                                             >
                                                 <Compass className="w-3 h-3" /> Topic draft
@@ -420,12 +421,12 @@ export default function ApprovalsPage() {
 
                                     <Link
                                         href={`/forecasts/${p.slug || p.id}`}
-                                        className="text-white font-medium hover:text-blue-600 transition-colors line-clamp-2"
+                                        className="text-white font-medium hover:text-blue-600 transition-colors wrap-anywhere sm:line-clamp-2"
                                     >
                                         {p.claimText}
                                     </Link>
 
-                                    <div className="flex items-center gap-3 mt-2 text-xs text-gray-400">
+                                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-2 text-xs text-gray-400">
                                         {!resolved && (
                                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-900/20 text-amber-400 font-medium">
                                                 Pending Approval
@@ -437,18 +438,18 @@ export default function ApprovalsPage() {
                                     </div>
 
                                     {p.source === 'topic_suggestion' && p.resolutionRules && (
-                                        <p className="mt-2 text-xs text-gray-400 line-clamp-3">{p.resolutionRules}</p>
+                                        <p className="mt-2 text-sm sm:text-xs text-gray-400 wrap-anywhere sm:line-clamp-3">{p.resolutionRules}</p>
                                     )}
 
                                     {p.retroSimulation && p.retroSimulation.oraculProbability != null && (
-                                        <div className="mt-2 text-xs text-gray-400 space-y-0.5">
+                                        <div className="mt-2 text-sm sm:text-xs text-gray-400 space-y-0.5">
                                             <div>
                                                 <span className="text-purple-300 font-medium">Oracul as of {p.retroSimulation.asOf.slice(0, 10)}: {Math.round(p.retroSimulation.oraculProbability * 100)}%</span>
                                                 {' · '}{p.retroSimulation.articlesUsed ?? 0} articles used
                                                 {p.retroSimulation.eventDate && <>{' · '}event {p.retroSimulation.eventDate.slice(0, 10)}</>}
                                             </div>
                                             {p.retroSimulation.eventText && (
-                                                <div className="line-clamp-2">
+                                                <div className="wrap-anywhere sm:line-clamp-2">
                                                     {p.retroSimulation.eventUrl ? (
                                                         <a href={p.retroSimulation.eventUrl} target="_blank" rel="noopener noreferrer" className="hover:text-blue-400 underline decoration-dotted">
                                                             {p.retroSimulation.eventText}
@@ -464,7 +465,7 @@ export default function ApprovalsPage() {
 
                                 {/* Per-item actions — hidden once resolved */}
                                 {!resolved && (
-                                    <div className="flex items-center gap-2 shrink-0">
+                                    <div className="flex items-center gap-2 w-full sm:w-auto shrink-0">
                                         <Link
                                             href={`/forecasts/${p.slug || p.id}`}
                                             className="p-2 text-gray-400 hover:text-blue-600 hover:bg-cobalt/10 rounded-lg transition-colors"
@@ -484,7 +485,7 @@ export default function ApprovalsPage() {
                                         <button
                                             onClick={() => handleApprove(p.id)}
                                             disabled={isActioning}
-                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
+                                            className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 bg-green-600 text-white text-sm font-medium rounded-lg hover:bg-green-700 disabled:opacity-50 transition-colors"
                                             title="Approve — set to ACTIVE"
                                         >
                                             {actioningId === p.id ? (
@@ -497,7 +498,7 @@ export default function ApprovalsPage() {
                                         <button
                                             onClick={() => handleReject(p.id)}
                                             disabled={isActioning}
-                                            className="flex items-center gap-1.5 px-3 py-1.5 bg-navy-700 border border-red-800/50 text-red-600 text-sm font-medium rounded-lg hover:bg-red-900/20 disabled:opacity-50 transition-colors"
+                                            className="flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-3 py-2.5 sm:py-1.5 bg-navy-700 border border-red-800/50 text-red-600 text-sm font-medium rounded-lg hover:bg-red-900/20 disabled:opacity-50 transition-colors"
                                             title="Reject — set to VOID"
                                         >
                                             <XCircle className="w-4 h-4" />
