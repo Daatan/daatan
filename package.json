@@ -83,7 +83,7 @@
     "jsdom": "^31.3.0",
     "lint-staged": "^17.7.1",
     "postcss": "^8.5.35",
-    "prisma": "^7.10.1",
+    "prisma": "^8.0.1",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.16",
     "typescript": "^6",
