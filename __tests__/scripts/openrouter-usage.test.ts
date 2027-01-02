@@ -117,7 +117,7 @@ describe.skipIf(process.platform !== 'linux')('openrouter-usage.py', () => {
       windows: ['day=1', 'week=7'],
       record: true,
     })
-    expect(out.day).toBe('n/a: no earlier reading yet (the daily cost report keeps the history)')
+    expect(out.day).toBe('n/a: no earlier reading yet (cost-report.yml keeps the history)')
     expect(out.week).toBe(out.day)
     expect(out.recorded).toBe('true')
     expect(ledger).toEqual([{ t: Date.parse('2026-11-29T19:30:00Z') / 1000, usage: 47.5 }])
@@ -211,7 +211,11 @@ describe('cost report workflows', () => {
     },
   )
 
-  it('only the daily report writes the history', () => {
+  it('the daily run makes no paid Cost Explorer call and posts nothing', () => {
+    expect(wf('cost-report.yml')).not.toMatch(/aws ce |api\.telegram\.org/)
+  })
+
+  it('only the daily run writes the history', () => {
     expect(wf('cost-report.yml')).toMatch(/cache\/save@v\d+\n\s+with:\n\s+path: \/tmp\/or-usage-ledger\.json/)
     expect(wf('cost-report.yml')).toContain('--record')
     for (const name of ['cost-report-weekly.yml', 'cost-report-monthly.yml']) {

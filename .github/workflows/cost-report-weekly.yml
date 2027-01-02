@@ -1,10 +1,8 @@
 name: Weekly Cost Report
 #
 # Short weekly pulse on the clean channel, split from docs#75/#90 as
-# daatan#1425. The existing daily report (cost-report.yml) stays as-is on the
-# noisy channel — this is a different tier, not a replacement: less frequent,
-# posted where it's actually meant to be read, and framed as a delta rather
-# than a raw number dump.
+# daatan#1425, and since 2027-01-02 the most frequent cost report: the daily
+# one was stopped because Cost Explorer charges per call.
 #
 # Content is deliberately small: gross AWS spend over the last 7 full UTC days
 # vs. the 7 before, OpenRouter spend over the last ~7 days, plus an optional
@@ -14,8 +12,8 @@ name: Weekly Cost Report
 # something ships, and is simply omitted when blank. Building an automated
 # cut-tracker was explicitly out of scope for this pass — see docs#90.
 #
-# The OpenRouter line is the key's all-time `usage` now minus the daily
-# report's reading closest to 7 days ago (scripts/openrouter-usage.py,
+# The OpenRouter line is the key's all-time `usage` now minus cost-report.yml's
+# reading closest to 7 days ago (scripts/openrouter-usage.py,
 # daatan#2269), and states the exact span it covers; with no reading at least
 # 3.5 days old it says n/a. It used to post usage_weekly, which is
 # Monday-to-date and so held only the hours since 00:00 UTC.
