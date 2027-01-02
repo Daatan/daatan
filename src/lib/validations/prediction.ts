@@ -163,7 +163,8 @@ export const unresolvePredictionSchema = z.object({
 export const resolvePredictionSchema = z.object({
   outcome: z.enum(['correct', 'wrong', 'void', 'unresolvable']),
   evidenceLinks: z.array(z.string().url()).optional(),
-  resolutionNote: z.string().max(2000).optional(),
+  // AI Assist prefills this with its full reasoning, often over 2000 characters (daatan#2780).
+  resolutionNote: z.string().max(10_000).optional(),
   // For multiple choice: which option was correct
   correctOptionId: z.string().cuid().optional(),
   // daatan#1234 check #2: resolver's explicit acknowledgment that a settlement
