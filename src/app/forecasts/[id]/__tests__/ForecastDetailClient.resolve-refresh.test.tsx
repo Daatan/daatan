@@ -3,11 +3,13 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useSession } from 'next-auth/react'
 import { NextIntlClientProvider } from 'next-intl'
 import ForecastDetailClient from '../ForecastDetailClient'
+import { rememberFeedUrl } from '@/lib/last-feed-url'
 import enMessages from '../../../../../messages/en.json'
 
+const push = vi.fn()
 vi.mock('next-auth/react', () => ({ useSession: vi.fn() }))
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh: vi.fn(), push }),
   useParams: () => ({ id: 'pred-1' }),
 }))
 vi.mock('@/components/forecasts/Speedometer', () => ({ default: () => null }))
@@ -71,6 +73,20 @@ describe('ForecastDetailClient — after a resolver resolves the forecast', () =
     fireEvent.click(screen.getByTestId('resolve'))
 
     await waitFor(() => expect(screen.getByTestId('resolve')).toHaveTextContent('status:RESOLVED_WRONG'))
+  })
+
+  it('goes back to the feed as it was filtered, or to the plain feed after a direct link (daatan#2778)', () => {
+    render(wrap(<ForecastDetailClient initialData={makePrediction() as never} />))
+    const back = screen.getByRole('button', { name: enMessages.forecast.backToFeed })
+
+    sessionStorage.clear()
+    fireEvent.click(back)
+    expect(push).toHaveBeenLastCalledWith('/')
+
+    rememberFeedUrl('/?status=PENDING')
+    fireEvent.click(screen.getByTestId('resolve'))
+    fireEvent.click(back)
+    expect(push).toHaveBeenLastCalledWith('/?status=PENDING')
   })
 
   it('keeps the page when the refetch fails', async () => {
