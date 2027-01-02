@@ -7,14 +7,11 @@ name: Monthly Cost Report
 # credits run out) + the credit runway + a pointer to the current cut
 # backlog.
 #
-# The credit-runway step is a straight copy of cost-report.yml's (#1346) —
-# same methodology (estimatedAmount, ENABLED+not-expired credits only, fail
-# loud on read errors), kept in sync by hand since GitHub Actions has no
-# clean way to share a step between workflow files without a composite
-# action, and one wasn't worth adding for two callers.
+# The credit-runway step (#1346) counts estimatedAmount of ENABLED, unexpired
+# credits only, and fails loud on read errors.
 #
-# The OpenRouter line is the key's all-time `usage` now minus the daily
-# report's reading closest to 30 days ago (scripts/openrouter-usage.py,
+# The OpenRouter line is the key's all-time `usage` now minus cost-report.yml's
+# reading closest to 30 days ago (scripts/openrouter-usage.py,
 # daatan#2269), so it covers the same trailing 30 days as the AWS line and
 # states the exact span; with no reading at least 15 days old it says n/a. It
 # used to post usage_monthly, which is month-to-date and on the 1st held only

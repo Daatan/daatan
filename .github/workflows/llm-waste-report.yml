@@ -20,11 +20,11 @@ name: Weekly LLM Waste Report
 # evidence; this reports the same ratio every week so a regression is visible
 # within days instead of at the next manual audit.
 #
-# Noisy channel, matching cost-report.yml — an operational digest, not a page.
+# Noisy channel, matching cost-report-weekly.yml — an operational digest, not a page.
 
 on:
   schedule:
-    - cron: '30 12 * * 1'   # Mondays 12:30 UTC — after the daily cost report at 12:00
+    - cron: '30 12 * * 1'   # Mondays 12:30 UTC — after the weekly cost report at 12:00
   workflow_dispatch:
 
 permissions:
@@ -64,7 +64,7 @@ jobs:
 
           # Cost Explorer lives in us-east-1 regardless of where the resources are.
           # RECORD_TYPE=Usage is gross spend, not netted against credits — the same
-          # basis cost-report.yml uses, so the two reports never disagree.
+          # basis cost-report-weekly.yml uses, so the two reports never disagree.
           #
           # Anthropic models do NOT bill under the "Amazon Bedrock" service. AWS
           # gives each third-party model its own SERVICE dimension value, e.g.
@@ -80,7 +80,7 @@ jobs:
           # ce:GetDimensionValues call, because this role does not have that
           # permission — a dispatch against the real role returned
           # AccessDeniedException on GetDimensionValues. This shape needs no IAM
-          # change at all: it is exactly the call cost-report.yml already makes
+          # change at all: it is exactly the call cost-report-weekly.yml already makes
           # with this same role every day.
           aws ce get-cost-and-usage --region us-east-1 \
             --time-period "Start=${START},End=${END}" \
@@ -97,7 +97,7 @@ jobs:
             --output json > /tmp/spend_prev.json
 
           # API responses are untrusted input: written to a file and read back,
-          # never interpolated into source (same rule as cost-report.yml).
+          # never interpolated into source (same rule as cost-report-weekly.yml).
           python3 - <<'PY' >> "$GITHUB_OUTPUT"
           import json, sys
 
@@ -227,7 +227,7 @@ jobs:
                   # docs#57's measured baseline, so the number has something to mean.
                   lines.append(f"  <i>baseline 2026-08-02: $0.0588/article, 53-63% waste</i>")
           # Real newlines, not %0A: the curl below uses --data-urlencode, which
-          # encodes them correctly. cost-report.yml hand-escapes because it uses
+          # encodes them correctly. cost-report-weekly.yml hand-escapes because it uses
           # plain -d; mixing the two would double-encode and print literal "%0A".
           print("\n".join(lines))
           PY

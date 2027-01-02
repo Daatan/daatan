@@ -68,7 +68,7 @@ def window_text(readings, usage, now, days):
     older = [r for r in readings if now - r['t'] >= target / 2]
     if not older:
         if not readings:
-            return 'n/a: no earlier reading yet (the daily cost report keeps the history)'
+            return 'n/a: no earlier reading yet (cost-report.yml keeps the history)'
         return f'n/a: history starts {fmt_time(readings[0]["t"])}, too short for {days:g} days'
     base = min(older, key=lambda r: abs(now - r['t'] - target))
     spend = usage - base['usage']

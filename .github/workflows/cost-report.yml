@@ -1,27 +1,14 @@
-name: Daily Cost Report
+name: OpenRouter Usage History
 #
-# Posts yesterday's AWS + OpenRouter spend to Telegram. Grew out of a July 2026
-# cost investigation (retro's Bedrock extractor + prompt caching, docs at
-# retro/docs/PROMPT_CACHING.md) — this is the ongoing visibility half of that
-# work: a number every day, not just a one-time analysis.
+# Records the OpenRouter key's all-time `usage` once a day and posts nothing.
+# The weekly and monthly cost reports subtract an earlier reading from today's
+# (scripts/openrouter-usage.py, daatan#2269); this run is the only writer of
+# those readings (Actions cache, or-usage-ledger-*). Restoring the cache every
+# day is also what keeps it from being evicted.
 #
-# AWS: Cost Explorer, RECORD_TYPE=Usage (gross spend, not netted against
-# credits — see the account's credit-consumption history), grouped by SERVICE,
-# for the previous full UTC day. Cost Explorer's API is only in us-east-1
-# regardless of where the underlying resources live.
-#
-# OpenRouter: the live app key via GET /api/v1/key — not a full-account
-# activity export (that needs a management key we don't have), but this is the
-# same key daatan's bots and AI panel actually spend against. Its usage_daily/
-# usage_weekly/usage_monthly fields are period-to-date, so a run just after a
-# reset saw a few hours of spend (daatan#2269). scripts/openrouter-usage.py
-# diffs the all-time `usage` against earlier readings instead. This report is
-# the only writer of that history (Actions cache, or-usage-ledger-*); the
-# weekly and monthly reports read it. Restoring it every day is also what keeps
-# it from being evicted.
-#
-# Noisy channel on purpose (not clean) — this is an operational metric digest,
-# not a page-worthy signal.
+# Until 2027-01-02 this was the Daily Cost Report. Its two Cost Explorer calls
+# a day cost $0.01 each, about $0.6 a month in cash, for an AWS bill that no
+# longer moves much. Don't add Cost Explorer calls here.
 
 on:
   schedule:
@@ -36,10 +23,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  cost-report:
-    name: Send daily cost report
+  openrouter-usage:
+    name: Record OpenRouter usage
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 5
     permissions:
       id-token: write
       contents: read
@@ -50,144 +37,6 @@ jobs:
         with:
           role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
           aws-region: eu-central-1
-
-      - name: Query AWS spend (yesterday, gross Usage, by service)
-        id: aws_cost
-        run: |
-          YDAY=$(date -u -d 'yesterday' +%Y-%m-%d)
-          TODAY=$(date -u +%Y-%m-%d)
-
-          RESULT=$(aws ce get-cost-and-usage \
-            --region us-east-1 \
-            --time-period "Start=${YDAY},End=${TODAY}" \
-            --granularity DAILY \
-            --metrics "UnblendedCost" \
-            --filter '{"Dimensions":{"Key":"RECORD_TYPE","Values":["Usage"]}}' \
-            --group-by Type=DIMENSION,Key=SERVICE \
-            --output json)
-
-          echo "$RESULT" > /tmp/aws_cost.json
-
-          python3 -c "
-          import json
-          d = json.load(open('/tmp/aws_cost.json'))
-          groups = d['ResultsByTime'][0]['Groups'] if d['ResultsByTime'] else []
-          rows = sorted(((g['Keys'][0], float(g['Metrics']['UnblendedCost']['Amount'])) for g in groups), key=lambda x: -x[1])
-          total = sum(a for _, a in rows)
-          lines = [f'{name}: \${amt:,.2f}' for name, amt in rows[:4] if amt > 0.005]
-          print(f'TOTAL={total:,.2f}')
-          for l in lines:
-              print(f'LINE={l}')
-          " > /tmp/aws_summary.txt
-
-          cat /tmp/aws_summary.txt
-          {
-            echo "yday=${YDAY}"
-            echo "total=$(grep '^TOTAL=' /tmp/aws_summary.txt | cut -d= -f2)"
-          } >> "$GITHUB_OUTPUT"
-
-          # Multi-line top-services block for the Telegram message (order preserved).
-          {
-            echo "top_services<<COSTEOF"
-            grep '^LINE=' /tmp/aws_summary.txt | cut -d= -f2-
-            echo "COSTEOF"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Query credit runway
-        id: credit_runway
-        env:
-          # Warn when the projected runway drops below this many days. Days, not
-          # dollars: the dollar figure alone says nothing without a burn rate, and
-          # the burn rate moves. Tune here.
-          RUNWAY_WARN_DAYS: '30'
-        run: |
-          # Promotional credits mask spend from every other alarm on the account
-          # (the EstimatedCharges alarms and the old budget both net against
-          # credits and read $0.00). aws_budgets_budget.gross_spend_monthly shows
-          # burn, but nothing tracks the BALANCE — this does. See #1346.
-          #
-          # start-date is deliberately far back: it filters by credit validity
-          # window, and we want every grant that could still be live.
-          aws billing get-credits \
-            --region us-east-1 \
-            --account-id "$(aws sts get-caller-identity --query Account --output text)" \
-            --start-date 2020-01-01 \
-            --output json > /tmp/credits.json 2>/tmp/credits.err || true
-
-          # Trailing-7-day gross burn, same RECORD_TYPE=Usage basis as the daily
-          # figure above, so the runway divisor matches what the report reports.
-          WEEK_AGO=$(date -u -d '7 days ago' +%Y-%m-%d)
-          TODAY=$(date -u +%Y-%m-%d)
-          aws ce get-cost-and-usage \
-            --region us-east-1 \
-            --time-period "Start=${WEEK_AGO},End=${TODAY}" \
-            --granularity DAILY \
-            --metrics "UnblendedCost" \
-            --filter '{"Dimensions":{"Key":"RECORD_TYPE","Values":["Usage"]}}' \
-            --output json > /tmp/burn.json 2>/dev/null || true
-
-          # Untrusted//error-prone API output goes via files, never interpolated
-          # into a python -c string — same reasoning as the steps around this one.
-          python3 -c "
-          import json, os, datetime
-          warn_days = float(os.environ['RUNWAY_WARN_DAYS'])
-
-          def out(k, v):
-              print(f'{k}={v}')
-
-          try:
-              credits = json.load(open('/tmp/credits.json'))['credits']
-          except Exception:
-              # Fail LOUD. A credits read that errors must never render as a
-              # healthy balance — that is precisely the silent-failure mode this
-              # line exists to catch.
-              err = open('/tmp/credits.err').read().strip()[:200] or 'unparseable response'
-              out('status', 'ERROR')
-              out('line', f'⚠️ credits: READ FAILED ({err})')
-              raise SystemExit(0)
-
-          now = datetime.datetime.now(datetime.timezone.utc)
-          live = 0.0
-          for c in credits:
-              # Only ENABLED and not past endDate: an expired or disabled grant's
-              # remaining balance is unusable and would overstate the runway.
-              if c.get('creditStatus') != 'ENABLED':
-                  continue
-              try:
-                  if datetime.datetime.fromisoformat(c['endDate']) <= now:
-                      continue
-              except Exception:
-                  pass
-              # estimatedAmount already deducts month-to-date accrued usage, so it
-              # is the honest input for 'days until zero'. remainingAmount lags and
-              # reads optimistically late in a month.
-              amt = c.get('estimatedAmount') or c.get('remainingAmount') or {}
-              live += float(amt.get('currencyAmount', 0) or 0)
-
-          try:
-              days = json.load(open('/tmp/burn.json'))['ResultsByTime']
-              totals = [float(d['Total']['UnblendedCost']['Amount']) for d in days]
-              burn = sum(totals) / len(totals) if totals else 0.0
-          except Exception:
-              burn = 0.0
-
-          if live <= 0:
-              out('status', 'EXHAUSTED')
-              out('line', '⚠️ <b>credits: EXHAUSTED</b> — spend is now billed in cash')
-          elif burn <= 0:
-              out('status', 'OK')
-              out('line', f'credits: \${live:,.0f} left (burn rate unavailable)')
-          else:
-              left = live / burn
-              tag = '⚠️ <b>' if left < warn_days else ''
-              end = '</b>' if left < warn_days else ''
-              eta = (now + datetime.timedelta(days=left)).strftime('%Y-%m-%d')
-              out('status', 'WARN' if left < warn_days else 'OK')
-              out('line', f'{tag}credits: \${live:,.0f} left ≈ {left:.0f}d at \${burn:,.0f}/d (~{eta}){end}')
-          " >> "$GITHUB_OUTPUT"
-
-          echo "--- credit runway step output ---"
-          grep -E '^(status|line)=' "$GITHUB_OUTPUT" | tail -2
 
       - uses: actions/checkout@v7
         with:
@@ -200,7 +49,7 @@ jobs:
           key: or-usage-ledger-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: or-usage-ledger-
 
-      - name: Query OpenRouter spend
+      - name: Read OpenRouter usage
         id: openrouter_cost
         run: |
           OR_KEY=$(aws ssm get-parameter --region eu-central-1 \
@@ -209,12 +58,11 @@ jobs:
 
           # Written to a file, not embedded in an inline python -c string — the
           # response body is untrusted input and must not be interpolated into
-          # source code (same reasoning as the aws_cost.json step above). An
-          # API error prints ERROR lines (never $0.00) and records nothing.
+          # source code. An API error prints ERROR lines and records nothing.
           curl -s https://openrouter.ai/api/v1/key -H "Authorization: Bearer ${OR_KEY}" > /tmp/or_key.json
 
           python3 scripts/openrouter-usage.py /tmp/or_key.json /tmp/or-usage-ledger.json \
-            --record day=1 week=7 >> "$GITHUB_OUTPUT"
+            --record day=1 week=7 >> "$GITHUB_OUTPUT"  # not echoed: this repo's logs are public
 
       - name: Save OpenRouter usage history
         if: steps.openrouter_cost.outputs.recorded == 'true'
@@ -223,27 +71,7 @@ jobs:
           path: /tmp/or-usage-ledger.json
           key: or-usage-ledger-${{ github.run_id }}-${{ github.run_attempt }}
 
-      - name: Post to Telegram
-        env:
-          YDAY: ${{ steps.aws_cost.outputs.yday }}
-          AWS_TOTAL: ${{ steps.aws_cost.outputs.total }}
-          AWS_TOP: ${{ steps.aws_cost.outputs.top_services }}
-          CREDIT_LINE: ${{ steps.credit_runway.outputs.line }}
-          OR_DAY: ${{ steps.openrouter_cost.outputs.day }}
-          OR_WEEK: ${{ steps.openrouter_cost.outputs.week }}
-          OR_REMAINING: ${{ steps.openrouter_cost.outputs.remaining }}
-        run: |
-          AWS_TOP_LINES=$(echo "$AWS_TOP" | sed 's/^/  /' | sed ':a;N;$!ba;s/\n/%0A/g')
-
-          # An empty credit line means the step did not produce output at all —
-          # say so rather than dropping the line silently, which would look
-          # identical to a healthy balance.
-          CREDIT_TEXT="${CREDIT_LINE:-⚠️ credits: NO DATA (runway step produced no output)}"
-
-          MSG="💰 <b>Daily cost report — ${YDAY}</b>%0A%0A<b>AWS (gross): \$${AWS_TOTAL}</b>%0A${AWS_TOP_LINES}%0A%0A  ${CREDIT_TEXT}%0A%0A<b>OpenRouter:</b>%0A  ${OR_DAY}%0A  ${OR_WEEK}%0A  key limit remaining: ${OR_REMAINING}"
-
-          curl -s -X POST "https://api.telegram.org/bot${{ secrets.TELEGRAM_BOT_TOKEN }}/sendMessage" \
-            -d "chat_id=${{ secrets.TELEGRAM_CHAT_ID }}" \
-            -d "text=${MSG}" \
-            -d "parse_mode=HTML" \
-            -d "disable_web_page_preview=true"
+      # Nothing is posted, so a day without a reading must show up as a failed run.
+      - name: Fail if nothing was recorded
+        if: steps.openrouter_cost.outputs.recorded != 'true'
+        run: exit 1

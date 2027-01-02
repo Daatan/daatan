@@ -4,7 +4,7 @@ name: Weekly SEO Report
 # (elections#113-#121, daatan#1294-#1295). Posts a weekly GSC + Yandex
 # snapshot for daatan.com and elections.daatan.com to the CLEAN Telegram
 # channel (weekly cadence, direction-of-travel signal — page-worthy in the
-# sense that someone should glance at it, unlike the daily cost digest).
+# sense that someone should glance at it, unlike a daily digest).
 #
 # Credentials: GSC_SA_KEY is the same seo-mcp@daatan service account the
 # local MCP tooling uses (added to both GSC properties 2026-08); YWM_OAUTH_TOKEN
