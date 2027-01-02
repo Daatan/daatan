@@ -18,6 +18,7 @@ vi.mock('next/navigation', () => ({
 vi.mock('@/components/forecasts/ForecastCard', () => ({ default: () => <div data-testid="prediction-card" /> }))
 
 import { ForecastFeed } from '../ForecastFeed'
+import { lastFeedUrl } from '@/lib/last-feed-url'
 import type { Prediction } from '@/components/forecasts/ForecastCard'
 
 const mockFetch = vi.fn()
@@ -56,6 +57,17 @@ describe('ForecastFeed view (daatan#2414)', () => {
 
     fireEvent.click(pill(messages.feed.filters.open))
     expect(replace).toHaveBeenLastCalledWith(path, { scroll: false })
+  })
+
+  it('remembers the URL it is shown at, filters included, for the back button (daatan#2778)', () => {
+    params = { status: 'PENDING', tags: 'Politics', q: 'iran' }
+    const { unmount } = render(feed())
+    expect(lastFeedUrl()).toBe('/?status=PENDING&tags=Politics&q=iran')
+    unmount()
+    pathname = '/he/forecasts'
+    params = {}
+    render(feed())
+    expect(lastFeedUrl()).toBe('/he/forecasts')
   })
 
   it('sorting fetches in that order and writes it to the URL', async () => {

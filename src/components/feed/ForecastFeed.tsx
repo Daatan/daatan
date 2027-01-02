@@ -25,6 +25,7 @@ import {
   type FeedStatus,
   type FeedView,
 } from '@/lib/feed-view'
+import { rememberFeedUrl } from '@/lib/last-feed-url'
 import type { TopicCounts } from '@/lib/topics'
 
 const log = createClientLogger('ForecastFeed')
@@ -62,6 +63,9 @@ export function ForecastFeed({ initialPredictions, initialTotal = 0, topicCounts
   const urlView = parseFeedView((key) => searchParams.get(key))
   const urlKey = viewKey(urlView)
   const urlTags = searchParams.get('tags')?.split(',').filter(Boolean) ?? null
+
+  const currentUrl = feedHref(pathname, urlView, urlTags ?? [])
+  useEffect(() => rememberFeedUrl(currentUrl), [currentUrl])
 
   const [view, setView] = useState<FeedView>(urlView)
   const [searchInput, setSearchInput] = useState(urlView.q)
